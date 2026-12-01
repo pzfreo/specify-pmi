@@ -6,6 +6,12 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 
 ## Unreleased
 
+- **An inspection balloon takes the clear spot nearest its callout** (the 3D view). The placer tried
+  every spot slid along its callout (up to eight steps) before any one step further out, so on
+  GRM-03 with quiddity 0.7.0-rc.8's layout balloon 7 stood 7.8 balloon heights along its dimension
+  (3.33 from its text) though a clear spot 3.6 heights from the callout was free. The spots are
+  now tried nearest first.
+
 - **Inspection balloons no longer sit on each other across the part** (the 3D view). Each balloon was
   kept clear only of balloons whose 3D boxes it met and of callouts within a text height of its own
   plane, so a balloon on the plate's bottom face and one on its top face, 4 mm apart, could cover each
