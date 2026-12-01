@@ -41,8 +41,8 @@ clap_complete = { version = "4.6", optional = true }
 # AP242 semantic PMI (haecceity). Both use release tag v0.7.0-rc.8 (one layout engine for the
 # preview and the written file, generated_around, extension corridors, callouts beside a hole's mouth).
 # See docs/design.md, "Dependency plan".
-quiddity = { version = "=0.7.0-rc.8", git = "https://github.com/pzfreo/quiddity", tag = "v0.7.0-rc.8", default-features = false, features = ["presentation"] }
-haecceity = { version = "=0.7.0-rc.8", git = "https://github.com/pzfreo/quiddity", tag = "v0.7.0-rc.8", features = ["json"] }
+quiddity = { version = "=0.7.0-rc.9", git = "https://github.com/pzfreo/quiddity", rev = "982dab004e87690a5782cdb242ac0394e1fd07da", default-features = false, features = ["presentation"] }
+haecceity = { version = "=0.7.0-rc.9", git = "https://github.com/pzfreo/quiddity", rev = "982dab004e87690a5782cdb242ac0394e1fd07da", features = ["json"] }
 # The kernel's own unit reader also converts planner supplemental points into file units.
 step-io = "0.4.0"
 base64 = "0.22.1"
