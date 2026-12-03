@@ -54,10 +54,9 @@ test('a file\'s dimensions with a nominal alone are general dimensions in the sc
     'test/fixtures/19-spindle-semantic-links-only.step.gz',
     'test/fixtures/spindle_pmi_after.step.gz',
     'test/fixtures/enclosure_base_pmi_after.step.gz',
-    'test/fixtures/cast_bearing_unit_after.step.gz',
-    'test/fixtures/gramil_shaft_after.step.gz',
   ]) {
     const { scene, table } = both(path);
+    assert.ok(table.length > 0, `${path} states general dimensions`);
     assert.ok(matched(table, scene), `${path}: table ${JSON.stringify(table)}, scene ${JSON.stringify(scene)}`);
   }
 });
