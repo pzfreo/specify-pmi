@@ -171,8 +171,12 @@ test('before Save the table numbers a hole contract\'s basic locations as Save w
   assert.equal(basics.length, 4);
   assert.ok(basics.every((row) => row.n > 0), `basic locations numbered: ${JSON.stringify(basics.map((row) => [row.text, row.n]))}`);
   const stored = readSaved(t, write(engine, answers));
+  // The same numbers (a pattern's balloon is listed per hole before Save, once after), and each basic location's
+  // the one Save gives it.
   const numbers = (rows) => [...new Set(rows.map((row) => row.n).filter(Boolean))].sort((a, b) => a - b);
   assert.deepEqual(numbers(before), numbers(stored.chars), 'every number shown before Save is the one Save writes');
+  const byValue = (rows) => rows.filter((row) => row.basic).map((row) => [Math.round(row.nominal * 1000) / 1000, row.n]).sort((a, b) => a[0] - b[0]);
+  assert.deepEqual(byValue(before), byValue(stored.chars), 'each basic location keeps its number across Save');
 });
 
 // The reconstruction fallback test was removed with that unsupported path. These compare
