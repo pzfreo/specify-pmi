@@ -192,7 +192,14 @@ fn a_part_is_analysed_as_before_from_one_read() {
         let want = &base[k.to_string()];
         let bom = serde_json::to_value(&specify_pmi::bom::read(&file).unwrap()[k]).unwrap();
         let legacy = |mut analysis: Value, at: &str| {
-            // For #79 the only additive analysis field is the sourced BOM row.
+            // Compare the per-part geometry unit and the BOM separately from the old capture.
+            assert_eq!(
+                analysis
+                    .as_object_mut()
+                    .unwrap()
+                    .shift_remove("declared_length_unit"),
+                Some(json!("millimetre"))
+            );
             // Keep comparing every pre-existing key, value and ordering to the old capture.
             assert_eq!(
                 analysis.as_object_mut().unwrap().shift_remove("bom"),

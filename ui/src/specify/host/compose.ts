@@ -10,7 +10,7 @@ import type { DrawnPmi } from '../drawn.ts';
 import { describe as describeExtra } from '../added.ts';
 import { describeFaces } from '../datums.ts';
 import type { OneViewPending, OneViewRow } from '../one-view.ts';
-import { labelStated } from '../units.ts';
+import { isDrawingChoice, labelStated } from '../units.ts';
 import { answerEdit, asEngineTakes, callOutEdit, nextExtraKey, removeEdit, statedRows, type StatedRows } from './../edits/adapter.ts';
 import { bareAnalysis, fileLengthUnit, panelModel, tableOf, type FeatureTable, type PanelModel } from '../edits/table.ts';
 import { PendingEdits, editList, removalTargets, type Pending } from '../edits/pending.ts';
@@ -48,7 +48,7 @@ export async function readAnalysis(client: Pick<WorkerClient, 'request'>, file: 
   const table = tableOf(analysis);
   return {
     file, analysis, table, bare: bare.questions, stated: statedRows(table, bare.questions, analysis),
-    model: panelModel(table, bare.questions, analysis.features), units: fileLengthUnit(file.bytes), ...(mesh ? { mesh } : {}),
+    model: panelModel(table, bare.questions, analysis.features), units: fileLengthUnit(file.bytes, analysis), ...(mesh ? { mesh } : {}),
   };
 }
 
@@ -69,6 +69,11 @@ export function buildAnswerEdit(read: HostRead, id: string, value: unknown, revi
   // "Added by you": named and worded as the review lists it ("Flatness 0.05" on its faces).
   const added = id.startsWith('extra.') && value && typeof value === 'object' ? value as PmiExtra : null;
   const edit = answerEdit(id, value, row, q, added ? 'Added by you' : rowName(read, id));
+  if (edit?.kind === 'fill' && !row && isDrawingChoice(id)) {
+    const stored = read.analysis.resume?.answers[id];
+    if (stored === value) return null;
+    if (stored !== undefined) edit.clear = true;
+  }
   if (edit?.kind === 'fill' && added) edit.text = describeExtra(added);
   // Faces by what they are ("bottom face"), never by their numbers.
   const faces = (v: unknown) => Array.isArray(v) && v.length > 0 && v.every((f) => typeof f === 'number');

@@ -1128,15 +1128,15 @@ try {
     await context.close();
     server.stop();
   }
-  // An inch file: each length says its own unit. What the file states is in inches; suggestions, geometry
-  // and what is typed, in the millimetres Specify works in; and what Specify then writes reads back in mm.
+  // A file with inch PMI and millimetre geometry: each length says its own unit.
+  // Suggestions, geometry and typed lengths are in mm, and new PMI reads back in mm.
   if (inHalf(2)) {
     const inch = join(dir, 'inch.stp');
     writeFileSync(inch, gunzipSync(readFileSync('../tests/fixtures/nist/nist_ctc_03_asme1_ap242.stp.gz')));
     const server = await open(inch);
     const { context, page, requests } = await load(server);
     await panelReady(page);
-    await check(page.locator('.pmi-lab-unit')).toHaveText('File in inches · Specify works in mm');
+    await check(page.locator('.pmi-lab-unit')).toHaveText('Inch PMI · Specify works in mm');
     await check(page.locator('.pmi-lab-row-head .sum').filter({ hasText: '⌀1.065 ±0.003' })).toContainText('⌀1.065 ±0.003 in');
     await check(page.locator('.pmi-lab-suggestion .why').filter({ hasText: 'this ⌀27.051 mm hole' }).first()).toBeVisible();
     await check(page.locator('.pmi-lab-row-head b').filter({ hasText: /^Ø50\.8 mm hole$/ })).toHaveCount(1);
@@ -1144,8 +1144,14 @@ try {
     await check(listedEdit(page, first)).toContainText(/±0\.3 mm$/);
     const lengths = await page.locator('.pmi-lab-dim .text').allTextContents();
     assert.ok(lengths.length > 5 && lengths.every(t => /^[^ ]+ mm from |^⌀[\d.]+ mm/.test(t)), `every general dimension says mm: ${lengths}`);
+    await (await partField(page, 'part.units')).locator('select').selectOption('in');
+    await check(listedEdit(page, 'part.units')).toBeVisible();
+    await (await partField(page, 'part.standard')).locator('select').selectOption('ASME Y14.5-2018');
+    await check(listedEdit(page, 'part.standard')).toBeVisible();
     await save(page, server, 1);
     const wrote = analyse(join(dir, 'inch.specified.stp').replace(/\.stp$/, existsSync(join(dir, 'inch.specified.stp')) ? '.stp' : '.step'));
+    assert.equal(wrote.resume.answers['part.units'], 'in');
+    assert.equal(wrote.resume.answers['part.standard'], 'ASME Y14.5-2018');
     const made = wrote.existing.find(e => e.value && Math.abs(e.value - 57.2795) < 1e-3 && e.upper);
     assert.deepEqual([made?.upper, made?.lower], [0.3, -0.3], 'typed in mm, written in mm');
     // Its inspection files say which is which: the text in the unit it was written in, the numbers in mm.
