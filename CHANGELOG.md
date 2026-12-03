@@ -6,6 +6,10 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 
 ## Unreleased
 
+### Removed
+
+- **The `specify-core` command** (#398), the old name kept beside `specify-pmi` since 0.3.0. The wheel no longer installs it and the release archives no longer carry it; run `specify-pmi`. The 0.3.1 forwarding packages already published under the old names are unchanged.
+
 ## 0.4.0 (2026-12-02)
 
 Specify 0.4.0 hands all of its geometry to quiddity and haecceity 0.7.0. Every dimension it suggests is planned by quiddity's dimension planner. Every face, hole, datum candidate, distance, depth, mesh, layout and revision change comes from quiddity or haecceity. Specify chooses what to ask about, which defaults to suggest and how to word them. What the view shows before Save is what Save writes.
