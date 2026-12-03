@@ -54,9 +54,21 @@ answered by a tolerance's magnitude, the frame is compared; its basic dimensions
 planner's. A row whose requirements a carried row states too (a hole's thread depth, stated by
 the thread callout its function writes) is listed as carried `with` that row.
 
+**Form and orientation tolerances no answer restates** (#409) are copied as the file states them:
+flatness, straightness, circularity, cylindricity, parallelism, perpendicularity, angularity,
+profile of a surface or a line, runout and total runout, whoever wrote them. Each is written as an
+added requirement (`extra.carried-N`) on its faces matched in NEW, with its zone, ⌀ and Ⓜ, its
+datums and its characteristic number, and listed `carried` or `to_check` by the face rules. A
+datum it cites that NEW does not carry (missing, or another letter on its face) means it is not
+carried; one NEW states on other faces means `to_check`, as for a row. It is copied only when what Specify writes reads exactly as the
+file's notation; one with a modifier the writer does not write (a unit basis, a projected,
+unequal or non-uniform zone, a datum reference's modifier, a compound datum) is not carried, and
+the reason names it. Position, symmetry, concentricity and coaxiality are not copied. A file
+in inches is compared in millimetres, so its tolerances are reported not carried for now.
+
 **Not carried, and reported** (with its kind, type, faces and number, so nothing is dropped
 silently): PMI on no feature-and-kind (the dimension planner's own dimensions, another tool's
-dimensions between faces), and any requirement no answer restates exactly. Choices that are not
+dimensions between faces), and any other requirement no answer restates exactly. Choices that are not
 requirements (`part.locating`) are not carried.
 
 General dimension rows carry a stated measurement when both of its face groups match a row in NEW.

@@ -313,6 +313,8 @@ fn an_untouched_datum_face_in_an_unaligned_pair_is_not_a_change() {
         ),
     );
     let r = diff(&old, &new).unwrap();
+    // Still unaligned, or this no longer tests the unaligned case.
+    assert!(!r.correspondence.as_ref().unwrap().alignment.found);
     assert!(r.check.iter().all(|c| c.face.is_none()), "{}", report(&r));
     let r = carried(&old, &pair("new"));
     assert!(

@@ -1363,9 +1363,10 @@ fn a_new_assembly_states_its_own_bom_values_and_they_stand() {
 }
 
 #[test]
-fn an_assembly_parts_own_pmi_is_reported_not_carried() {
+fn an_assembly_parts_own_pmi_is_carried_or_reported_with_its_part() {
     // The plate of the old assembly with a flatness on a face no datum is on (PMI on no
-    // feature-and-kind) and a datum: each is reported, with its part.
+    // feature-and-kind): copied as the file states it (#409), on its part; anything else the
+    // part states on no feature-and-kind is reported, with its part.
     let source = fixture();
     let parts = source.load_all().unwrap();
     let intents: Vec<_> = parts
@@ -1392,12 +1393,30 @@ fn an_assembly_parts_own_pmi_is_reported_not_carried() {
         .map(|((p, i), a)| (p, i, Some(a)))
         .collect();
     let old = file(writer::write_parts_bytes(&jobs).unwrap().0);
-    let report = carry::carry(&old, &renamed(&source)).unwrap().report;
+    let outcome = carry::carry(&old, &renamed(&source)).unwrap();
+    let report = &outcome.report;
     let mut expected = 0;
     for part in old.load_all().unwrap() {
         let table = api::analyse(&part).unwrap()["table"].clone();
         for item in table["file_pmi"].as_array().unwrap() {
             expected += 1;
+            if item["type"] == "Flatness" {
+                assert!(
+                    report
+                        .carried
+                        .iter()
+                        .any(|c| c.stated.as_ref() == Some(&item["text"])),
+                    "{item} of {} not carried: {}",
+                    part.name,
+                    report.markdown()
+                );
+                assert!(
+                    report.markdown().contains("renamed plate: extra.carried-1"),
+                    "{}",
+                    report.markdown()
+                );
+                continue;
+            }
             assert!(
                 report
                     .not_carried
@@ -1428,5 +1447,17 @@ fn an_assembly_parts_own_pmi_is_reported_not_carried() {
     assert!(
         expected > 0,
         "the old plate states PMI on no feature-and-kind"
+    );
+    // Written on the plate's face 0, as the old plate states it.
+    let out = file(outcome.bytes.clone().expect("written"));
+    let plate = &out.load_all().unwrap()[0];
+    let existing = api::analyse(plate).unwrap()["existing"].clone();
+    assert!(
+        existing
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["type"] == "Flatness" && e["text"] == "⏥ 0.05" && e["faces"] == json!([0])),
+        "{existing:#}"
     );
 }

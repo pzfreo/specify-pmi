@@ -37,7 +37,7 @@ use crate::rules::{
 use crate::standards;
 
 pub const PREFIX: &str = "extra.";
-pub const KINDS: [&str; 10] = [
+pub const KINDS: [&str; 15] = [
     "flatness",
     "perpendicularity",
     "parallelism",
@@ -48,17 +48,30 @@ pub const KINDS: [&str; 10] = [
     "total_runout",
     "size",
     "distance",
+    "straightness",
+    "circularity",
+    "cylindricity",
+    "angularity",
+    "line_profile",
 ];
 /// Measured from a datum, necessarily.
-pub const ORIENTED: [&str; 4] = ["perpendicularity", "parallelism", "runout", "total_runout"];
-/// Those measured from datums or that may be (a profile with none controls form alone, with
-/// datums its place too).
-pub const DATUMED: [&str; 5] = [
+pub const ORIENTED: [&str; 5] = [
     "perpendicularity",
     "parallelism",
+    "angularity",
+    "runout",
+    "total_runout",
+];
+/// Those measured from datums or that may be (a profile with none controls form alone, with
+/// datums its place too).
+pub const DATUMED: [&str; 7] = [
+    "perpendicularity",
+    "parallelism",
+    "angularity",
     "runout",
     "total_runout",
     "profile",
+    "line_profile",
 ];
 
 /// Python's `\s` for the regex crate (as `choices` spells it).
@@ -177,6 +190,19 @@ pub fn check(key: &str, extra: &Map<String, Value>, faces: &Faces) -> Result<()>
     let value = value_of(extra);
     if kind == "flatness" && !planes {
         return invalid(format!("{key}: flatness applies to flat faces"));
+    }
+    if kind == "cylindricity" && !cylinders {
+        return invalid(format!("{key}: cylindricity applies to cylinders"));
+    }
+    if kind == "circularity" && chosen.iter().any(|f| f.is_plane()) {
+        return invalid(format!(
+            "{key}: circularity applies to round faces (a cylinder, cone or sphere)"
+        ));
+    }
+    if kind == "straightness" && !(planes || cylinders) {
+        return invalid(format!(
+            "{key}: straightness applies to flat faces, or to a hole or boss"
+        ));
     }
     if ORIENTED.contains(&kind) && !(planes || cylinders) {
         return invalid(format!(
@@ -319,10 +345,20 @@ pub fn requirement(
                     return Ok(None);
                 }
                 req.insert("datums".into(), Value::Array(letters));
-                // A perpendicular or parallel axis has a cylindrical zone; runout and profile
-                // zones are not diametral.
-                let diametral =
-                    matches!(name, "perpendicularity" | "parallelism") && first.is_cylinder();
+                // A perpendicular, parallel or angled axis has a cylindrical zone; runout and
+                // profile zones are not diametral.
+                let diametral = matches!(name, "perpendicularity" | "parallelism" | "angularity")
+                    && first.is_cylinder();
+                req.insert("diametral".into(), Value::from(diametral));
+            }
+            // An axis's straightness may say its zone is a cylinder (`"diametral": true`),
+            // as carry restates a file's ⌀ zone; a surface's never is.
+            // Ⓜ, as carry restates a file's (#409).
+            if extra.get("mmc").is_some_and(truthy) {
+                req.insert("mmc".into(), Value::from(true));
+            }
+            if name == "straightness" {
+                let diametral = extra.get("diametral").is_some_and(truthy) && first.is_cylinder();
                 req.insert("diametral".into(), Value::from(diametral));
             }
             Ok(Some(req))
