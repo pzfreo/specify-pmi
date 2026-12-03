@@ -1298,20 +1298,18 @@ pub(crate) fn build_with_depths(
             // drawing's "4×" callout does, whoever wrote the file (#399).
             let unresolved = positions.is_empty().then_some(location);
             if let Some(unresolved) = unresolved.filter(|r| !r.missing.is_empty()) {
-                if !positions.is_empty()
-                    || unresolved.items.iter().any(|&i| {
-                        let item = existing[i];
-                        kind.ends_with(".location")
-                            || (item["basic"] != true
-                                && (item["kind"] != "datum"
-                                    || q.frame
-                                        .as_deref()
-                                        .or_else(|| q.default.as_ref().and_then(Value::as_str))
-                                        .is_some_and(|frame| {
-                                            frame.split('|').any(|letter| item["type"] == letter)
-                                        })))
-                    })
-                {
+                if unresolved.items.iter().any(|&i| {
+                    let item = existing[i];
+                    kind.ends_with(".location")
+                        || (item["basic"] != true
+                            && (item["kind"] != "datum"
+                                || q.frame
+                                    .as_deref()
+                                    .or_else(|| q.default.as_ref().and_then(Value::as_str))
+                                    .is_some_and(|frame| {
+                                        frame.split('|').any(|letter| item["type"] == letter)
+                                    })))
+                }) {
                     missing = unresolved.missing.iter().cloned().collect();
                     located_in = unresolved
                         .needed
