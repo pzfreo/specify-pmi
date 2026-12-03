@@ -298,30 +298,30 @@ fn cited_datums(value: &Value, out: &mut Vec<String>) {
     }
 }
 
-/// The old file's requirements resting on an old face that changed, each as the new file
-/// states it (#408): on the face, measured from it, or citing a datum on it. A face changed when
-/// it moved, changed shape, is gone or can't be told; a face only trimmed (the same surface, a
-/// smaller or larger boundary) counts only where a datum is on it, since what it locates is
-/// then a different face (Paul, 3 Dec: always `decide`). A requirement the new file no longer
-/// states is not listed: its removal is a change of its own.
-fn face_checks(
-    old: &[Item],
-    new: &[Item],
-    pairs: &BTreeMap<usize, usize>,
+/// What happened to an old face that changed (see [`face_changes`]).
+#[derive(Clone, Debug)]
+pub(crate) struct FaceChanged {
+    /// In words: `moved 2 mm outward`, `trimmed, area 5921.46 → 5696.46 mm²`.
+    pub change: String,
+    /// What it became: one face, the candidates where that can't be told, none where gone.
+    pub new: Vec<usize>,
+    /// Only its boundary changed (trimmed or extended): it counts only where a datum is on it.
+    pub trimmed: bool,
+}
+
+/// Each old face that changed, by its index (#408), for [`face_checks`] and for `carry`: it
+/// moved or turned, is gone, can't be told, or became another kind of surface. A radius alone
+/// is a size, its feature's own check, and is left out. A face only trimmed or extended (the
+/// same surface, another boundary) is listed with `trimmed`: it counts only where a datum is on
+/// it, since what the datum locates is then a different face (Paul, 3 Dec: always `decide`).
+pub(crate) fn face_changes(
     corr: &quiddity::correspondence::Correspondence,
     analyses: (&Value, &Value),
-) -> Vec<super::Check> {
+) -> BTreeMap<usize, FaceChanged> {
     use quiddity::correspondence::Class;
     let area = |analysis: &Value, face: usize| analysis["faces"][face]["area"].as_f64();
-    // Each old datum's letter by its faces.
-    let mut datums: BTreeMap<usize, Vec<String>> = BTreeMap::new();
-    for d in old.iter().filter(|i| i.kind == "datum") {
-        for &f in &d.faces {
-            datums.entry(f).or_default().push(d.text.clone());
-        }
-    }
-    // What happened to each changed old face, and whether it was only trimmed.
-    let mut changed: BTreeMap<usize, (FaceCheck, bool)> = BTreeMap::new();
+    let kind = |analysis: &Value, face: usize| analysis["faces"][face]["kind"].clone();
+    let mut changed = BTreeMap::new();
     for e in &corr.faces {
         let mut says = Vec::new();
         match e.class {
@@ -346,8 +346,6 @@ fn face_checks(
             says.push("moved".to_string());
         }
         let trimmed = says.is_empty() && e.trimmed;
-        // Another kind of surface; a radius alone is a size, the feature's own check.
-        let kind = |analysis: &Value, face: usize| analysis["faces"][face]["kind"].clone();
         if let Some(n) = e.new
             && kind(analyses.0, e.old) != kind(analyses.1, n)
         {
@@ -375,15 +373,47 @@ fn face_checks(
             (Some(n), _) => vec![n],
             _ => Vec::new(),
         };
-        let face = FaceCheck {
-            old: e.old,
-            new,
-            datums: datums.get(&e.old).cloned().unwrap_or_default(),
-            change: says.join(", "),
-            how: String::new(),
-        };
-        changed.insert(e.old, (face, trimmed));
+        changed.insert(
+            e.old,
+            FaceChanged {
+                change: says.join(", "),
+                new,
+                trimmed,
+            },
+        );
     }
+    changed
+}
+
+/// The old file's requirements resting on an old face that changed (see [`face_changes`]),
+/// each as the new file states it: on the face, measured from it, or citing a datum on it. A
+/// requirement the new file no longer states is not listed: its removal is a change of its own.
+fn face_checks(
+    old: &[Item],
+    new: &[Item],
+    pairs: &BTreeMap<usize, usize>,
+    changes: &BTreeMap<usize, FaceChanged>,
+) -> Vec<super::Check> {
+    // Each old datum's letter by its faces.
+    let mut datums: BTreeMap<usize, Vec<String>> = BTreeMap::new();
+    for d in old.iter().filter(|i| i.kind == "datum") {
+        for &f in &d.faces {
+            datums.entry(f).or_default().push(d.text.clone());
+        }
+    }
+    let changed: BTreeMap<usize, (FaceCheck, bool)> = changes
+        .iter()
+        .map(|(&f, c)| {
+            let face = FaceCheck {
+                old: f,
+                new: c.new.clone(),
+                datums: datums.get(&f).cloned().unwrap_or_default(),
+                change: c.change.clone(),
+                how: String::new(),
+            };
+            (f, (face, c.trimmed))
+        })
+        .collect();
     let datum_faces = |id: &str| -> Vec<usize> {
         old.iter()
             .filter(|d| d.kind == "datum" && d.id == id)
@@ -1180,8 +1210,7 @@ pub(super) fn diff(
         &before_items,
         &after_items,
         &pair(&before_items, &after_items, faces, carried_numbers),
-        corr,
-        analyses,
+        &face_changes(corr, analyses),
     );
     let mut changes = compare(
         &before_items,

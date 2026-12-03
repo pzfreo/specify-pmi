@@ -28,6 +28,7 @@ fn report() -> Revised {
         new_unstated: Vec::new(),
         faces: BTreeMap::new(),
         gone: vec![],
+        face_changes: BTreeMap::new(),
         // `Correspondence` is `#[non_exhaustive]` (quiddity 0.7.0): read one rather than build it.
         correspondence: Some(
             serde_json::from_value(json!({

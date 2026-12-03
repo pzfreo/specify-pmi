@@ -26,6 +26,7 @@ use haecceity::Part;
 
 pub mod assembly;
 mod pmi;
+pub(crate) use pmi::FaceChanged;
 
 mod pmi_picture;
 mod treatments;
@@ -81,6 +82,9 @@ pub struct Revised {
     pub gone: Vec<usize>,
     #[serde(skip)]
     pub correspondence: Option<Correspondence>,
+    /// Each old face that changed (#408), for `carry` to apply the same rules.
+    #[serde(skip)]
+    pub(crate) face_changes: BTreeMap<usize, FaceChanged>,
     /// The part did not move in its own frame: no move was found, or it is rounding, or the old
     /// part lies on itself after it (a screw turned about its axis).
     #[serde(skip)]
@@ -1816,6 +1820,7 @@ pub fn diff_with_options(
         new_unstated,
         faces: face_class,
         gone,
+        face_changes: pmi::face_changes(&corr, (&old_analysis, &new_analysis)),
         correspondence: Some(corr),
         still: true,
     };
