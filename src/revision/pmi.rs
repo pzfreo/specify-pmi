@@ -13,6 +13,8 @@ struct Item {
     dimension_role: Option<String>,
     reference_faces: Vec<usize>,
     on_faces: Vec<usize>,
+    /// The datums it cites, by their row ids.
+    cited: Vec<String>,
     status: String,
     faces: Vec<usize>,
     text: String,
@@ -176,6 +178,7 @@ pub(super) fn checks(
             feature: f.id.clone(),
             changes: changed[&f.id].clone(),
             axis: super::axis_of(f, placed),
+            face: None,
         });
     }
     checks.sort_by(|a, b| {
@@ -198,7 +201,28 @@ pub(super) fn stated_faces(scene: &Value) -> BTreeSet<usize> {
 // requirements may no longer fit`.
 pub(super) fn check_lines(checks: &[super::Check], features: &[Feature]) -> Vec<String> {
     let mut lines: Vec<(String, String, Vec<String>)> = Vec::new();
+    // Those listed for a face, a line per face: `face 4 (datum A) moved 2 mm outward, so these
+    // may no longer fit: #1 A (on it), #2 ∥ 0.05 A (cites A)`.
+    let mut faces: Vec<(String, Vec<String>)> = Vec::new();
     for c in checks {
+        let Some(f) = &c.face else { continue };
+        let mut head = format!("face {}", f.old);
+        if !f.datums.is_empty() {
+            head += &format!(" (datum {})", f.datums.join(", "));
+        }
+        head += &format!(" {}", f.change);
+        let named = format!(
+            "{}{} ({})",
+            c.number.map_or(String::new(), |n| format!("#{n} ")),
+            c.requirement,
+            f.how
+        );
+        match faces.iter_mut().find(|(h, _)| *h == head) {
+            Some((_, named_)) => named_.push(named),
+            None => faces.push((head, vec![named])),
+        }
+    }
+    for c in checks.iter().filter(|c| c.face.is_none()) {
         let feature = features
             .iter()
             .find(|f| f.id == c.feature)
@@ -250,7 +274,225 @@ pub(super) fn check_lines(checks: &[super::Check], features: &[Feature]) -> Vec<
             };
             format!("{feature}{sep}{changes}, so its {named} {requirement} may no longer fit")
         })
+        .chain(
+            faces
+                .into_iter()
+                .map(|(head, named)| format!("{head}, so {} may no longer fit", named.join(", "))),
+        )
         .collect()
+}
+
+// The datum row ids a tolerance's datum system cites, in order.
+fn cited_datums(value: &Value, out: &mut Vec<String>) {
+    match value {
+        Value::Object(object) => {
+            for (key, v) in object {
+                match (key.as_str(), v.as_str()) {
+                    ("datum", Some(id)) if !out.iter().any(|o| o == id) => out.push(id.into()),
+                    _ => cited_datums(v, out),
+                }
+            }
+        }
+        Value::Array(array) => array.iter().for_each(|v| cited_datums(v, out)),
+        _ => {}
+    }
+}
+
+/// What happened to an old face that changed (see [`face_changes`]).
+#[derive(Clone, Debug)]
+pub(crate) struct FaceChanged {
+    /// In words: `moved 2 mm outward`, `trimmed, area 5921.46 → 5696.46 mm²`.
+    pub change: String,
+    /// What it became: one face, the candidates where that can't be told, none where gone.
+    pub new: Vec<usize>,
+    /// Only its boundary changed (trimmed or extended): it counts only where a datum is on it.
+    pub trimmed: bool,
+}
+
+/// Each old face that changed, by its index (#408), for [`face_checks`] and for `carry`: it
+/// moved or turned, is gone, can't be told, or became another kind of surface. A radius alone
+/// is a size, its feature's own check, and is left out. A face only trimmed or extended (the
+/// same surface, another boundary) is listed with `trimmed`: it counts only where a datum is on
+/// it, since what the datum locates is then a different face (Paul, 3 Dec: always `decide`).
+pub(crate) fn face_changes(
+    corr: &quiddity::correspondence::Correspondence,
+    analyses: (&Value, &Value),
+) -> BTreeMap<usize, FaceChanged> {
+    use quiddity::correspondence::Class;
+    let area = |analysis: &Value, face: usize| analysis["faces"][face]["area"].as_f64();
+    let kind = |analysis: &Value, face: usize| analysis["faces"][face]["kind"].clone();
+    let mut changed = BTreeMap::new();
+    for e in &corr.faces {
+        let mut says = Vec::new();
+        match e.class {
+            Class::Orphaned => says.push("removed".to_string()),
+            Class::Ambiguous => says.push("can't tell which face it became".to_string()),
+            Class::Carried | Class::Adapted | Class::New => {}
+            // A class this build does not know is a change, never a known one (as
+            // `other_faces` reports it).
+            _ => says.push("changed in a way this build does not know".to_string()),
+        }
+        if let Some(d) = e.offset.filter(|d| d.abs() >= 0.005) {
+            says.push(format!(
+                "moved {} mm {}",
+                super::num(d.abs()),
+                if d > 0.0 { "outward" } else { "inward" }
+            ));
+        }
+        if let Some(t) = e.tilt {
+            says.push(format!("turned {}°", super::num(t)));
+        }
+        if e.axis_move.is_some() {
+            says.push("its axis moved".to_string());
+        }
+        if says.is_empty() && e.moved == Some(true) {
+            says.push("moved".to_string());
+        }
+        // Only an adapted face is trimmed: in an unaligned result quiddity marks every carried
+        // face `trimmed` (the same surface in the same place), which is no change at all.
+        let trimmed = says.is_empty() && e.trimmed && e.class == Class::Adapted;
+        if let Some(n) = e.new
+            && kind(analyses.0, e.old) != kind(analyses.1, n)
+        {
+            says.push(format!(
+                "became a {}",
+                kind(analyses.1, n).as_str().unwrap_or("other surface")
+            ));
+        }
+        let areas = e
+            .new
+            .and_then(|n| Some([area(analyses.0, e.old)?, area(analyses.1, n)?]))
+            .filter(|[a, b]| (a - b).abs() >= 0.005);
+        if trimmed {
+            says.push(
+                match areas {
+                    Some([a, b]) if b > a => "extended",
+                    Some(_) => "trimmed",
+                    None => "boundary changed",
+                }
+                .to_string(),
+            );
+        }
+        if says.is_empty() {
+            continue;
+        }
+        if let Some([a, b]) = areas {
+            says.push(format!("area {} → {} mm²", super::num(a), super::num(b)));
+        }
+        let new = match (e.new, e.class) {
+            (_, Class::Ambiguous) => e.candidates.clone(),
+            (Some(n), _) => vec![n],
+            _ => Vec::new(),
+        };
+        changed.insert(
+            e.old,
+            FaceChanged {
+                change: says.join(", "),
+                new,
+                trimmed,
+            },
+        );
+    }
+    changed
+}
+
+/// The old file's requirements resting on an old face that changed (see [`face_changes`]),
+/// each as the new file states it: on the face, measured from it, or citing a datum on it. A
+/// requirement the new file no longer states is not listed: its removal is a change of its own.
+fn face_checks(
+    old: &[Item],
+    new: &[Item],
+    pairs: &BTreeMap<usize, usize>,
+    changes: &BTreeMap<usize, FaceChanged>,
+) -> Vec<super::Check> {
+    // Each old datum's letter by its faces.
+    let mut datums: BTreeMap<usize, Vec<String>> = BTreeMap::new();
+    for d in old.iter().filter(|i| i.kind == "datum") {
+        for &f in &d.faces {
+            datums.entry(f).or_default().push(d.text.clone());
+        }
+    }
+    let changed: BTreeMap<usize, (FaceCheck, bool)> = changes
+        .iter()
+        .map(|(&f, c)| {
+            let face = FaceCheck {
+                old: f,
+                new: c.new.clone(),
+                datums: datums.get(&f).cloned().unwrap_or_default(),
+                change: c.change.clone(),
+                how: String::new(),
+            };
+            (f, (face, c.trimmed))
+        })
+        .collect();
+    let datum_faces = |id: &str| -> Vec<usize> {
+        old.iter()
+            .filter(|d| d.kind == "datum" && d.id == id)
+            .flat_map(|d| d.faces.iter().copied())
+            .collect()
+    };
+    let mut checks = Vec::new();
+    for (i, was) in old.iter().enumerate() {
+        let Some(now) = pairs.get(&i).map(|&j| &new[j]) else {
+            continue;
+        };
+        let own = if was.on_faces.is_empty() {
+            &was.faces
+        } else {
+            &was.on_faces
+        };
+        let mut rests: Vec<(usize, String)> = own.iter().map(|&f| (f, "on it".into())).collect();
+        rests.extend(
+            was.reference_faces
+                .iter()
+                .map(|&f| (f, "measured from it".into())),
+        );
+        for id in &was.cited {
+            let letter = old
+                .iter()
+                .find(|d| d.kind == "datum" && &d.id == id)
+                .map_or_else(|| id.clone(), |d| d.text.clone());
+            rests.extend(
+                datum_faces(id)
+                    .into_iter()
+                    .map(|f| (f, format!("cites {letter}"))),
+            );
+        }
+        let Some((face, how)) = rests.into_iter().find_map(|(f, how)| {
+            let (face, trimmed) = changed.get(&f)?;
+            (!*trimmed || !face.datums.is_empty()).then(|| (face.clone(), how))
+        }) else {
+            continue;
+        };
+        checks.push(super::Check {
+            number: now.number,
+            id: now.id.clone(),
+            requirement: now.text.clone(),
+            feature: String::new(),
+            changes: BTreeMap::new(),
+            axis: None,
+            face: Some(FaceCheck { how, ..face }),
+        });
+    }
+    checks
+}
+
+/// The old face a requirement rests on that changed (see [`super::Check::face`]).
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct FaceCheck {
+    /// The face's index on the old part.
+    pub old: usize,
+    /// What it became on the new part: one face, the candidates where that can't be told, or
+    /// none where it is gone.
+    pub new: Vec<usize>,
+    /// The datums the old file states on it.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub datums: Vec<String>,
+    /// What happened to it, in words: `moved 2 mm outward`, `trimmed, area 5921.46 → 5696.46
+    /// mm²`.
+    pub change: String,
+    /// How the requirement rests on it: `on it`, `measured from it`, `cites A`.
+    pub how: String,
 }
 
 fn items(scene: &Value) -> Vec<Item> {
@@ -377,6 +619,11 @@ fn items(scene: &Value) -> Vec<Item> {
                 primary.sort_unstable();
                 primary.dedup();
                 primary
+            },
+            cited: {
+                let mut cited = Vec::new();
+                cited_datums(&value["datums"], &mut cited);
+                cited
             },
             status: meta["status"].as_str().unwrap_or("stated").into(),
             faces,
@@ -887,6 +1134,8 @@ pub(super) struct Compared {
     pub new_file: Value,
     /// The new file's scene ids by its own ids.
     pub new_ids: BTreeMap<String, String>,
+    /// Its requirements resting on a face that changed (see [`face_checks`]).
+    pub face_checks: Vec<super::Check>,
 }
 
 /// Each row's `pmiScene` id by its id in the file's own scene: the two read the same PMI
@@ -968,6 +1217,12 @@ pub(super) fn diff(
     crate::characteristics::carry_revision(old, new, corr, &mut transport).map_err(error)?;
     let carried_numbers = after_items.iter().any(|i| i.number.is_some())
         && destination.carries_numbers(&transport).map_err(error)?;
+    let face_checks = face_checks(
+        &before_items,
+        &after_items,
+        &pair(&before_items, &after_items, faces, carried_numbers),
+        &face_changes(corr, analyses),
+    );
     let mut changes = compare(
         &before_items,
         &after_items,
@@ -1022,6 +1277,7 @@ pub(super) fn diff(
         },
         new_file: after,
         new_ids,
+        face_checks,
     })
 }
 
@@ -1087,6 +1343,7 @@ mod tests {
             match_kind: "flatness".into(),
             dimension_role: None,
             reference_faces: Vec::new(),
+            cited: Vec::new(),
             status: "stated".into(),
             on_faces: faces.clone(),
             faces,

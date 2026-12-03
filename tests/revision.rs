@@ -385,7 +385,14 @@ fn a_real_part_s_report_names_what_a_person_changed() {
     assert!(!md.contains("support."), "{md}");
     // The new file's requirements on the pair of holes are listed to check, without the
     // holes' middles moving as they deepen.
-    assert_eq!(r.check.len(), 1, "{:?}", r.check);
+    let on_features: Vec<_> = r.check.iter().filter(|c| c.face.is_none()).collect();
+    assert_eq!(on_features.len(), 1, "{:?}", r.check);
+    // Datum A's face grew with the flange (#408: a datum face's boundary changed is always
+    // checked), so A and what is measured from or cites it are listed too.
+    assert!(
+        md.contains("face 17 (datum A) extended, area 3160.95 → 3190.8 mm², so #1 A (on it)"),
+        "{md}"
+    );
     assert!(
         md.contains("- pattern of 2 × Ø9 × 13 through holes: depth 11 → 13; diameter 10 → 9, so its 2× ⌀9 H11 requirement may no longer fit.\n"),
         "{md}"
@@ -969,7 +976,8 @@ fn a_cut_or_a_resize_is_not_a_move() {
 #[test]
 fn a_new_feature_with_nothing_stated_is_listed_as_information() {
     // The old revision written with its requirements, the new one with none: the added Ø7 hole
-    // has nothing stated, so it is listed, for information only. The verdict is unchanged.
+    // has nothing stated, so it is listed, for information only. The verdict is the removed
+    // requirements' (#408), as without the list.
     let (old, new) = pair("hole_added");
     let old = annotated(&old, json!({ "part.material": "6061-T6" }));
     let r = diff(&old, &new).unwrap();
@@ -983,7 +991,8 @@ fn a_new_feature_with_nothing_stated_is_listed_as_information() {
         entry.what.starts_with("Ø7 ") && entry.what.contains("hole"),
         "{entry:?}"
     );
-    assert_eq!(r.verdict, "ok", "{}", r.summary);
+    assert!(r.pmi.items.iter().all(|i| i.class == "removed"));
+    assert_eq!(r.verdict, "decide", "{}", r.summary);
     assert!(r.check.is_empty(), "{:?}", r.check);
     assert!(!r.summary.contains("nothing stated"), "{}", r.summary);
     let json = serde_json::to_value(&r).unwrap();

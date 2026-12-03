@@ -61,9 +61,10 @@ remain alike after the motion is chosen are still `ambiguous`, as above.
 ## What the report says
 
 - **The verdict:**
-  - ✅ `ok`: no requirement needs checking.
-  - ⚠️ `decide`: a requirement the new file states is on a feature that moved or changed size
-    (see "Requirements to check").
+  - ✅ `ok`: no requirement needs checking and none was removed.
+  - ⚠️ `decide`: a requirement the new file states is on a feature that moved or changed size,
+    or rests on a face that changed (see "Requirements to check"), or a requirement of the old
+    file is removed (see "PMI").
 - **The summary** counts the changes by family ("2 holes changed, 8 rounds and surfaces with
   them"). Fillets, blends, chamfers and freeform surfaces that change along with another
   feature are counted after it.
@@ -123,7 +124,17 @@ remain alike after the motion is chosen are still `ambiguous`, as above.
   size: a fit or a clearance chosen for the old size may be wrong for the new one. One line
   names a feature's change once, with each of its requirements as the PMI list names it. A
   location is listed when its feature moved, not when it only changed size. `report.json`'s
-  `check` gives each as `{number, id, requirement, feature, changes}`.
+  `check` gives each as `{number, id, requirement, feature, changes}`, or for a face as below.
+  - **A face that changed** lists, as well, every requirement on it, measured from it, or citing
+    a datum on it (#408), one line per face: `face 4 (datum A) moved 2 mm outward, so #1 A (on
+    it), #2 ∥ 0.05 A (cites A) may no longer fit`. A face changed when it moved or turned, is
+    gone, can't be told, or became another kind of surface; a radius alone is its feature's
+    size, listed above. A face only trimmed or extended (the same surface, another boundary)
+    counts only where a datum is on it, with its area before and after: the datum then locates
+    the part by a different face. These entries have no `feature`; their `face` is `{old, new,
+    datums, change, how}`: the old face, what it became (its candidates where that can't be
+    told, none where it is gone), the datums on it, the change in words, and how the requirement
+    rests on it.
 - **PMI** compares the requirements the two files state as `haecceity.pmi/1`: each old
   requirement is paired with a new one through the face matching and its kind, and listed
   `added`, `removed`, `changed` or `renumbered`, with its characteristic number. Each file is

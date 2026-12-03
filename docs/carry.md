@@ -19,10 +19,16 @@ feature-and-kind OLD's feature table states:
 |---|---|---|
 | a gap | fills it | `carried` |
 | a gap, on a feature that moved or changed size | fills it, to be checked | `to_check` |
+| a gap, on, measured from or citing a datum on a face that changed (#408) | fills it, to be checked | `to_check` |
 | stated, or decided none | NEW's stands; reported only when the two differ | `kept` |
 | the feature is not found, or its match is ambiguous | nothing | `not_carried` |
 
 OLD's decided-none answers carry the same way, onto NEW's gaps (`decided_none`).
+
+**A face that changed** is one `diff` says changed (docs/diff.md, "A face that changed"): it moved
+or turned, is gone, can't be told, or became another kind of surface; a datum's face only trimmed
+or extended counts too, with its area before and after. The reason names it: `face 0 (datum C)
+moved 2 mm outward`, `it cites datum A: face 4 trimmed, area 5921.46 → 5696.46 mm²`.
 
 **Datums** are matched by their faces, not their letters. OLD's datum whose faces carry another
 of NEW's own datums is not carried, and what cites it is listed to check (and left out, with the

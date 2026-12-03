@@ -586,6 +586,49 @@ fn carry_part(old: &LoadedPart, new: &LoadedPart) -> Result<Outcome, Error> {
         };
         datums.insert(letter, state);
     }
+    // The old faces each stated datum is on, by letter, and why a row's faces changed (#408):
+    // a face that moved, is gone, can't be told or became another surface, or a datum's face
+    // only trimmed or extended, as `diff` lists them.
+    let datum_on: BTreeMap<String, Vec<usize>> = reader
+        .table
+        .rows
+        .iter()
+        .filter(|r| is_datum_letter(&r.kind) && r.state == State::Stated)
+        .map(|r| {
+            (
+                r.kind.trim_start_matches("datum.").to_string(),
+                datum_faces(r),
+            )
+        })
+        .collect();
+    // A row's faces and its requirements' (a location's reference face too).
+    let face_change = |row: &Row| -> Option<String> {
+        let faces: BTreeSet<usize> = row
+            .faces
+            .iter()
+            .chain(row.requirements.iter().flat_map(|r| &r.faces))
+            .copied()
+            .collect();
+        faces.into_iter().find_map(|f| {
+            let f = &f;
+            let c = revised.face_changes.get(f)?;
+            let on: Vec<&str> = datum_on
+                .iter()
+                .filter(|(_, fs)| fs.contains(f))
+                .map(|(l, _)| l.as_str())
+                .collect();
+            (!c.trimmed || !on.is_empty()).then(|| match on.as_slice() {
+                [] => format!("face {f} {}", c.change),
+                letters => format!("face {f} (datum {}) {}", letters.join(", "), c.change),
+            })
+        })
+    };
+    let datum_change = |faces: &[usize]| -> Option<String> {
+        faces.iter().find_map(|f| {
+            let c = revised.face_changes.get(f)?;
+            Some(format!("face {f} {}", c.change))
+        })
+    };
     // Why a row cannot be carried (`Err`), or why it is to be checked (`Ok(Some)`), from the
     // datums it cites or sits on.
     let depends = |row: &Row| -> Result<Option<String>, String> {
@@ -633,7 +676,13 @@ fn carry_part(old: &LoadedPart, new: &LoadedPart) -> Result<Outcome, Error> {
                         "it cites datum {letter}, which is not carried: {why}"
                     ));
                 }
-                Some(Datum::Same) => {}
+                Some(Datum::Same) => {
+                    if check.is_none()
+                        && let Some(why) = datum_on.get(&letter).and_then(|f| datum_change(f))
+                    {
+                        check = Some(format!("it cites datum {letter}: {why}"));
+                    }
+                }
             }
         }
         Ok(check)
@@ -732,6 +781,7 @@ fn carry_part(old: &LoadedPart, new: &LoadedPart) -> Result<Outcome, Error> {
                 .then(|| "the new revision has different bore supports".into())
         };
         let check = moved(&row.faces, &revised, &old_features)
+            .or_else(|| face_change(row))
             .or(datum_check)
             .or_else(changed_bore);
         let entry = Carried {
@@ -767,7 +817,9 @@ fn carry_part(old: &LoadedPart, new: &LoadedPart) -> Result<Outcome, Error> {
                     new: target.id.clone(),
                     value: Value::Null,
                     stated: Some(reader.text(row)),
-                    check: moved(&row.faces, &revised, &old_features).or(datum_check),
+                    check: moved(&row.faces, &revised, &old_features)
+                        .or_else(|| face_change(row))
+                        .or(datum_check),
                     with: Some(new_id(&report, &other.id)),
                 };
                 if entry.check.is_some() {
