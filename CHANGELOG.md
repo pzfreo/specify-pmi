@@ -6,6 +6,10 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 
 ## Unreleased
 
+### Fixed
+
+- **Characteristics table: a surface finish, a tolerance zone and datums read as they are** (#394). A surface finish's limit is in µm ("3.2 µm", was "+3.2 mm"); a position's or other zone's size is unsigned ("0.5 mm", was "+0.5 mm"), as neither deviates from a nominal; datums are spaced ("A B C", was "A|B|C", which read as "AIBIC"). The table now gives each number in the unit the CSV and AS9102 exports already give it; the exports are unchanged.
+
 ### Changed
 
 - **A dimension a file states with its nominal alone is a general dimension, whoever wrote the file** (#391). The "General dimensions" box shows and hides it, as it does the dimensions Specify plans, and the 3D view marks it general exactly where the Characteristics table folds it under the general tolerance (one rule: a nominal and no tolerance, qualifier, modifier or envelope of its own, on a part that states a general tolerance). Before, the view counted only dimensions carrying Specify's own marker, so a file from another system, or from an earlier Specify, drew them whatever the box said. Visible change: such a file now opens with them hidden, as the box starts unticked.

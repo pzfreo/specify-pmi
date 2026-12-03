@@ -8,7 +8,7 @@ import { KIND_TEXT, MAY_HAVE_DATUM, NEEDS_DATUM, type ExtraKind } from './added'
 import { byBalloon, type Characteristic, inspectKey } from './characteristics';
 import type { Chosen } from './chosen';
 import { fmt } from './labels';
-import { labelName, labelRow, withUnits, type LengthUnit } from './units';
+import { labelName, labelRow, numbersUnit, withUnits, type LengthUnit } from './units';
 
 import { codeOf, matchSuggestions, purposeOf, purposes } from './choose';
 
@@ -457,8 +457,11 @@ export function CharacteristicsTable({
     box.current?.querySelector('tr.on')?.scrollIntoView?.({ block: 'nearest' });
   }, [selected]);
   const n = (v: number | null, sign = false) => (v === null ? '' : `${sign && v > 0 ? '+' : ''}${fmt(v)}`);
-  // These are millimetres whatever the file's unit; an angle's are degrees, and a roughness is no length.
-  const mm = (r: Characteristic) => (/°/.test(r.text) ? '°' : /^(?:√ )?R[az]\b/.test(r.text) ? '' : ' mm');
+  // In the unit the exports give them (numbersUnit): millimetres whatever the file's unit, an angle's degrees, a
+  // roughness's micrometres (#394).
+  const mm = (r: Characteristic) => { const unit = numbersUnit(r); return unit === '°' ? unit : unit ? ` ${unit}` : ''; };
+  // A deviation is signed; a tolerance zone's size or a roughness's limit, with no nominal to deviate from, is not (#394).
+  const deviates = (r: Characteristic) => r.nominal !== null || r.lower !== null;
   const groups = byBalloon(rows);
   const firstGeneral = groups.findIndex((group) => group[0]?.source.startsWith('general:'));
   const left = rows.filter((r) => skipped.has(inspectKey(r))).length;
@@ -498,10 +501,10 @@ export function CharacteristicsTable({
       <td className="text">{labelRow(r)}</td>
       <td>{n(r.nominal)}{r.nominal !== null && mm(r)}</td>
       <td className="tol">
-        {n(r.upper, true)}{r.upper !== null && mm(r)}
+        {n(r.upper, deviates(r))}{r.upper !== null && mm(r)}
         {r.lower !== null && <><br />{fmt(r.lower)}{mm(r)}</>}
       </td>
-      <td>{r.datums}</td>
+      <td>{r.datums.split('|').filter(Boolean).join(' ')}</td>
       {!readOnly && <td onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
         {edit && (
           <button type="button" className="edit" aria-label={`Edit ${r.n}`} title="Change or remove it" onClick={edit}>
