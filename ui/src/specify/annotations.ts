@@ -44,6 +44,8 @@ interface Placed {
   /** Whether the part is in the way of where the leader lands, from a ray cast
    * when the view settles. */
   buried: boolean;
+  /** Shown even when buried and far-side labels are hidden: revealed, as a drawn callout is (#390). */
+  kept: boolean;
   /** Centred on its point, as a dimension's value is; else beside it. */
   centred: boolean;
   /** A leader's line and arrowhead, redrawn from where its label stands. */
@@ -58,6 +60,8 @@ export interface Annotations {
     options?: {
       current?: string | null; anchors?: Readonly<Record<string, PmiAnchor>>;
       balloons?: ReadonlyMap<string, readonly number[]>;
+      /** Labels shown whichever way they face, as the drawn callouts in ``reveal`` are (#390). */
+      reveal?: ReadonlySet<string>;
     },
   ): void;
   setVisible(on: boolean): void;
@@ -234,9 +238,10 @@ export function createAnnotations(
 
   function set(
     labels: readonly PmiLabel[],
-    { current = null, anchors = {}, balloons = new Map() }: {
+    { current = null, anchors = {}, balloons = new Map(), reveal }: {
       current?: string | null; anchors?: Readonly<Record<string, PmiAnchor>>;
       balloons?: ReadonlyMap<string, readonly number[]>;
+      reveal?: ReadonlySet<string>;
     } = {},
   ) {
     clear();
@@ -338,7 +343,7 @@ export function createAnnotations(
       scene.add(tag, ...ink);
       placed.push({
         el, inner, tag, ink, world: near, tip: tip.clone(),
-        at: placed.length, buried: false, centred: Boolean(span),
+        at: placed.length, buried: false, kept: Boolean(reveal?.has(label.id)), centred: Boolean(span),
         ...(leader ? { leader } : {}),
       });
     }
@@ -363,7 +368,7 @@ export function createAnnotations(
     // Where a label's box starts, left of its point: beside it, or centred on it.
     const left = (r: { p: Placed; x: number; bw: number }) => (r.p.centred ? r.x - r.bw / 2 : r.x + 9);
     for (const p of placed) {
-      const away = cull && p.buried;
+      const away = cull && p.buried && !p.kept;
       for (const o of p.ink) o.visible = !away && !hidden;
       if (away || hidden) {
         p.el.style.visibility = 'hidden';
@@ -470,7 +475,7 @@ export function createAnnotations(
     recheck() {
       still = 0;
     },
-    points: () => (hidden ? [] : placed.filter((p) => !(cull && p.buried)).map((p) => p.world.clone())),
+    points: () => (hidden ? [] : placed.filter((p) => !(cull && p.buried && !p.kept)).map((p) => p.world.clone())),
     dispose() {
       live = false;
       clear();

@@ -2,10 +2,11 @@ import type { PmiIntent, PmiIntentItem } from '../types/pmi';
 
 /**
  * The dimension planner's id without how the requirement came to be (``specified:``,
- * ``answered:``, ``stored:…:{nominal}:{tolerance}``), as pmiScene names it (ADR P11, D3).
+ * ``answered:``, a hole contract's claim ``contract:``, ``stored:…:{nominal}:{tolerance}``), as pmiScene
+ * names it (ADR P11, D3): the engine's ``pmi_scene::planner_id``, the prefixes nested as there.
  */
 export function plannerId(id: string): string {
-  for (const prefix of ['specified:', 'answered:']) if (id.startsWith(prefix)) return id.slice(prefix.length);
+  for (const prefix of ['specified:', 'answered:', 'contract:']) if (id.startsWith(prefix)) return plannerId(id.slice(prefix.length));
   if (!id.startsWith('stored:')) return id;
   let rest = id.slice('stored:'.length);
   // The tolerance is a JSON value: null, or a string with no quote inside it.
