@@ -447,9 +447,9 @@ fn an_unmatched_feature_is_not_written_and_is_reported() {
 }
 
 #[test]
-fn a_kind_specify_does_not_understand_is_reported_not_carried() {
+fn file_pmi_on_no_feature_is_reported_not_carried_and_a_profile_is_copied() {
     // Depths now belong to the hole function row. Seed a profile that has no
-    // feature-and-kind row so the test still exercises unsupported file PMI.
+    // feature-and-kind row: file PMI, which carry copies as the file states it (#409).
     let old = file("revisions/enclosure_pmi.old.step.gz")
         .load(None)
         .unwrap();
@@ -474,6 +474,15 @@ fn a_kind_specify_does_not_understand_is_reported_not_carried() {
             .any(|item| item["type"] == "ProfileOfSurface")
     );
     for item in &file_pmi {
+        if item["type"] == "ProfileOfSurface" {
+            let c = report
+                .carried
+                .iter()
+                .find(|c| c.stated.as_ref().is_some_and(|s| *s == item["text"]))
+                .unwrap_or_else(|| panic!("{item} not carried: {}", report.markdown()));
+            assert!(c.new.starts_with("extra.carried"), "{c:?}");
+            continue;
+        }
         let n = report
             .not_carried
             .iter()
@@ -493,7 +502,7 @@ fn a_kind_specify_does_not_understand_is_reported_not_carried() {
     for item in &file_pmi {
         let n: u64 = item["number"].as_str().unwrap()[1..].parse().unwrap();
         if item["type"] == "ProfileOfSurface" {
-            assert!(!out.contains_key(&n), "#{n} written");
+            assert!(out.contains_key(&n), "#{n} not written with its number");
             continue;
         }
         let (now, before) = (&out[&n], &was[&n]);
@@ -508,8 +517,6 @@ fn a_kind_specify_does_not_understand_is_reported_not_carried() {
             "#{n}"
         );
     }
-    let md = report.markdown();
-    assert!(md.contains("## Not carried"), "{md}");
 }
 
 #[test]

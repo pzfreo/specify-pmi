@@ -329,13 +329,15 @@ fn cases(kind: &str) -> Vec<Case> {
                     "⌰ ⌀0.1Ⓜ A B C",
                 ],
                 // The kinds carry writes (#409): their texts, built alike.
-                "straightness" | "circularity" | "cylindricity" | "angularity"
-                | "line_profile" => {
+                "straightness" | "circularity" | "cylindricity" | "angularity" | "line_profile" => {
                     let symbol = symbol(tolerance);
-                    let refs = if form.contains(&tolerance) { "" } else { " A B C" };
-                    ["0.1", "⌀0.1", "0.1Ⓜ", "⌀0.1Ⓜ"].map(|zone| {
-                        &*Box::leak(format!("{symbol} {zone}{refs}").into_boxed_str())
-                    })
+                    let refs = if form.contains(&tolerance) {
+                        ""
+                    } else {
+                        " A B C"
+                    };
+                    ["0.1", "⌀0.1", "0.1Ⓜ", "⌀0.1Ⓜ"]
+                        .map(|zone| &*Box::leak(format!("{symbol} {zone}{refs}").into_boxed_str()))
                 }
                 other => panic!("no texts for {other}"),
             };

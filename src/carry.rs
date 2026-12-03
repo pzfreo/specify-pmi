@@ -440,11 +440,25 @@ fn unwritten_zone(text: &str) -> String {
         ("(runout at", "runout angle"),
         ("/", "unit basis"),
     ];
-    let named: Vec<&str> = marks
+    let mut named: Vec<&str> = marks
         .iter()
         .filter(|(mark, _)| text.contains(mark))
         .map(|(_, name)| *name)
         .collect();
+    // After the symbol and the zone: datum letters, each bare or not.
+    let datums: Vec<&str> = text.split_whitespace().skip(2).collect();
+    if datums.iter().any(|d| d.contains('-')) {
+        named.push("compound datum");
+    }
+    if datums
+        .iter()
+        .any(|d| !d.chars().all(|c| c.is_ascii_uppercase() || c == '-'))
+    {
+        named.push("datum modifier");
+    }
+    if text.contains("MAX") {
+        named.push("maximum");
+    }
     if named.is_empty() {
         "notation in full".into()
     } else {
@@ -762,11 +776,16 @@ fn carry_part(old: &LoadedPart, new: &LoadedPart) -> Result<Outcome, Error> {
                 && e["text"] == req.text.as_str()
                 && e["faces"]
                     .as_array()
-                    .map(|f| f.iter().filter_map(Value::as_u64).map(|x| x as usize).collect::<Vec<_>>())
+                    .map(|f| {
+                        f.iter()
+                            .filter_map(Value::as_u64)
+                            .map(|x| x as usize)
+                            .collect::<Vec<_>>()
+                    })
                     .is_some_and(|f| sorted(&f) == sorted(&req.faces))
         })?;
         Some((|| {
-            let unwritten: Vec<String> = item["fields"]["modifiers"]
+            let unwritten: Vec<String> = item["modifiers"]
                 .as_array()
                 .into_iter()
                 .flatten()
@@ -808,12 +827,16 @@ fn carry_part(old: &LoadedPart, new: &LoadedPart) -> Result<Outcome, Error> {
                         ));
                     }
                     Some(Datum::Differs(why)) => {
-                        check = check.or(Some(format!("it cites datum {letter}, which differs: {why}")));
-                    }
-                    Some(Datum::Clash(why)) => {
                         check = check.or(Some(format!(
-                            "it cites datum {letter}, which is not carried: {why}"
+                            "it cites datum {letter}, which differs: {why}"
                         )));
+                    }
+                    // NEW states another datum there: OLD's letter is not carried, so neither
+                    // is the tolerance that cites it.
+                    Some(Datum::Clash(why)) => {
+                        return Err(format!(
+                            "it cites datum {letter}, which is not carried: {why}"
+                        ));
                     }
                     Some(Datum::Same) => {
                         if check.is_none()
@@ -824,11 +847,19 @@ fn carry_part(old: &LoadedPart, new: &LoadedPart) -> Result<Outcome, Error> {
                     }
                 }
             }
-            let value = item["value"].as_f64().filter(|v| v.is_finite()).ok_or_else(|| {
-                "its tolerance has no value in mm".to_string()
-            })?;
-            let diametral = item["fields"]["diametral"] == true;
-            let mmc = item["fields"]["mmc"] == true;
+            if !letters.is_empty() && !crate::extras::DATUMED.contains(&kind) {
+                return Err(format!(
+                    "Specify writes no datum on a {} tolerance, and the file's cites {}",
+                    kind.replace('_', " "),
+                    letters.join(", ")
+                ));
+            }
+            let value = item["value"]
+                .as_f64()
+                .filter(|v| v.is_finite())
+                .ok_or_else(|| "its tolerance has no value in mm".to_string())?;
+            let diametral = item["diametral"] == true;
+            let mmc = item["mmc"] == true;
             let mut extra = json!({
                 "faces": on,
                 "kind": kind,
@@ -844,7 +875,9 @@ fn carry_part(old: &LoadedPart, new: &LoadedPart) -> Result<Outcome, Error> {
                 extra["mmc"] = json!(true);
             }
             // The added requirement must be one the new part takes, and read as the file's.
-            let faces = new_faces.as_ref().ok_or("the new revision's faces are not read")?;
+            let faces = new_faces
+                .as_ref()
+                .ok_or("the new revision's faces are not read")?;
             let given = extra.as_object().expect("an object");
             crate::extras::check(key, given, faces)
                 .map_err(|e| format!("the new revision cannot take it: {}", e))?;
@@ -1068,11 +1101,10 @@ fn carry_part(old: &LoadedPart, new: &LoadedPart) -> Result<Outcome, Error> {
     for r in &reader.table.file_pmi {
         match copy(r, "extra.carried") {
             Some(Ok(copied)) => {
-                let old_id = r
-                    .id
-                    .clone()
-                    .or_else(|| r.number.clone())
-                    .unwrap_or_else(|| r.text.clone());
+                let old_id =
+                    r.id.clone()
+                        .or_else(|| r.number.clone())
+                        .unwrap_or_else(|| r.text.clone());
                 add_copy(&mut report, &mut list, old_id, &r.text, copied);
             }
             Some(Err(why)) => {
@@ -1213,6 +1245,32 @@ fn leave_out(report: &mut Report, id: &str, reader: &Old<'_>, why: String) {
     }
     let Some(entry) = entry else { return };
     let Some(row) = reader.table.row(&entry.old) else {
+        // A copied file PMI tolerance (#409): reported with the file's own item.
+        let item = reader.table.file_pmi.iter().find(|r| {
+            r.id.as_deref() == Some(&entry.old)
+                || r.number.as_deref() == Some(&entry.old)
+                || r.text == entry.old
+        });
+        let mut n = match item {
+            Some(r) => file_pmi_not_carried(r, None),
+            None => NotCarried {
+                id: None,
+                number: None,
+                kind: "geometric_tolerance".into(),
+                r#type: String::new(),
+                faces: Vec::new(),
+                text: entry
+                    .stated
+                    .as_ref()
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned(),
+                part: None,
+                reason: String::new(),
+            },
+        };
+        n.reason = why;
+        report.not_carried.push(n);
         return;
     };
     let mut n = not_carried_row(row, why);

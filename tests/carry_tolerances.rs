@@ -13,8 +13,9 @@ use std::path::Path;
 
 fn revision(name: &str) -> LoadedPart {
     load(
-        &Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join(format!("tests/fixtures/revisions/datum_faces.{name}.step.gz")),
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
+            "tests/fixtures/revisions/datum_faces.{name}.step.gz"
+        )),
         None,
     )
     .unwrap()
@@ -102,7 +103,10 @@ fn form_and_orientation_tolerances_land_on_their_true_faces() {
     ] {
         let s = stated(&out, r#type);
         assert_eq!(s["item"]["text"], text, "{s:#}");
-        assert!(s["faces"].as_array().unwrap().iter().all(|f| near(f, at)), "{s:#}");
+        assert!(
+            s["faces"].as_array().unwrap().iter().all(|f| near(f, at)),
+            "{s:#}"
+        );
         // Its characteristic number, as in the old file.
         let was = number(&old, r#type);
         assert!(was.is_some(), "{type} unnumbered in the old file");
@@ -124,7 +128,9 @@ fn a_tolerance_on_a_face_that_moved_is_carried_to_check() {
         .find(|c| c.stated.as_ref().is_some_and(|s| s == "⏥ 0.02"))
         .unwrap_or_else(|| panic!("{}", report.markdown()));
     assert!(
-        flat.check.as_deref().is_some_and(|c| c.contains("moved 2 mm")),
+        flat.check
+            .as_deref()
+            .is_some_and(|c| c.contains("moved 2 mm")),
         "{flat:?}"
     );
     let s = stated(&out, "Flatness");
@@ -148,13 +154,68 @@ fn a_tolerance_the_writer_cannot_restate_is_not_carried_and_says_why() {
         .unwrap_or_else(|| panic!("{:#}", table["file_pmi"]))
         .to_string();
     let without = common::apply_edits(&loaded, json!({"items": {"remove": [{"id": id}]}}));
-    let report = carry::carry(&old, &File::of_bytes(Path::new("new.step"), without.bytes.to_vec()).unwrap())
-        .unwrap()
-        .report;
+    let report = carry::carry(
+        &old,
+        &File::of_bytes(Path::new("new.step"), without.bytes.to_vec()).unwrap(),
+    )
+    .unwrap()
+    .report;
     let n = report
         .not_carried
         .iter()
         .find(|n| n.text == "⏥ 0.005/0.25×0.25")
         .unwrap_or_else(|| panic!("{}", report.markdown()));
     assert!(n.reason.contains("unit basis"), "{n:?}");
+}
+
+#[test]
+fn maximum_material_and_a_diametral_zone_are_carried_as_stated() {
+    let old = written(
+        &revision("old"),
+        json!({
+            "extra.1": {"kind": "flatness", "faces": [2], "value": "0.02", "mmc": true},
+            "extra.2": {"kind": "straightness", "faces": [6], "value": "0.01", "diametral": true},
+        }),
+    );
+    assert_eq!(stated(&old, "Flatness")["item"]["text"], "⏥ 0.02Ⓜ");
+    assert_eq!(stated(&old, "Straightness")["item"]["text"], "⏤ ⌀0.01");
+    let (report, out) = carried(&old, &revision("old"));
+    assert_eq!(report.verdict(), "ok", "{}", report.markdown());
+    let flat = stated(&out, "Flatness");
+    assert_eq!(flat["item"]["text"], "⏥ 0.02Ⓜ", "{flat:#}");
+    assert!(near(&flat["faces"][0], TOP), "{flat:#}");
+    let straight = stated(&out, "Straightness");
+    assert_eq!(straight["item"]["text"], "⏤ ⌀0.01", "{straight:#}");
+    assert!(near(&straight["faces"][0], HOLE), "{straight:#}");
+}
+
+#[test]
+fn a_tolerance_citing_a_datum_the_new_file_states_otherwise_is_not_carried() {
+    // OLD: datum A on the bottom, ∥ 0.05 A on the top. NEW states datum B on the bottom: A is
+    // not carried, nor what cites it, and the report says so.
+    let old = written(
+        &revision("old"),
+        json!({
+            "datum.A": [4],
+            "extra.1": {"kind": "parallelism", "faces": [2], "datums": ["A"], "value": "0.05"},
+        }),
+    );
+    let new = written(&revision("old"), json!({"datum.B": [4]}));
+    let outcome = carry::carry(&file(&old), &file(&new)).unwrap();
+    let report = &outcome.report;
+    let n = report
+        .not_carried
+        .iter()
+        .find(|n| n.text == "∥ 0.05 A")
+        .unwrap_or_else(|| panic!("{}", report.markdown()));
+    assert!(n.reason.contains("cites datum A"), "{n:?}");
+    assert!(
+        report
+            .carried
+            .iter()
+            .chain(&report.to_check)
+            .all(|c| c.stated.as_ref().is_none_or(|s| s != "∥ 0.05 A")),
+        "{}",
+        report.markdown()
+    );
 }

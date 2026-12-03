@@ -70,6 +70,16 @@ Its `kind` is one of:
 | `total_runout` |
 | `size` |
 | `distance` |
+| `straightness` |
+| `circularity` |
+| `cylindricity` |
+| `angularity` |
+| `line_profile` |
+
+The last five are what `carry` writes when it copies a file's tolerance (#409); `angularity` and
+`line_profile` take `datums` as `parallelism` and `profile` do. A tolerance kind may also take
+`"mmc": true` (Ⓜ), and `straightness` `"diametral": true` (its axis's ⌀ zone), as carry restates
+them.
 
 ## General dimension ids
 
