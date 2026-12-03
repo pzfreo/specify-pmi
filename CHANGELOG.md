@@ -6,6 +6,9 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 
 ## Unreleased
 
+### Fixed
+
+- **Characteristics table: a surface finish, a tolerance zone and datums read as they are** (#394). A surface finish's limit is in µm ("3.2 µm", was "+3.2 mm"); a position's or other zone's size is unsigned ("0.5 mm", was "+0.5 mm"), as neither deviates from a nominal; datums are spaced ("A B C", was "A|B|C", which read as "AIBIC"). The table now gives each number in the unit the CSV and AS9102 exports already give it; the exports are unchanged.
 ### Removed
 
 - **The `specify-core` command** (#398), the old name kept beside `specify-pmi` since 0.3.0. The wheel no longer installs it and the release archives no longer carry it; run `specify-pmi`. The 0.3.1 forwarding packages already published under the old names are unchanged.
