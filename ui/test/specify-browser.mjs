@@ -381,6 +381,18 @@ try {
     await check.poll(() => count('data-drawn-graphics')).toBe(all - 8);
     await page.close();
   }
+  // #364: selecting a row whose callout the usual turn would see edge-on turns to face the callout, so it is drawn,
+  // lit. On the enclosure the turn to the left face sees its ⟂ 0.1 callout edge-on, which hid it.
+  {
+    const page = await openPage(true, 'test/fixtures/enclosure_base_pmi_after.step.gz', '#specify-panel .pmi-lab-table tbody tr');
+    const lit = () => page.locator('#specify-view [data-drawn-graphics]').getAttribute('data-drawn-items')
+      .then((items) => (items ?? '').split('\n').some((line) => line.endsWith('#007a8c')));
+    for (const text of [/left face\s*⟂ 0\.1/, /front face\s*⟂ 0\.1/, /Datum C/]) {
+      await panel(page).locator('.pmi-lab-table tbody tr', { hasText: text }).locator('td').nth(2).click();
+      await check.poll(lit, { message: `${text}: its callout is drawn, lit`, timeout: 10000 }).toBe(true);
+    }
+    await page.close();
+  }
   // #344: what a save did not write is shown, in the report's words: on its question's row, and a line for the
   // part above the rows; until the next save's report.
   {
