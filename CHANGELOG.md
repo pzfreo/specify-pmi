@@ -8,6 +8,7 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 
 ### Changed
 
+- **`diff`: a requirement whose face changed, and a removed requirement, make the verdict `decide`** (#408). A face that moved or turned, is gone, can't be told, or became another kind of surface now lists every requirement on it, measured from it, or citing a datum on it, a line per face: "face 4 (datum A) moved 2 mm outward, so #1 A (on it), #2 ∥ 0.05 A (cites A) may no longer fit". A datum's face only trimmed or extended counts too, with its area before and after. Before, a datum's face could move, be replaced or go with an ✅ ok verdict, and a flatness on a plain face, a location from a moved face and a removed requirement left it ok. `report.json`'s `check` entries for a face have no `feature` and a `face` object instead.
 - **A dimension a file states with its nominal alone is a general dimension, whoever wrote the file** (#391). The "General dimensions" box shows and hides it, as it does the dimensions Specify plans, and the 3D view marks it general exactly where the Characteristics table folds it under the general tolerance (one rule: a nominal and no tolerance, qualifier, modifier or envelope of its own, on a part that states a general tolerance). Before, the view counted only dimensions carrying Specify's own marker, so a file from another system, or from an earlier Specify, drew them whatever the box said. Visible change: such a file now opens with them hidden, as the box starts unticked.
 
 ### Fixed

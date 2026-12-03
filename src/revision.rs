@@ -40,11 +40,14 @@ enum Bind {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Revised {
-    /// `ok`: no requirement needs checking; `decide`: a requirement the new file states is on a
-    /// feature that moved or changed size.
+    /// `ok`: no requirement needs checking and none was removed; `decide`: a requirement the
+    /// new file states is on a feature that moved or changed size, rests on a face that moved,
+    /// changed, is gone or can't be told (or a datum's face only trimmed), or a requirement of the
+    /// old file is removed.
     pub verdict: String,
     pub summary: String,
-    /// The new file's requirements on a feature that moved or changed size, to be checked.
+    /// The new file's requirements on a feature that moved or changed size, or resting on a face
+    /// that changed (see [`Check::face`]), to be checked.
     pub check: Vec<Check>,
     pub features: Vec<FeatureChange>,
     /// Face-level changes no entry of `features` explains: each changed, removed, new or
@@ -172,8 +175,9 @@ pub struct FaceChange {
     trimmed: bool,
 }
 
-/// A requirement the new file states on a feature that moved or changed size: it still
-/// applies, but a fit or clearance chosen for the old feature may not suit the new one.
+/// A requirement the new file states on a feature that moved or changed size, or on, measured
+/// from or citing a datum on a face that changed: it still applies, but what was chosen for the
+/// old geometry may not suit the new.
 #[derive(Clone, Debug, Serialize)]
 pub struct Check {
     /// The requirement's characteristic number in the new file, if it has one.
@@ -183,12 +187,16 @@ pub struct Check {
     pub id: String,
     /// The requirement as the PMI list names it (`⌀6.6 H7`).
     pub requirement: String,
-    /// The changed feature on the new part.
+    /// The changed feature on the new part; empty where the requirement is listed for a face.
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub feature: String,
     pub changes: BTreeMap<String, qc::Change>,
     /// The part's axis its feature lies along, as for [`FeatureChange::axis`].
     #[serde(skip)]
     pub axis: Option<usize>,
+    /// The face that changed, where the requirement is listed for one rather than a feature.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub face: Option<pmi::FaceCheck>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -1618,6 +1626,7 @@ pub fn diff_with_options(
         scenes,
         new_file,
         new_ids,
+        face_checks,
     } = pmi::diff(
         old,
         new,
@@ -1640,6 +1649,12 @@ pub fn diff_with_options(
         }
     }
     let mut check = pmi::checks(&changed_features, &new_features, &new_file, &new_placed);
+    // Then those resting on a face that changed, each requirement once.
+    for c in face_checks {
+        if !check.iter().any(|k| k.id == c.id) {
+            check.push(c);
+        }
+    }
     // Information only: new features with neither PMI nor a stored decision on their faces.
     let mut covered = pmi::stated_faces(&new_file);
     if let Some(rows) = new_analysis["table"]["rows"].as_array() {
@@ -1677,7 +1692,12 @@ pub fn diff_with_options(
         items,
         scenes: options.scenes.then_some(scenes),
     };
-    let verdict = if check.is_empty() { "ok" } else { "decide" };
+    let removed = pmi.items.iter().any(|c| c.class == "removed");
+    let verdict = if check.is_empty() && !removed {
+        "ok"
+    } else {
+        "decide"
+    };
     let plural = |n: usize, one: &str, many: &str| {
         if n == 1 {
             format!("1 {one}")
