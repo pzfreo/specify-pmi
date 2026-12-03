@@ -382,7 +382,7 @@ export function SpecifyReview({ engine, session, slots, slotQuestion, onSaved, o
     setMode('face');
     p.setMode('face');
     // The part opens at home; from then on it turns to each thing asked about.
-    if (turned.current && currentQuestion?.faces.length && !stayPut.current) p.lookAt(currentQuestion.faces);
+    if (turned.current && currentQuestion?.faces.length && !stayPut.current) p.lookAt(currentQuestion.faces, { facing: facingOf(calloutFor(currentQuestion.id)) });
     stayPut.current = false;
     if (currentQuestion) turned.current = true;
   }, [currentQuestion?.id]);
@@ -1015,10 +1015,12 @@ export function SpecifyReview({ engine, session, slots, slotQuestion, onSaved, o
     const n = calledOutNumbers.get(callOutKey(r, r.source.startsWith('general:existing:') ? undefined : preview?.general?.[Number(r.source.slice('general:'.length))]));
     return n === undefined ? [] : [[r.id, n] as const];
   })), [calledOutNumbers, chars, preview]);
+  const calloutFor = (id: string | null) => (id ? [...oneFile.labels.values()].find((label) => label.question === id)?.sceneItem ?? null : null);
   const lightFor = (id: string | null) => {
-    const match = id ? [...oneFile.labels.values()].find((label) => label.question === id) : undefined;
-    picker.current?.lightDrawn?.(match?.sceneItem ?? null);
+    picker.current?.lightDrawn?.(calloutFor(id));
   };
+  // The side a drawn callout is read from: a turn to its row faces it rather than see it edge-on (#364).
+  const facingOf = (item: string | null | undefined) => (item ? picker.current?.drawnNormal?.(item) ?? null : null);
   const selectCalloutRow = (id: string, kind: 'question' | 'other' | 'characteristic' = 'question') => {
     selectCallout(id);
     const attr = kind === 'other' ? 'data-other' : kind === 'characteristic' ? 'data-characteristic' : 'data-question';
@@ -1199,7 +1201,7 @@ export function SpecifyReview({ engine, session, slots, slotQuestion, onSaved, o
       charRow.source === l.sceneItem || charRow.source === l.id || charRow.source === `general:${l.id}`) : undefined;
     picker.current?.lightDrawn?.(match?.sceneItem ?? null);
     picker.current?.highlight(faces);
-    picker.current?.lookAt(faces);
+    picker.current?.lookAt(faces, { facing: facingOf(match?.sceneItem) });
   };
   const switchView = (next: 'review' | 'table') => {
     setView(next);
@@ -1530,7 +1532,7 @@ export function SpecifyReview({ engine, session, slots, slotQuestion, onSaved, o
                       selectCallout(`datum.${c.letter}`);
                       lightFor(`datum.${c.letter}`);
                       picker.current?.highlight(at);
-                      picker.current?.lookAt(at);
+                      picker.current?.lookAt(at, { facing: facingOf(calloutFor(`datum.${c.letter}`)) });
                     }}
                   >
                     {c.letter}
@@ -1751,7 +1753,7 @@ export function SpecifyReview({ engine, session, slots, slotQuestion, onSaved, o
                       selectCallout(item.key);
                       lightFor(item.key);
                       picker.current?.highlight(item.faces);
-                      picker.current?.lookAt(item.faces);
+                      picker.current?.lookAt(item.faces, { facing: facingOf(calloutFor(item.key)) });
                     }}>
                       <span className="prompt">{item.label}</span>
                       <span className="value">{removed ? <><s>{item.value}</s> removed</> : <>{item.value} <small>(from the file)</small></>}</span>

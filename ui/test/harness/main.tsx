@@ -3,7 +3,7 @@
 import { createRoot } from 'react-dom/client';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  createIntentEngine, drawnFromScene, type HostPointerEvent, type HostView, hasGraphics, notWrittenOf, type NotWritten, SpecifyReview, StepDiff, withoutNotesBlock, type DrawnPmi, type PmiAnswers, type StepFile,
+  createIntentEngine, drawnFromScene, drawnScene, sceneStateFor, type HostPointerEvent, type HostView, hasGraphics, notWrittenOf, type NotWritten, SpecifyReview, StepDiff, withoutNotesBlock, type DrawnPmi, type PmiAnswers, type StepFile,
 } from '../../src/index';
 import { stepBytes } from '../../src/model/diff';
 
@@ -95,6 +95,9 @@ const readOnly = query.get('readOnly') === '1';
 // &keep=host: the host keeps suggestions itself, as the editor does (onKeep, and kept for the ticks);
 // otherwise SpecifyReview keeps one by answering it with its default, as the local app does.
 const hostKeeps = query.get('keep') === 'host';
+// &defaults=1: the host's Save writes Specify's defaults (SpecifyHost's acceptDefaults, as the editor): keepsDefaults,
+// and the 3D view's PMI is the host's scene (sceneStateFor and drawnScene), as SpecifyHost draws it.
+const keepsDefaults = query.get('defaults') === '1';
 
 const noAnswers = {};
 
@@ -151,8 +154,14 @@ function SpecifyHost() {
     const session = { sessionId: sourceId, filename: name, analysis: snapshot.analysis, mesh: snapshot.mesh, questions: review.questions, problems: review.problems };
     // The PMI as drawn, as the editor asks for it: the worker's call, not the host engine's.
     const saved = snapshot.analysis.resume?.answers ?? {};
-    const scene = drawnFromScene(await worker.request('scene', { name, bytes, sourceId, state: { answers: saved } }));
-    const shown = scene.ok ? withoutNotesBlock(scene.value) : null;
+    let shown: DrawnPmi | null;
+    if (keepsDefaults) {
+      const stated = new Set<string>((snapshot.analysis.table?.rows ?? []).filter((r: any) => r.state === 'stated').map((r: any) => r.id));
+      shown = (await drawnScene(worker as any, { name, bytes, sourceId } as any, sceneStateFor(saved, review.questions, stated, false), snapshot.analysis)).drawn;
+    } else {
+      const scene = drawnFromScene(await worker.request('scene', { name, bytes, sourceId, state: { answers: saved } }));
+      shown = scene.ok ? withoutNotesBlock(scene.value) : null;
+    }
     setOpen({ session, review, engine, drawn: shown && hasGraphics(shown) ? shown : null });
   };
   return (
@@ -167,7 +176,7 @@ function SpecifyHost() {
       {open && slots && (
         <SpecifyReview
           engine={open.engine} session={open.session} slots={slots} readOnly={readOnly} drawn={open.drawn}
-          externalAnswers={noAnswers} externalReview={open.review} disabled={false} notWritten={notWritten}
+          externalAnswers={noAnswers} externalReview={open.review} disabled={false} notWritten={notWritten} keepsDefaults={keepsDefaults}
           onExport={action => { if (query.has('defer')) deferred.current.push(action); else action(); }} {...(hostKeeps ? { onKeep, kept } : {})}
         />
       )}

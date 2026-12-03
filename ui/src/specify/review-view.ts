@@ -288,7 +288,7 @@ export function createReviewView(
         .filter((label) => datums || label.kind !== 'datum' || label.group === 'existing')
         // Amber (unsaved) is shown whatever the Show menu says, as the drawn callouts are.
         .filter((label) => show[label.group] !== false || label.unsaved || reveal?.has(label.id));
-      overlays.annotations.set(shown, { current, anchors: intent?.anchors ?? {}, balloons });
+      overlays.annotations.set(shown, { current, anchors: intent?.anchors ?? {}, balloons, reveal });
       // The opening view is chosen before the labels arrive; the first time they do, it is
       // chosen again -- unless the view has been moved.
       if (shown.length && !framedLabels) {
@@ -339,6 +339,7 @@ export function createReviewView(
       if (outsideView(overlays.drawnLayer.tightPoints(), own.cad.camera)) homeView();
     },
     lightDrawn: (item) => overlays?.drawnLayer.light(item),
+    drawnNormal: (item) => overlays?.drawnLayer.normalOf(item) ?? null,
     drawnFilter: (show, farSide, reveal) => overlays?.drawnLayer.filter(show, farSide, reveal),
     setDrawnUnsaved: (items) => overlays?.drawnLayer.setUnsaved(items),
     setDrawnOrigin: (origin) => overlays?.drawnLayer.setOrigin(origin),
