@@ -10,6 +10,10 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 
 - **A dimension a file states with its nominal alone is a general dimension, whoever wrote the file** (#391). The "General dimensions" box shows and hides it, as it does the dimensions Specify plans, and the 3D view marks it general exactly where the Characteristics table folds it under the general tolerance (one rule: a nominal and no tolerance, qualifier, modifier or envelope of its own, on a part that states a general tolerance). Before, the view counted only dimensions carrying Specify's own marker, so a file from another system, or from an earlier Specify, drew them whatever the box said. Visible change: such a file now opens with them hidden, as the box starts unticked.
 
+### Removed
+
+- **The `specify-core` command** (#398), the old name kept beside `specify-pmi` since 0.3.0. The wheel no longer installs it and the release archives no longer carry it; run `specify-pmi`. The 0.3.1 forwarding packages already published under the old names are unchanged.
+
 ### Fixed
 
 - **Balloons and fallback labels follow the drawn callouts' rules** (#390).

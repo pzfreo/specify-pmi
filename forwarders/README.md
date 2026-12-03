@@ -9,7 +9,7 @@ registry's trusted publisher for the old name must name that workflow and its en
 
 - `crates/specify-core`: copied out of the checkout and `cargo publish`ed.
 - `pypi/specify-core`: built with `python -m build`. It declares no console script: the
-  `specify-core` command comes from the `specify-pmi` wheel.
+  `specify-core` command comes from the pinned `specify-pmi` 0.3.0 wheel (later wheels have none).
 - `npm/specify-core-wasm`: `npm publish --provenance --access public`. Then, by hand with a login
   (trusted publishing does not cover it): `npm deprecate @draftwright/specify-core-wasm
   "Renamed to @draftwright/specify-pmi-wasm; install that instead. 0.3.1 only forwards to it."`
