@@ -15,7 +15,7 @@ dependencies = ["specify-pmi==0.3.0"]
 [project.urls]
 Repository = "https://github.com/pzfreo/specify-pmi"
 
-# No [project.scripts]: the specify-pmi wheel already installs the `specify-core` command.
+# No [project.scripts]: the pinned specify-pmi 0.3.0 wheel installs the `specify-core` command.
 
 [tool.hatch.build.targets.wheel]
 packages = ["specify_core"]

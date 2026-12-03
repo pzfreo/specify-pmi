@@ -1294,50 +1294,22 @@ pub(crate) fn build_with_depths(
                 claimed[i] = true;
                 requirements.push(requirement(existing[i]));
             }
-            let unresolved = if positions.is_empty() {
-                Some(location)
-            } else if q.parts.is_empty()
-                || positions
-                    .iter()
-                    .any(|&i| existing[i]["provenance"].is_null())
-            {
-                // Imported PMI may use one representative carrier for a repeated callout.
-                None
-            } else {
-                // Identical groups share one question, but each needs its own location.
-                // A single position may represent a pattern, not a separate pattern.
-                let mut unpositioned = BTreeSet::new();
-                for (id, on) in &q.parts {
-                    let support = if on.is_empty() {
-                        feature_support(&bare_ctx, id, true)?
-                    } else {
-                        on.clone()
-                    };
-                    let support = support
-                        .into_iter()
-                        .filter_map(|f| usize::try_from(f).ok())
-                        .collect();
-                    if !positions.iter().any(|&i| on_any(existing[i], &support)) {
-                        unpositioned.extend(support);
-                    }
-                }
-                located.location(&unpositioned)
-            };
+            // A position tolerance on one member of an identical group locates the group, as a
+            // drawing's "4×" callout does, whoever wrote the file (#399).
+            let unresolved = positions.is_empty().then_some(location);
             if let Some(unresolved) = unresolved.filter(|r| !r.missing.is_empty()) {
-                if !positions.is_empty()
-                    || unresolved.items.iter().any(|&i| {
-                        let item = existing[i];
-                        kind.ends_with(".location")
-                            || (item["basic"] != true
-                                && (item["kind"] != "datum"
-                                    || q.frame
-                                        .as_deref()
-                                        .or_else(|| q.default.as_ref().and_then(Value::as_str))
-                                        .is_some_and(|frame| {
-                                            frame.split('|').any(|letter| item["type"] == letter)
-                                        })))
-                    })
-                {
+                if unresolved.items.iter().any(|&i| {
+                    let item = existing[i];
+                    kind.ends_with(".location")
+                        || (item["basic"] != true
+                            && (item["kind"] != "datum"
+                                || q.frame
+                                    .as_deref()
+                                    .or_else(|| q.default.as_ref().and_then(Value::as_str))
+                                    .is_some_and(|frame| {
+                                        frame.split('|').any(|letter| item["type"] == letter)
+                                    })))
+                }) {
                     missing = unresolved.missing.iter().cloned().collect();
                     located_in = unresolved
                         .needed

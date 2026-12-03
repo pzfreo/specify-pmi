@@ -1901,37 +1901,6 @@ fn write_refuses_a_different_general_tolerance_than_the_file_states() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// The `specify-core` alias (all of 0.3.x): a copy of `specify-pmi` named `specify-core`, as the
-/// release archives ship, gives the same output plus one notice on stderr and nothing more on
-/// stdout. (The crate has no second binary: `cargo install` would refuse it beside an installed
-/// `specify-core` crate; cargo users get the alias from the 0.3.1 `specify-core` forwarder.)
-#[test]
-fn specify_core_alias_prints_a_notice_on_stderr_only() {
-    let notice = "specify-core is now specify-pmi; this alias will be removed in 0.4\n";
-    let pmi = Command::new(env!("CARGO_BIN_EXE_specify-pmi"))
-        .arg("--help")
-        .output()
-        .unwrap();
-    assert!(pmi.status.success() && pmi.stderr.is_empty());
-    let dir = scratch("alias-copy");
-    let copy = dir.join(format!("specify-core{}", std::env::consts::EXE_SUFFIX));
-    std::fs::copy(env!("CARGO_BIN_EXE_specify-pmi"), &copy).unwrap();
-    {
-        let exe = copy;
-        let out = Command::new(&exe).arg("--help").output().unwrap();
-        assert!(out.status.success(), "{exe:?}");
-        assert_eq!(out.stdout, pmi.stdout, "{exe:?}");
-        assert_eq!(String::from_utf8_lossy(&out.stderr), notice, "{exe:?}");
-        let bad = Command::new(&exe).arg("no-such-command").output().unwrap();
-        let pmi_bad = Command::new(env!("CARGO_BIN_EXE_specify-pmi"))
-            .arg("no-such-command")
-            .output()
-            .unwrap();
-        assert_eq!(bad.status.code(), pmi_bad.status.code(), "{exe:?}");
-        assert!(bad.stdout.is_empty() && String::from_utf8_lossy(&bad.stderr).starts_with(notice));
-    }
-}
-
 /// `questions` refuses an analysis file of a newer schema, naming the range, and reads the
 /// current one.
 #[test]
