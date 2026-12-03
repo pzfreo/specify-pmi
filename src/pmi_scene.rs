@@ -2003,7 +2003,13 @@ fn encode(
                 .get(id)
                 .into_iter()
                 .flatten()
-                .find_map(|g| leading_count(&g.name))
+                // The count the drawing shows (#360): its text's where it carries text, as the live
+                // layout's name can count what its text does not draw ("2× 30" drawn "30"); its
+                // name where it is strokes alone (a file's own, read back).
+                .find_map(|g| match g.text.is_empty() {
+                    true => leading_count(&g.name),
+                    false => g.text.iter().find_map(|t| leading_count(t)),
+                })
                 .filter(|&n| n > 1);
             meta["notation"] = json!(count.map_or(text.clone(), |n| format!("{n}× {text}")));
         }
@@ -2569,6 +2575,35 @@ mod tests {
         );
     }
 
+    /// #360: a pattern's count in the notation is the one its drawing shows, before Save, in the
+    /// file Save writes, and that file read back (CTC-05's "10× ⌀0.75"; the plate's pitch "30",
+    /// which the live layout names "2× 30" but draws "30", is in the #348 test above).
+    #[test]
+    fn a_patterns_count_in_the_notation_is_the_drawn_one_before_and_after_save() {
+        let name = "../nist/nist_ctc_05_asme1_ap242.stp.gz";
+        let (bytes, loaded) = part(name);
+        let analysis = api::analyse(&loaded).unwrap();
+        let (answers, _) = editor(&analysis, &[]);
+        let (scene, read, generated) =
+            before_and_saved(name, &bytes, &loaded, &answers, &BTreeSet::new());
+        let by = |s: &Value| -> BTreeMap<u64, String> {
+            s["specify"]
+                .as_object()
+                .unwrap()
+                .values()
+                .filter_map(|m| Some((m["number"].as_u64()?, m["notation"].as_str()?.to_string())))
+                .collect()
+        };
+        let shown = by(&scene);
+        assert!(shown.values().any(|t| t.starts_with("10× ")), "{shown:?}");
+        assert_eq!(shown, by(&read), "before Save and the saved file read back");
+        assert_eq!(
+            shown,
+            by(&generated),
+            "before Save and the saved file's own layout"
+        );
+    }
+
     /// The parts the live == saved promise is made for (#348): no PMI of their own, millimetre and
     /// inch alike.
     const PARTS: [&str; 4] = [
@@ -2694,13 +2729,8 @@ mod tests {
                         .unwrap()
                         .values()
                         .filter_map(|m| {
+                            // Counts included (#360): the count each drawing shows.
                             let text = m["notation"].as_str()?;
-                            // The count Specify names a patterned location with before Save (the
-                            // file's scene names none) is not compared; a size's is haecceity's.
-                            let text = match leading_count(text) {
-                                Some(_) => text.split_once("× ").map_or(text, |(_, t)| t),
-                                None => text,
-                            };
                             Some((m["number"].as_u64()?, text.to_string()))
                         })
                         .collect()

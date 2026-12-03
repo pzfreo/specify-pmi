@@ -6,6 +6,10 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 
 ## Unreleased
 
+### Fixed
+
+- **A pattern's count in the scene's notation is the one drawn** (#360). The scene's notation metadata took a pattern's "N×" from the graphic's name, which the live layout can give a count its text does not draw: the plate's pitch read "2× 30" before Save and "30" after, drawn "30" both times. It now takes the count from the drawn text, and from the name only for a graphic drawn in strokes alone (a file's own, read back). The drawing is unchanged.
+
 ## 0.4.0 (2026-12-02)
 
 Specify 0.4.0 hands all of its geometry to quiddity and haecceity 0.7.0. Every dimension it suggests is planned by quiddity's dimension planner. Every face, hole, datum candidate, distance, depth, mesh, layout and revision change comes from quiddity or haecceity. Specify chooses what to ask about, which defaults to suggest and how to word them. What the view shows before Save is what Save writes.
