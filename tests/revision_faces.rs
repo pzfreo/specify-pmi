@@ -287,3 +287,37 @@ fn carry_lists_a_location_measured_from_a_face_that_moved_to_check() {
         r.markdown()
     );
 }
+
+#[test]
+fn an_untouched_datum_face_in_an_unaligned_pair_is_not_a_change() {
+    // `pocket_moved` aligns no motion (quiddity marks its carried faces `trimmed`, the same
+    // surface in the same place); the bottom face, datum A here, is untouched.
+    let pair = |which: &str| {
+        load(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
+                "tests/fixtures/revisions/pocket_moved.{which}.step.gz"
+            )),
+            None,
+        )
+        .unwrap()
+    };
+    let (old, new) = (pair("old"), pair("new"));
+    let (old, new) = (
+        written(
+            &old,
+            json!({"datum.A": [plane(&old, DOWN, [50.0, 30.0, 0.0])]}),
+        ),
+        written(
+            &new,
+            json!({"datum.A": [plane(&new, DOWN, [50.0, 30.0, 0.0])]}),
+        ),
+    );
+    let r = diff(&old, &new).unwrap();
+    assert!(r.check.iter().all(|c| c.face.is_none()), "{}", report(&r));
+    let r = carried(&old, &pair("new"));
+    assert!(
+        r.to_check.iter().all(|c| c.old != "datum.A"),
+        "{}",
+        r.markdown()
+    );
+}

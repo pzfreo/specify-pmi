@@ -124,7 +124,7 @@ remain alike after the motion is chosen are still `ambiguous`, as above.
   size: a fit or a clearance chosen for the old size may be wrong for the new one. One line
   names a feature's change once, with each of its requirements as the PMI list names it. A
   location is listed when its feature moved, not when it only changed size. `report.json`'s
-  `check` gives each as `{number, id, requirement, feature, changes}`.
+  `check` gives each as `{number, id, requirement, feature, changes}`, or for a face as below.
   - **A face that changed** lists, as well, every requirement on it, measured from it, or citing
     a datum on it (#408), one line per face: `face 4 (datum A) moved 2 mm outward, so #1 A (on
     it), #2 ∥ 0.05 A (cites A) may no longer fit`. A face changed when it moved or turned, is
