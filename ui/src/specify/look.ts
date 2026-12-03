@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 
 import type { PmiMesh, PmiVec } from '../types/pmi';
-import { edgeOn } from './drawn';
+import { edgeOn } from './drawn.ts';
 
 import type { HostView, Vec3 } from './host-view';
 
