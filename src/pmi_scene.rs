@@ -628,6 +628,7 @@ impl Scene {
             }
             // A patterned item's name says its count; its drawn text is haecceity's, as Save
             // writes it (#335: a count put in the text landed in a position frame's first cell).
+            // The notation follows the drawn text, not this name (#360, in `encode`).
             // haecceity draws a patterned size with its count ("4× ⌀5.5 H11", rc.7) and names it
             // so: it is not prefixed again. The count belongs on the size (ISO 129-1, ASME Y14.5
             // §1.9.5), so a frame on a feature whose size shows it is not named with it either.
