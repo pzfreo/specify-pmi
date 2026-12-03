@@ -392,8 +392,11 @@ test('balloons are sized by the callouts shown, not the hidden ones (#390)', asy
   const without = { ...drawn, presentation: { ...drawn.presentation, items: Object.fromEntries(Object.entries(drawn.presentation.items).filter(([item]) => !own.has(item))) } };
   const height = (b) => Math.hypot(...sub(b.ring[10], b.ring[0]));
   const sizes = (balloons) => new Map(balloons.filter((b) => !own.has(b.item)).map((b) => [b.label, height(b)]));
-  const hidden = sizes((await balloonsOn(drawn, mesh, { default: true, existing: false, general: true })).balloons);
-  const absent = sizes((await balloonsOn(without, mesh)).balloons);
+  const [hiddenAll, absentAll] = [(await balloonsOn(drawn, mesh, { default: true, existing: false, general: true })).balloons, (await balloonsOn(without, mesh)).balloons];
+  // Placed again on the Show change: each balloon once.
+  assert.equal(hiddenAll.filter((b) => !own.has(b.item)).length, absentAll.length, 'one balloon each');
+  const hidden = sizes(hiddenAll);
+  const absent = sizes(absentAll);
   assert.ok(absent.size > 0);
   assert.deepEqual([...hidden.keys()].sort(), [...absent.keys()].sort());
   for (const [label, h] of absent) assertNear(hidden.get(label), h, `balloon ${label}`, { absolute: 1e-9, relative: 0 });
