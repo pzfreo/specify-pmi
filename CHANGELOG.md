@@ -6,6 +6,10 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 
 ## Unreleased
 
+### Fixed
+
+- **Characteristics table: a surface finish, a tolerance zone and datums read as they are** (#394). A surface finish's limit is in µm ("3.2 µm", was "+3.2 mm"); a position's or other zone's size is unsigned ("0.5 mm", was "+0.5 mm"), as neither deviates from a nominal; datums are spaced ("A B C", was "A|B|C", which read as "AIBIC"). The table now gives each number in the unit the CSV and AS9102 exports already give it; the exports are unchanged.
+
 ## 0.4.0 (2026-12-02)
 
 Specify 0.4.0 hands all of its geometry to quiddity and haecceity 0.7.0. Every dimension it suggests is planned by quiddity's dimension planner. Every face, hole, datum candidate, distance, depth, mesh, layout and revision change comes from quiddity or haecceity. Specify chooses what to ask about, which defaults to suggest and how to word them. What the view shows before Save is what Save writes.
