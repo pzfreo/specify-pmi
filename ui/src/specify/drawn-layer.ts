@@ -91,6 +91,8 @@ export interface DrawnLayer {
   filter(show: DrawnShow, farSide: boolean, reveal?: ReadonlySet<string>): void;
   /** Draws an item's graphics in the highlight colour, or none. */
   light(item: string | null): void;
+  /** The side an item's callout is read from (its annotation plane's normal), when it is drawn in one (#364). */
+  normalOf(item: string): DrawnPoint | null;
   /** Inspection balloon numbers by item, drawn in each item's annotation plane, beside its callout. */
   setBalloons(balloons: ReadonlyMap<string, readonly number[]>): void;
   /** Marks pending (unsaved) scene items in burnt amber/orange ink; they are drawn whatever the Show menu says. */
@@ -162,6 +164,11 @@ export function createDrawnLayer(
   let unsavedItems: ReadonlySet<string> = new Set();
   let balloons: ReadonlyMap<string, readonly number[]> = new Map();
   let balloonKey = '';
+  // The balloons' text height as last placed: placed again when what is shown would size them otherwise.
+  let balloonHeight: number | null = null;
+  const resizeBalloons = () => {
+    if (pmiNow && balloons.size && balloonText(drawn.filter((d) => d.shown)) !== balloonHeight) rebuild();
+  };
   let originNow: PartOrigin | null = null;
   let originObjects: THREE.Object3D[] = [];
   let originMaterials: LineMaterial[] = [];
@@ -749,7 +756,9 @@ export function createDrawnLayer(
       // One balloon per item, on its first graphic; each clear of what is already drawn.
       const ballooned = new Set<string>();
       const taken: Taken[] = [];
-      const partText = balloonText(drawn);
+      // Sized by the callouts the Show menu draws, not the hidden or suggested-and-hidden ones (#390).
+      const partText = balloonText(drawn.filter((d) => d.shown));
+      balloonHeight = partText;
       for (const d of [...drawn]) {
         const numbers = d.item === null ? undefined : balloons.get(d.item);
         if (d.item === null || !numbers?.length || ballooned.has(d.item) || d.extent.isEmpty()) continue;
@@ -798,8 +807,12 @@ export function createDrawnLayer(
       farSide = hideFar;
       reveal = chosen;
       for (const d of drawn) d.shown = shownBy(d);
+      resizeBalloons();
       turn();
       apply();
+    },
+    normalOf(item) {
+      return drawn.find((d) => d.item === item && d.normal !== null)?.normal ?? null;
     },
     light(item) {
       if (item === lit) return;
@@ -822,6 +835,7 @@ export function createDrawnLayer(
         d.shown = shownBy(d);
         paint(d);
       }
+      resizeBalloons();
       apply();
     },
     setOrigin(origin) {

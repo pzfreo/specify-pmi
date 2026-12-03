@@ -243,6 +243,9 @@ try {
     await check(table.getByText(/⌖/).first()).toBeVisible();
     // What the general tolerance covers, folded under it in one row (no tick box: checked above).
     await check(table.locator('tr.general-summary', { hasText: /dimensions? under ISO 2768/ })).toBeVisible();
+    // #394: a roughness is in micrometres and a tolerance zone's size is unsigned; neither is a + deviation in mm.
+    await check(table.locator('tr', { hasText: 'Surface finish: Ra 3.2' }).locator('td.tol')).toHaveText('3.2 µm');
+    await check(table.locator('tr', { hasText: '⌖ ⌀0.2' }).locator('td.tol')).toHaveText('0.2 mm');
     // Single PMI view: no View PMI mode switch or Show dropdown; top direction view buttons and bottom
     // show checkboxes are visible by default, and 3D annotation-plane ink renders directly in blueprint blue.
     await check(page.getByRole('radiogroup', { name: 'View PMI' })).toHaveCount(0);
@@ -359,6 +362,34 @@ try {
     await lastView.scrollIntoViewIfNeeded();
     await lastView.click();
     await check(menu).toHaveCount(0);
+    }
+    await page.close();
+  }
+  // #391: a host whose Save writes Specify's defaults (the editor's acceptDefaults), on the spindle an earlier Specify
+  // saved. The eight dimensions the file states with a nominal alone are its general dimensions: the "General
+  // dimensions" box shows and hides them, as it does Specify's own; the rest of the file's ink stays.
+  {
+    const page = await openPage(false, 'test/fixtures/19-spindle-semantic-links-only.step.gz', '#specify-panel .pmi-lab-row-head', '&defaults=1');
+    const overlay = page.locator('#specify-view [data-drawn-graphics]');
+    const general = page.locator('#specify-view').getByLabel('General dimensions', { exact: true });
+    const count = async (name) => Number(await overlay.getAttribute(name));
+    if (!(await general.isChecked())) await general.check();
+    await check.poll(() => count('data-drawn-general')).toBe(8);
+    const all = await count('data-drawn-graphics');
+    await general.uncheck();
+    await check.poll(() => count('data-drawn-general')).toBe(0);
+    await check.poll(() => count('data-drawn-graphics')).toBe(all - 8);
+    await page.close();
+  }
+  // #364: selecting a row whose callout the usual turn would see edge-on turns to face the callout, so it is drawn,
+  // lit. On the enclosure the turn to the left face sees its ⟂ 0.1 callout edge-on, which hid it.
+  {
+    const page = await openPage(true, 'test/fixtures/enclosure_base_pmi_after.step.gz', '#specify-panel .pmi-lab-table tbody tr');
+    const lit = () => page.locator('#specify-view [data-drawn-graphics]').getAttribute('data-drawn-items')
+      .then((items) => (items ?? '').split('\n').some((line) => line.endsWith('#007a8c')));
+    for (const text of [/left face\s*⟂ 0\.1/, /front face\s*⟂ 0\.1/, /Datum C/]) {
+      await panel(page).locator('.pmi-lab-table tbody tr', { hasText: text }).locator('td').nth(2).click();
+      await check.poll(lit, { message: `${text}: its callout is drawn, lit`, timeout: 10000 }).toBe(true);
     }
     await page.close();
   }
