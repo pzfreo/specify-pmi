@@ -446,7 +446,16 @@ fn unwritten_zone(text: &str) -> String {
         .map(|(_, name)| *name)
         .collect();
     // After the symbol and the zone: datum letters, each bare or not.
-    let datums: Vec<&str> = text.split_whitespace().skip(2).collect();
+    // (Not the zone's own marks: `UZ0.05`, `Ⓟ10`, `UF`, `MAX 0.2`, `(affected plane)`.)
+    let datums: Vec<&str> = text
+        .split_whitespace()
+        .skip(2)
+        .filter(|d| {
+            d.starts_with(|c: char| c.is_ascii_uppercase())
+                && !d.contains(|c: char| c.is_ascii_digit() || c == '(')
+                && !["UF", "MAX"].contains(d)
+        })
+        .collect();
     if datums.iter().any(|d| d.contains('-')) {
         named.push("compound datum");
     }
@@ -463,6 +472,17 @@ fn unwritten_zone(text: &str) -> String {
         "notation in full".into()
     } else {
         named.join(", ")
+    }
+}
+
+#[cfg(test)]
+mod unwritten_tests {
+    #[test]
+    fn names_what_the_writer_does_not_write() {
+        assert_eq!(super::unwritten_zone("⌓ 0.1 UZ0.05 A"), "unequal zone");
+        assert_eq!(super::unwritten_zone("↗ 0.035 A-B"), "compound datum");
+        assert_eq!(super::unwritten_zone("⌓ 0.5 D EⓂ"), "datum modifier");
+        assert_eq!(super::unwritten_zone("⏥ 0.005/0.25×0.25"), "unit basis");
     }
 }
 
