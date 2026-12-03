@@ -266,8 +266,11 @@ fn ctc04_writes_the_position_and_shared_locations_for_unpositioned_holes() {
     std::fs::remove_dir_all(scratch).unwrap();
 }
 
+/// #399 (Paul, 3 Dec 2026): a position tolerance on one member of an identical group locates the
+/// group, as a drawing's "2×" callout does, whoever wrote the file. CTC-04's two identical linear
+/// patterns share one row; a position written on the second states it for both.
 #[test]
-fn ctc04_one_pattern_does_not_close_the_position_of_its_identical_neighbour() {
+fn ctc04_one_patterns_position_locates_its_identical_neighbour() {
     let part = fixture("nist/nist_ctc_04_asme1_ap242.stp.gz");
     let id = "hole.position:hole_patterns.linear:11.12.13.14.15.16.17.18.19.20";
     let (before, _) = table(&part);
@@ -299,13 +302,13 @@ fn ctc04_one_pattern_does_not_close_the_position_of_its_identical_neighbour() {
         .collect();
     assert_eq!(positions, vec![json!(second)], "{r}");
     assert_eq!(
-        r["state"], "gap",
-        "the first pattern is still unpositioned: {r}"
+        r["state"], "stated",
+        "the group is located by its one position: {r}"
     );
-    assert_eq!(r["open"], true, "{r}");
+    assert_ne!(r["open"], true, "{r}");
 
-    // Fill one unrelated gap. The CLI must report every gap on the saved file,
-    // including the row for the first, unpositioned pattern.
+    // Fill one unrelated gap. The CLI reports every gap on the saved file, and the group's
+    // location is not one.
     let dir = scratch("ctc04-open");
     let input = dir.join("ctc04.step");
     std::fs::write(&input, reopened.bytes.as_slice()).unwrap();
@@ -323,7 +326,7 @@ fn ctc04_one_pattern_does_not_close_the_position_of_its_identical_neighbour() {
     let saved = load(&output, None).unwrap();
     let (reopened_table, _) = table(&saved);
     assert_eq!(row(&reopened_table, "part.material")["value"], "6061-T6");
-    assert_eq!(row(&reopened_table, id)["state"], "gap");
+    assert_eq!(row(&reopened_table, id)["state"], "stated");
     let missing: Vec<_> = reopened_table["rows"]
         .as_array()
         .unwrap()
@@ -331,7 +334,7 @@ fn ctc04_one_pattern_does_not_close_the_position_of_its_identical_neighbour() {
         .filter(|row| row["open"] == true)
         .filter_map(|row| row["id"].as_str())
         .collect();
-    assert!(missing.contains(&id));
+    assert!(!missing.contains(&id));
     assert_eq!(report["missing"], json!(missing), "{report}");
     std::fs::remove_dir_all(dir).unwrap();
 }

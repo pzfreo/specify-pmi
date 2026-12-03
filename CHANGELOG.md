@@ -6,6 +6,14 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 
 ## Unreleased
 
+### Changed
+
+- **One position tolerance locates its identical group, whoever wrote the file** (#399). A position on one member of a set of identical holes or patterns (same size and function, asked about as one row) now states the whole group's location, as a drawing's "2×" callout does. Before, this held only for a file without Specify's marker; a file Specify saved kept asking for a location per member. On NIST CTC-04, a position on one of its two identical linear patterns now leaves no location row open.
+
+### Known issues
+
+- **In an isometric view, callouts in different annotation planes can overlap**; each plane's own view keeps them apart. In an angled view a balloon can sit beside a neighbouring callout (GRM-03: the thread's balloon at the knurl note's end); the axis views are clear. Fixed when quiddity reserves each balloon's place (quiddity#431).
+
 ## 0.4.0 (2026-12-02)
 
 Specify 0.4.0 hands all of its geometry to quiddity and haecceity 0.7.0. Every dimension it suggests is planned by quiddity's dimension planner. Every face, hole, datum candidate, distance, depth, mesh, layout and revision change comes from quiddity or haecceity. Specify chooses what to ask about, which defaults to suggest and how to word them. What the view shows before Save is what Save writes.
