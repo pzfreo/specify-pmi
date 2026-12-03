@@ -9,7 +9,7 @@ import { requireEngine } from './engine-path.mjs';
 import { drawnBalloons, oneViewFile, oneViewLabels, reviewDrawnFromScene, scenePendingState } from '../src/specify/one-view.ts';
 import { assertNear } from './near.mjs';
 import { bundleSpecifyRuntime, fakeDom } from './fake-dom.mjs';
-import { drawnViews, EDGE_ON, partCentre } from '../src/specify/drawn.ts';
+import { drawnGroup, drawnViews, EDGE_ON, partCentre } from '../src/specify/drawn.ts';
 import { ranges } from '../src/specify/characteristics.ts';
 
 const { modulePath, wasmPath } = requireEngine();
@@ -213,7 +213,7 @@ async function placedBalloons(file, bytes, given) {
 }
 
 // The balloons the 3D view's drawn layer places on a drawn scene, each with its item and ring (world points, in its plane).
-async function balloonsOn(drawn, mesh) {
+async function balloonsOn(drawn, mesh, show = null) {
   const { THREE, createDrawnLayer } = await bundleSpecifyRuntime();
   const numbered = drawnBalloons(drawn);
   const itemOf = new Map([...numbered].map(([item, n]) => [ranges(n), item]));
@@ -228,6 +228,7 @@ async function balloonsOn(drawn, mesh) {
     const layer = createDrawnLayer(nav, globalThis.document.createElement('div'), { onClick() {}, centre: partCentre(mesh.positions) });
     layer.setBalloons(numbered);
     layer.set(drawn);
+    if (show) layer.filter(show, false);
     // Each balloon: its number (a tag no pointer reaches) and the ring drawn just before it.
     balloons = scene.children.flatMap((o, i) => {
       const inner = o.isCSS2DObject ? o.element.firstElementChild : null;
@@ -372,3 +373,28 @@ for (const [name, file, bytes, given] of [
     assert.deepEqual(far, []);
   });
 }
+
+// #390: one balloon size for the part, from the callouts drawn: a callout the Show menu hides sizes the balloons
+// no more than one the scene lacks. The enclosure with its own callouts hidden (In the file unticked), against a
+// scene without them: before, three balloons took their size from the hidden frames.
+test('balloons are sized by the callouts shown, not the hidden ones (#390)', async () => {
+  const eng = new wasm.IntentEngine('enclosure.step', gunzipSync(readFileSync('test/fixtures/enclosure_base_pmi_after.step.gz')));
+  let drawn; let mesh;
+  try {
+    const snap = JSON.parse(eng.snapshot());
+    mesh = snap.mesh;
+    const read = reviewDrawnFromScene(JSON.parse(eng.pmiScene(JSON.stringify({ answers: {}, auto: [] }))), snap.analysis);
+    assert.ok(read.ok, read.reason);
+    drawn = read.value;
+  } finally { eng.free?.(); }
+  const own = new Set(Object.keys(drawn.presentation.items).filter((item) => drawnGroup(drawn.links[item]) === 'existing'));
+  assert.ok(own.size > 0);
+  const without = { ...drawn, presentation: { ...drawn.presentation, items: Object.fromEntries(Object.entries(drawn.presentation.items).filter(([item]) => !own.has(item))) } };
+  const height = (b) => Math.hypot(...sub(b.ring[10], b.ring[0]));
+  const sizes = (balloons) => new Map(balloons.filter((b) => !own.has(b.item)).map((b) => [b.label, height(b)]));
+  const hidden = sizes((await balloonsOn(drawn, mesh, { default: true, existing: false, general: true })).balloons);
+  const absent = sizes((await balloonsOn(without, mesh)).balloons);
+  assert.ok(absent.size > 0);
+  assert.deepEqual([...hidden.keys()].sort(), [...absent.keys()].sort());
+  for (const [label, h] of absent) assertNear(hidden.get(label), h, `balloon ${label}`, { absolute: 1e-9, relative: 0 });
+});
