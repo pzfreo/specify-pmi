@@ -339,6 +339,7 @@ export function createReviewView(
       if (outsideView(overlays.drawnLayer.tightPoints(), own.cad.camera)) homeView();
     },
     lightDrawn: (item) => overlays?.drawnLayer.light(item),
+    drawnNormal: (item) => overlays?.drawnLayer.normalOf(item) ?? null,
     drawnFilter: (show, farSide, reveal) => overlays?.drawnLayer.filter(show, farSide, reveal),
     setDrawnUnsaved: (items) => overlays?.drawnLayer.setUnsaved(items),
     setDrawnOrigin: (origin) => overlays?.drawnLayer.setOrigin(origin),

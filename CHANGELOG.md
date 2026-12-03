@@ -6,6 +6,10 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 
 ## Unreleased
 
+### Fixed
+
+- **Selecting a row shows its callout** (#364). Where the turn to a row's feature would see its callout's plane edge-on, which hides it, the view turns halfway towards facing the callout, so the feature and its callout are both in sight. On the enclosure, the left face's ⟂ 0.1 and the datum callouts were hidden when selected.
+
 ## 0.4.0 (2026-12-02)
 
 Specify 0.4.0 hands all of its geometry to quiddity and haecceity 0.7.0. Every dimension it suggests is planned by quiddity's dimension planner. Every face, hole, datum candidate, distance, depth, mesh, layout and revision change comes from quiddity or haecceity. Specify chooses what to ask about, which defaults to suggest and how to word them. What the view shows before Save is what Save writes.

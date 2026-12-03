@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 
 import type { PmiMesh, PmiVec } from '../types/pmi';
+import { edgeOn } from './drawn';
 
 import type { HostView, Vec3 } from './host-view';
 
@@ -37,7 +38,11 @@ export interface LookOptions {
   faceInfo?: (face: number) => { kind: string; direction?: PmiVec } | undefined;
 }
 
-export type LookAt = (faces: readonly number[], options?: { close?: boolean }) => void;
+/**
+ * ``facing``: the side a callout on ``faces`` is read from (its annotation plane's normal). Where the
+ * view chosen for the faces would see that plane edge-on, hiding the callout, it turns halfway to face it (#364).
+ */
+export type LookAt = (faces: readonly number[], options?: { close?: boolean; facing?: PmiVec | null }) => void;
 
 /** Turns ``nav``'s view to ``faces``, close up with ``close``. */
 export function createLook(nav: Viewpoint, { mesh, occluder, faceOf, faceInfo }: LookOptions): LookAt {
@@ -150,6 +155,11 @@ export function createLook(nav: Viewpoint, { mesh, occluder, faceOf, faceInfo }:
   return (faces, options) => {
     const view = bestView(faces);
     if (!view) return;
+    // Halfway between the two: the faces still in sight, the callout's plane turned some 45° to the view.
+    if (options?.facing && edgeOn(options.facing, view.direction)) {
+      const between = new THREE.Vector3(...view.direction).normalize().add(new THREE.Vector3(...options.facing).normalize());
+      if (between.lengthSq() > 1e-9) view.direction = between.normalize().toArray() as unknown as PmiVec;
+    }
     if (!options?.close) { nav.lookFrom(view.direction); return; }
     // Close, but not so close the feature loses its place on the part.
     const around = view.box.clone();
