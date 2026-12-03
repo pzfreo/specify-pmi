@@ -157,6 +157,24 @@ test('export callback, displayed source and read-only loading describe the same 
   assertNumbers({ ...loaded, ...callback() });
 });
 
+// #396: a hole's basic locations, which quiddity's hole contract claims (planner ids `contract:…`), are numbered
+// before Save as Save numbers them: the mounting plate with every suggestion kept lists the numbers Save writes.
+test('before Save the table numbers a hole contract\'s basic locations as Save writes them (#396)', (t) => {
+  const plate = gunzipSync(readFileSync('test/fixtures/mounting_plate.step.gz'));
+  const engine = open(t, plate);
+  const { analysis } = JSON.parse(engine.snapshot());
+  const answers = JSON.parse(acceptDefaults(JSON.stringify(analysis), JSON.stringify({ 'part.material': 'Steel' })));
+  const { intent } = JSON.parse(engine.review(JSON.stringify(answers)));
+  const numbered = withCharacteristicNumbers(intent, JSON.parse(engine.pmiScene(JSON.stringify({ answers }))));
+  const before = characteristics(numbered, analysis, new Map());
+  const basics = before.filter((row) => row.basic);
+  assert.equal(basics.length, 4);
+  assert.ok(basics.every((row) => row.n > 0), `basic locations numbered: ${JSON.stringify(basics.map((row) => [row.text, row.n]))}`);
+  const stored = readSaved(t, write(engine, answers));
+  const numbers = (rows) => [...new Set(rows.map((row) => row.n).filter(Boolean))].sort((a, b) => a - b);
+  assert.deepEqual(numbers(before), numbers(stored.chars), 'every number shown before Save is the one Save writes');
+});
+
 // The reconstruction fallback test was removed with that unsupported path. These compare
 // the preview's planned numbers to the actual writer and reader, rather than replaying twice.
 test('preview-to-writer parity includes general dimensions, hole depth, thread and new datums', (t) => {

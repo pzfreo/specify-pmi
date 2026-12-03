@@ -6,6 +6,10 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 
 ## Unreleased
 
+### Fixed
+
+- **Before Save, the Characteristics table numbers a hole's basic locations as Save does** (#396). Locations quiddity's hole contract claims (planner ids `contract:…`) were not matched to the engine's numbers, so the table listed them with "—" while the view ballooned them; on the mounting plate it now shows 4, 7, 8 and 11 on the 48, 50, 35 and 76, as the view and the saved file do. The UI's planner-id rule now strips the same prefixes as the engine's (`pmi_scene::planner_id`).
+
 ## 0.4.0 (2026-12-02)
 
 Specify 0.4.0 hands all of its geometry to quiddity and haecceity 0.7.0. Every dimension it suggests is planned by quiddity's dimension planner. Every face, hole, datum candidate, distance, depth, mesh, layout and revision change comes from quiddity or haecceity. Specify chooses what to ask about, which defaults to suggest and how to word them. What the view shows before Save is what Save writes.
