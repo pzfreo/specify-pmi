@@ -333,7 +333,7 @@ toolchain in `rust-toolchain.toml`, run `cargo build --release`, which produces
 `target/release/specify-pmi`; build the WASM and the app first (`wasm-pack build
 crates/specify-pmi-wasm --target web --profile wasm-release --locked`, then `npm ci && npm run
 build:app` in `ui/`) to build them in, or `open` asks for `--app` ([docs/open.md](docs/open.md#where-the-app-and-the-engine-come-from)).
-The old command name `specify-core` was removed in 0.4.1: run `specify-pmi`. If you installed the
+The old command name `specify-core` was removed after 0.4.0: run `specify-pmi`. If you installed the
 old crate, `cargo uninstall specify-core` before `cargo install specify-pmi`.
 Release binaries carry a build provenance attestation: `gh attestation verify
 specify-pmi-$v-$t.tar.gz --repo pzfreo/specify-pmi`.
