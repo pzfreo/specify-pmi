@@ -123,6 +123,11 @@ fn symbol(kind: &str) -> &'static str {
         "profile" => "⌓",
         "runout" => "↗",
         "total_runout" => "⌰",
+        "straightness" => "⏤",
+        "circularity" => "○",
+        "cylindricity" => "⌭",
+        "angularity" => "∠",
+        "line_profile" => "⌒",
         other => panic!("no symbol for {other}"),
     }
 }
@@ -276,10 +281,11 @@ fn cases(kind: &str) -> Vec<Case> {
         tolerance => {
             let faces: &[usize] = match tolerance {
                 "position" => &[7],
-                "runout" | "total_runout" => &[9],
+                "runout" | "total_runout" | "circularity" | "cylindricity" => &[9],
                 _ => &[2],
             };
-            let datums = if tolerance == "flatness" {
+            let form = ["flatness", "straightness", "circularity", "cylindricity"];
+            let datums = if form.contains(&tolerance) {
                 json!([])
             } else {
                 json!(["A", "B", "C"])
@@ -322,6 +328,15 @@ fn cases(kind: &str) -> Vec<Case> {
                     "⌰ 0.1Ⓜ A B C",
                     "⌰ ⌀0.1Ⓜ A B C",
                 ],
+                // The kinds carry writes (#409): their texts, built alike.
+                "straightness" | "circularity" | "cylindricity" | "angularity"
+                | "line_profile" => {
+                    let symbol = symbol(tolerance);
+                    let refs = if form.contains(&tolerance) { "" } else { " A B C" };
+                    ["0.1", "⌀0.1", "0.1Ⓜ", "⌀0.1Ⓜ"].map(|zone| {
+                        &*Box::leak(format!("{symbol} {zone}{refs}").into_boxed_str())
+                    })
+                }
                 other => panic!("no texts for {other}"),
             };
             assert!(texts.iter().all(|t| t.starts_with(symbol(tolerance))));
@@ -653,7 +668,16 @@ fn changing_each_supported_writer_kind_preserves_its_neighbours() {
             vec![4],
         ),
     ];
-    let remove_only = ["note", "finish"];
+    // The added-requirement kinds carry writes (#409) have no question to change them by.
+    let remove_only = [
+        "note",
+        "finish",
+        "straightness",
+        "circularity",
+        "cylindricity",
+        "angularity",
+        "line_profile",
+    ];
     let tested: std::collections::BTreeSet<_> = fixtures
         .iter()
         .map(|(_, kind, ..)| *kind)

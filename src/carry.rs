@@ -429,6 +429,49 @@ fn moved(
         })
 }
 
+/// What a tolerance's notation states that the writer does not write, by the marks
+/// `existing::tolerance_notation` gives it.
+fn unwritten_zone(text: &str) -> String {
+    let marks = [
+        ("Ⓟ", "projected zone"),
+        ("UF", "non-uniform zone"),
+        ("UZ", "unequal zone"),
+        ("(affected plane)", "affected plane"),
+        ("(runout at", "runout angle"),
+        ("/", "unit basis"),
+    ];
+    let named: Vec<&str> = marks
+        .iter()
+        .filter(|(mark, _)| text.contains(mark))
+        .map(|(_, name)| *name)
+        .collect();
+    if named.is_empty() {
+        "notation in full".into()
+    } else {
+        named.join(", ")
+    }
+}
+
+/// The added-requirement kind (`extra.*`) carry copies a tolerance of `type` as (#409), if any:
+/// the form and orientation tolerances, profiles and runouts. Position, symmetry,
+/// concentricity and coaxiality are not copied.
+fn copied_kind(r#type: &str) -> Option<&'static str> {
+    Some(match r#type {
+        "Flatness" => "flatness",
+        "Straightness" => "straightness",
+        "CircularityOrRoundness" => "circularity",
+        "Cylindricity" => "cylindricity",
+        "Parallelism" => "parallelism",
+        "Perpendicularity" => "perpendicularity",
+        "Angularity" => "angularity",
+        "ProfileOfSurface" => "profile",
+        "ProfileOfLine" => "line_profile",
+        "CircularRunout" => "runout",
+        "TotalRunout" => "total_runout",
+        _ => return None,
+    })
+}
+
 /// The row of NEW's table that is OLD's `row`: the same id for a part setting or a datum, else
 /// the same kind on OLD's faces matched in NEW.
 fn new_row<'a>(row: &Row, table: &'a FeatureTable, map: &FaceMap) -> Result<&'a Row, String> {
@@ -602,14 +645,8 @@ fn carry_part(old: &LoadedPart, new: &LoadedPart) -> Result<Outcome, Error> {
         })
         .collect();
     // A row's faces and its requirements' (a location's reference face too).
-    let face_change = |row: &Row| -> Option<String> {
-        let faces: BTreeSet<usize> = row
-            .faces
-            .iter()
-            .chain(row.requirements.iter().flat_map(|r| &r.faces))
-            .copied()
-            .collect();
-        faces.into_iter().find_map(|f| {
+    let face_change_on = |faces: &BTreeSet<usize>| -> Option<String> {
+        faces.iter().copied().find_map(|f| {
             let f = &f;
             let c = revised.face_changes.get(f)?;
             let on: Vec<&str> = datum_on
@@ -622,6 +659,15 @@ fn carry_part(old: &LoadedPart, new: &LoadedPart) -> Result<Outcome, Error> {
                 letters => format!("face {f} (datum {}) {}", letters.join(", "), c.change),
             })
         })
+    };
+    let face_change = |row: &Row| -> Option<String> {
+        let faces: BTreeSet<usize> = row
+            .faces
+            .iter()
+            .chain(row.requirements.iter().flat_map(|r| &r.faces))
+            .copied()
+            .collect();
+        face_change_on(&faces)
     };
     let datum_change = |faces: &[usize]| -> Option<String> {
         faces.iter().find_map(|f| {
@@ -686,6 +732,171 @@ fn carry_part(old: &LoadedPart, new: &LoadedPart) -> Result<Outcome, Error> {
             }
         }
         Ok(check)
+    };
+
+    // A form or orientation tolerance no answer restates (#409), copied as the file states it:
+    // an added requirement (`extra.*`) on its faces matched in NEW, when what Specify writes
+    // for it reads exactly as the file's does. `None` for a requirement of another kind,
+    // else the copy or why it is not carried. Datums and faces that changed follow #408.
+    let new_faces = crate::rules::Faces::from_analysis(&new_analysis).ok();
+    let existing: Vec<&Value> = reader.analysis["existing"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .collect();
+    let copy = |req: &crate::feature_table::Requirement,
+                key: &str|
+     -> Option<Result<(Value, Option<String>), String>> {
+        if req.kind != "geometric_tolerance" {
+            return None;
+        }
+        let kind = copied_kind(&req.r#type)?;
+        let sorted = |v: &[usize]| {
+            let mut v = v.to_vec();
+            v.sort_unstable();
+            v
+        };
+        let item = existing.iter().find(|e| {
+            e["kind"] == "geometric_tolerance"
+                && e["type"] == req.r#type.as_str()
+                && e["text"] == req.text.as_str()
+                && e["faces"]
+                    .as_array()
+                    .map(|f| f.iter().filter_map(Value::as_u64).map(|x| x as usize).collect::<Vec<_>>())
+                    .is_some_and(|f| sorted(&f) == sorted(&req.faces))
+        })?;
+        Some((|| {
+            let unwritten: Vec<String> = item["fields"]["modifiers"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .filter(|m| *m != "maximum_material_requirement")
+                .map(|m| m.replace('_', " "))
+                .collect();
+            if !unwritten.is_empty() {
+                return Err(format!(
+                    "Specify does not write its modifier ({})",
+                    unwritten.join(", ")
+                ));
+            }
+            if item["text_only"] == true {
+                return Err(format!(
+                    "Specify does not write its {} ({})",
+                    unwritten_zone(&req.text),
+                    req.text
+                ));
+            }
+            let on = mapped(&req.faces, &map).map_err(|why| format!("its faces: {why}"))?;
+            let mut check = face_change_on(&req.faces.iter().copied().collect());
+            let letters: Vec<String> = item["datums"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|d| d.as_str().map(str::to_owned))
+                .collect();
+            for letter in &letters {
+                match datums.get(letter) {
+                    Some(Datum::Missing(why)) => {
+                        return Err(format!(
+                            "it cites datum {letter}, which is not carried: {why}"
+                        ));
+                    }
+                    None => {
+                        return Err(format!(
+                            "it cites datum {letter}, which the old file does not state"
+                        ));
+                    }
+                    Some(Datum::Differs(why)) => {
+                        check = check.or(Some(format!("it cites datum {letter}, which differs: {why}")));
+                    }
+                    Some(Datum::Clash(why)) => {
+                        check = check.or(Some(format!(
+                            "it cites datum {letter}, which is not carried: {why}"
+                        )));
+                    }
+                    Some(Datum::Same) => {
+                        if check.is_none()
+                            && let Some(why) = datum_on.get(letter).and_then(|f| datum_change(f))
+                        {
+                            check = Some(format!("it cites datum {letter}: {why}"));
+                        }
+                    }
+                }
+            }
+            let value = item["value"].as_f64().filter(|v| v.is_finite()).ok_or_else(|| {
+                "its tolerance has no value in mm".to_string()
+            })?;
+            let diametral = item["fields"]["diametral"] == true;
+            let mmc = item["fields"]["mmc"] == true;
+            let mut extra = json!({
+                "faces": on,
+                "kind": kind,
+                "value": crate::pyfmt::g(value),
+            });
+            if !letters.is_empty() {
+                extra["datums"] = json!(letters);
+            }
+            if diametral && kind == "straightness" {
+                extra["diametral"] = json!(true);
+            }
+            if mmc {
+                extra["mmc"] = json!(true);
+            }
+            // The added requirement must be one the new part takes, and read as the file's.
+            let faces = new_faces.as_ref().ok_or("the new revision's faces are not read")?;
+            let given = extra.as_object().expect("an object");
+            crate::extras::check(key, given, faces)
+                .map_err(|e| format!("the new revision cannot take it: {}", e))?;
+            let first_cylinder = on
+                .first()
+                .and_then(|f| new_analysis["faces"][*f]["kind"].as_str())
+                == Some("cylinder");
+            let writes_diametral = first_cylinder
+                && (matches!(kind, "perpendicularity" | "parallelism" | "angularity")
+                    || (kind == "straightness" && diametral));
+            let symbol = req.text.split_whitespace().next().unwrap_or_default();
+            let mut expected = format!(
+                "{symbol} {}{}{}",
+                if writes_diametral { "⌀" } else { "" },
+                crate::pyfmt::g(value),
+                if mmc { "Ⓜ" } else { "" }
+            );
+            for letter in &letters {
+                expected.push(' ');
+                expected.push_str(letter);
+            }
+            if expected != req.text {
+                return Err(format!(
+                    "Specify would write it as {expected}, not as the file states it ({})",
+                    req.text
+                ));
+            }
+            Ok((extra, check))
+        })())
+    };
+    let mut copies = 0;
+    let mut add_copy = |report: &mut Report,
+                        list: &mut EditList,
+                        old_id: String,
+                        stated: &str,
+                        (extra, check): (Value, Option<String>)| {
+        copies += 1;
+        let key = format!("extra.carried-{copies}");
+        list.fill.insert(key.clone(), extra.clone());
+        let entry = Carried {
+            old: old_id,
+            new: key,
+            value: extra,
+            stated: Some(Value::from(stated)),
+            check: check.clone(),
+            with: None,
+        };
+        if check.is_some() {
+            report.to_check.push(entry);
+        } else {
+            report.carried.push(entry);
+        }
     };
 
     // Stated rows no answer restates, with their row in NEW.
@@ -828,6 +1039,21 @@ fn carry_part(old: &LoadedPart, new: &LoadedPart) -> Result<Outcome, Error> {
                     report.carried.push(entry);
                 }
             }
+            None if row.requirements.len() == 1
+                && copy(&row.requirements[0], "extra.carried").is_some() =>
+            {
+                let req = &row.requirements[0];
+                match copy(req, "extra.carried").expect("a copy") {
+                    Ok(copied) => {
+                        add_copy(&mut report, &mut list, row.id.clone(), &req.text, copied)
+                    }
+                    Err(why) => {
+                        let mut n = not_carried_row(row, why);
+                        n.text = text(&reader.text(row));
+                        report.not_carried.push(n);
+                    }
+                }
+            }
             None => {
                 let reason = "no answer restates it exactly: Specify does not write this \
                               requirement as the file states it";
@@ -840,7 +1066,22 @@ fn carry_part(old: &LoadedPart, new: &LoadedPart) -> Result<Outcome, Error> {
         }
     }
     for r in &reader.table.file_pmi {
-        report.not_carried.push(file_pmi_not_carried(r, None));
+        match copy(r, "extra.carried") {
+            Some(Ok(copied)) => {
+                let old_id = r
+                    .id
+                    .clone()
+                    .or_else(|| r.number.clone())
+                    .unwrap_or_else(|| r.text.clone());
+                add_copy(&mut report, &mut list, old_id, &r.text, copied);
+            }
+            Some(Err(why)) => {
+                let mut n = file_pmi_not_carried(r, None);
+                n.reason = why;
+                report.not_carried.push(n);
+            }
+            None => report.not_carried.push(file_pmi_not_carried(r, None)),
+        }
     }
 
     // The old file's number history, read on the new part through the face matching.

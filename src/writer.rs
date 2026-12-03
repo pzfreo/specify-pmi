@@ -3244,9 +3244,14 @@ impl Features<'_> {
 }
 
 /// The geometric tolerance kinds of the intent (Python's `_GEOM_TYPES`).
-const TOLERANCE_KINDS: [(&str, ToleranceKind); 7] = [
+const TOLERANCE_KINDS: [(&str, ToleranceKind); 12] = [
     ("position", ToleranceKind::Position),
     ("flatness", ToleranceKind::Flatness),
+    ("straightness", ToleranceKind::Straightness),
+    ("circularity", ToleranceKind::Roundness),
+    ("cylindricity", ToleranceKind::Cylindricity),
+    ("angularity", ToleranceKind::Angularity),
+    ("line_profile", ToleranceKind::LineProfile),
     ("perpendicularity", ToleranceKind::Perpendicularity),
     ("parallelism", ToleranceKind::Parallelism),
     ("profile", ToleranceKind::SurfaceProfile),
