@@ -327,7 +327,10 @@ pub(crate) fn face_changes(
         match e.class {
             Class::Orphaned => says.push("removed".to_string()),
             Class::Ambiguous => says.push("can't tell which face it became".to_string()),
-            _ => {}
+            Class::Carried | Class::Adapted | Class::New => {}
+            // A class this build does not know is a change, never a known one (as
+            // `other_faces` reports it).
+            _ => says.push("changed in a way this build does not know".to_string()),
         }
         if let Some(d) = e.offset.filter(|d| d.abs() >= 0.005) {
             says.push(format!(
@@ -345,7 +348,9 @@ pub(crate) fn face_changes(
         if says.is_empty() && e.moved == Some(true) {
             says.push("moved".to_string());
         }
-        let trimmed = says.is_empty() && e.trimmed;
+        // Only an adapted face is trimmed: in an unaligned result quiddity marks every carried
+        // face `trimmed` (the same surface in the same place), which is no change at all.
+        let trimmed = says.is_empty() && e.trimmed && e.class == Class::Adapted;
         if let Some(n) = e.new
             && kind(analyses.0, e.old) != kind(analyses.1, n)
         {
@@ -359,8 +364,14 @@ pub(crate) fn face_changes(
             .and_then(|n| Some([area(analyses.0, e.old)?, area(analyses.1, n)?]))
             .filter(|[a, b]| (a - b).abs() >= 0.005);
         if trimmed {
-            let grew = areas.is_some_and(|[a, b]| b > a);
-            says.push(if grew { "extended" } else { "trimmed" }.to_string());
+            says.push(
+                match areas {
+                    Some([a, b]) if b > a => "extended",
+                    Some(_) => "trimmed",
+                    None => "boundary changed",
+                }
+                .to_string(),
+            );
         }
         if says.is_empty() {
             continue;
