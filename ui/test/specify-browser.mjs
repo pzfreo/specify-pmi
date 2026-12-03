@@ -243,6 +243,9 @@ try {
     await check(table.getByText(/⌖/).first()).toBeVisible();
     // What the general tolerance covers, folded under it in one row (no tick box: checked above).
     await check(table.locator('tr.general-summary', { hasText: /dimensions? under ISO 2768/ })).toBeVisible();
+    // #394: a roughness is in micrometres and a tolerance zone's size is unsigned; neither is a + deviation in mm.
+    await check(table.locator('tr', { hasText: 'Surface finish: Ra 3.2' }).locator('td.tol')).toHaveText('3.2 µm');
+    await check(table.locator('tr', { hasText: '⌖ ⌀0.2' }).locator('td.tol')).toHaveText('0.2 mm');
     // Single PMI view: no View PMI mode switch or Show dropdown; top direction view buttons and bottom
     // show checkboxes are visible by default, and 3D annotation-plane ink renders directly in blueprint blue.
     await check(page.getByRole('radiogroup', { name: 'View PMI' })).toHaveCount(0);

@@ -8,6 +8,7 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 
 ### Fixed
 
+- **Characteristics table: a surface finish, a tolerance zone and datums read as they are** (#394). A surface finish's limit is in µm ("3.2 µm", was "+3.2 mm"); a position's or other zone's size is unsigned ("0.5 mm", was "+0.5 mm"), as neither deviates from a nominal; datums are spaced ("A B C", was "A|B|C", which read as "AIBIC"). The table now gives each number in the unit the CSV and AS9102 exports already give it; the exports are unchanged.
 - **Selecting a row shows its callout** (#364). Where the turn to a row's feature would see its callout's plane edge-on, which hides it, the view turns halfway towards facing the callout, so the feature and its callout are both in sight. On the enclosure, the left face's ⟂ 0.1 and the datum callouts were hidden when selected.
 
 ## 0.4.0 (2026-12-02)
