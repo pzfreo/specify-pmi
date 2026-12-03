@@ -6,6 +6,10 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 
 ## Unreleased
 
+### Changed
+
+- **A dimension a file states with its nominal alone is a general dimension, whoever wrote the file** (#391). The "General dimensions" box shows and hides it, as it does the dimensions Specify plans, and the 3D view marks it general exactly where the Characteristics table folds it under the general tolerance (one rule: a nominal and no tolerance, qualifier, modifier or envelope of its own, on a part that states a general tolerance). Before, the view counted only dimensions carrying Specify's own marker, so a file from another system, or from an earlier Specify, drew them whatever the box said. Visible change: such a file now opens with them hidden, as the box starts unticked.
+
 ## 0.4.0 (2026-12-02)
 
 Specify 0.4.0 hands all of its geometry to quiddity and haecceity 0.7.0. Every dimension it suggests is planned by quiddity's dimension planner. Every face, hole, datum candidate, distance, depth, mesh, layout and revision change comes from quiddity or haecceity. Specify chooses what to ask about, which defaults to suggest and how to word them. What the view shows before Save is what Save writes.

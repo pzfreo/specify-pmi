@@ -1723,12 +1723,15 @@ fn stored_metadata(p: &PartPmi, collection: &str, i: usize, meta: &mut Value) {
     {
         meta["basic"] = json!(true);
     }
-    // The stored origin says who wrote a dimension, which is never shown (ADR P11, D3); only
-    // whether the general tolerance governs it is.
-    let stored = pmi_origin::read(p, NoteOwner::Dimension(pmi::DimensionId(i)));
-    if stored.origin == Some(pmi_origin::Origin::GeneralTolerance) {
+    // Whether the general tolerance governs it, by its form whoever wrote it (#391): the rule the
+    // Characteristics table folds a stated dimension under the general tolerance by.
+    if p.dimensions
+        .get(i)
+        .is_some_and(|d| crate::existing::under_general_tolerance(p, d))
+    {
         meta["general"] = json!(true);
     }
+    let stored = pmi_origin::read(p, NoteOwner::Dimension(pmi::DimensionId(i)));
     if let Some(source) = stored.source {
         meta["source"] = json!(source);
     }
