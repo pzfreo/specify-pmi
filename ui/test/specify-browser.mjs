@@ -365,6 +365,22 @@ try {
     }
     await page.close();
   }
+  // #391: a host whose Save writes Specify's defaults (the editor's acceptDefaults), on the spindle an earlier Specify
+  // saved. The eight dimensions the file states with a nominal alone are its general dimensions: the "General
+  // dimensions" box shows and hides them, as it does Specify's own; the rest of the file's ink stays.
+  {
+    const page = await openPage(false, 'test/fixtures/19-spindle-semantic-links-only.step.gz', '#specify-panel .pmi-lab-row-head', '&defaults=1');
+    const overlay = page.locator('#specify-view [data-drawn-graphics]');
+    const general = page.locator('#specify-view').getByLabel('General dimensions', { exact: true });
+    const count = async (name) => Number(await overlay.getAttribute(name));
+    if (!(await general.isChecked())) await general.check();
+    await check.poll(() => count('data-drawn-general')).toBe(8);
+    const all = await count('data-drawn-graphics');
+    await general.uncheck();
+    await check.poll(() => count('data-drawn-general')).toBe(0);
+    await check.poll(() => count('data-drawn-graphics')).toBe(all - 8);
+    await page.close();
+  }
   // #364: selecting a row whose callout the usual turn would see edge-on turns to face the callout, so it is drawn,
   // lit. On the enclosure the turn to the left face sees its ⟂ 0.1 callout edge-on, which hid it.
   {

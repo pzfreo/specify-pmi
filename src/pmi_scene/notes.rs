@@ -49,6 +49,7 @@ pub(super) fn file(
     semantic: &Semantic,
     loaded: &LoadedPart,
     graphics: &mut Presentation,
+    fresh: &mut Option<Presentation>,
 ) -> Result<(), String> {
     let material = &read.provenance.parts[part].material;
     let linked: BTreeSet<_> = doc
@@ -103,8 +104,7 @@ pub(super) fn file(
         .filter(|id| !graphics.items.contains_key(*id))
         .collect();
     if !missing.is_empty() {
-        let generated =
-            presentation::generated(semantic, &loaded.part).map_err(|e| e.to_string())?;
+        let generated = super::generated_once(fresh, semantic, loaded)?;
         for id in missing {
             if let Some(rows) = generated.items.get(id) {
                 graphics.items.insert(id.clone(), rows.clone());

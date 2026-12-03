@@ -164,6 +164,11 @@ export function createDrawnLayer(
   let unsavedItems: ReadonlySet<string> = new Set();
   let balloons: ReadonlyMap<string, readonly number[]> = new Map();
   let balloonKey = '';
+  // The balloons' text height as last placed: placed again when what is shown would size them otherwise.
+  let balloonHeight: number | null = null;
+  const resizeBalloons = () => {
+    if (pmiNow && balloons.size && balloonText(drawn.filter((d) => d.shown)) !== balloonHeight) rebuild();
+  };
   let originNow: PartOrigin | null = null;
   let originObjects: THREE.Object3D[] = [];
   let originMaterials: LineMaterial[] = [];
@@ -751,7 +756,9 @@ export function createDrawnLayer(
       // One balloon per item, on its first graphic; each clear of what is already drawn.
       const ballooned = new Set<string>();
       const taken: Taken[] = [];
-      const partText = balloonText(drawn);
+      // Sized by the callouts the Show menu draws, not the hidden or suggested-and-hidden ones (#390).
+      const partText = balloonText(drawn.filter((d) => d.shown));
+      balloonHeight = partText;
       for (const d of [...drawn]) {
         const numbers = d.item === null ? undefined : balloons.get(d.item);
         if (d.item === null || !numbers?.length || ballooned.has(d.item) || d.extent.isEmpty()) continue;
@@ -800,6 +807,7 @@ export function createDrawnLayer(
       farSide = hideFar;
       reveal = chosen;
       for (const d of drawn) d.shown = shownBy(d);
+      resizeBalloons();
       turn();
       apply();
     },
@@ -827,6 +835,7 @@ export function createDrawnLayer(
         d.shown = shownBy(d);
         paint(d);
       }
+      resizeBalloons();
       apply();
     },
     setOrigin(origin) {

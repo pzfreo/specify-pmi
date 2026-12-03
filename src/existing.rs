@@ -1014,6 +1014,25 @@ pub(crate) fn items_of(
     (out, facts)
 }
 
+/// Whether the part's general tolerance covers dimension `d`, by its form whoever wrote the file
+/// (#391): a nominal and nothing of its own (no tolerance, qualifier, modifier or envelope), on a
+/// part that states a general tolerance. It is the rule the Characteristics table folds a stated
+/// dimension under the general tolerance by (`ui/src/specify/characteristics.ts`), and the scene
+/// marks such a dimension `general`; `ui/test/general-by-form.test.mjs` holds the two together.
+pub(crate) fn under_general_tolerance(p: &PartPmi, d: &pmi::Dimension) -> bool {
+    d.tolerance == DimTolerance::None
+        && d.nominal.is_some()
+        && d.qualifier.is_none()
+        && d.modifiers.is_empty()
+        && d.principle != Some(pmi::Principle::EnvelopeRequirement)
+        && (p.general.iter().any(|g| {
+            matches!(
+                g,
+                GeneralTolerance::Class { .. } | GeneralTolerance::Table { .. }
+            )
+        }) || p.attributes.iter().any(is_general_tolerance_note))
+}
+
 /// Whether `set` is a ± general tolerance written as a note on the part (`docs/process.md`).
 fn is_general_tolerance_note(set: &pmi::AttributeSet) -> bool {
     general_tolerance_text(set).is_some()

@@ -771,3 +771,35 @@ test('public drawnFromScene + withoutNotesBlock embeds semantic labels, dimensio
     }
   }
 });
+
+// #390: a revealed fallback label is shown whichever way it faces, as a revealed drawn callout is: with "Hide callouts
+// facing away" on and the part in the way, the revealed label stays, the other is hidden.
+test('annotations: a revealed label is not hidden behind the part (#390)', async () => {
+  const { THREE, createAnnotations } = await bundleSpecifyRuntime();
+  const prevDocument = globalThis.document;
+  const dom = fakeDom();
+  globalThis.document = dom;
+  try {
+    const camera = new THREE.PerspectiveCamera();
+    camera.position.set(0, 0, 100);
+    camera.lookAt(0, 0, 0);
+    camera.updateMatrixWorld();
+    const scene = new THREE.Scene();
+    const nav = { scene, camera, diagonal: 100, size: () => [800, 600], onFrame() {} };
+    const wall = new THREE.Mesh(new THREE.PlaneGeometry(1000, 1000), new THREE.MeshBasicMaterial());
+    wall.position.set(0, 0, 50);
+    wall.updateMatrixWorld();
+    const mesh = { format: 'pmi-assist-mesh', version: 2, binding: { schema: 1 }, bbox: [[0, 0, 0], [10, 10, 10]], positions: [0, 0, 0, 10, 0, 0, 0, 10, 0], indices: [0, 1, 2], faces: [[0, 1]], edges: [], missing: [] };
+    const analysis = { binding: { schema: 1 }, faces: [{ id: 0, kind: 'plane', centroid: [3, 3, 0], direction: [0, 0, 1] }], features: [], existing: [] };
+    const annotations = createAnnotations(nav, dom.createElement('div'), { mesh, analysis, onClick() {}, occluders: () => [wall] });
+    annotations.setFarSideHidden(true);
+    annotations.set([
+      { id: 'existing:a', question: 'a', kind: 'note', group: 'existing', faces: [0], cells: ['A'] },
+      { id: 'existing:b', question: 'b', kind: 'note', group: 'existing', faces: [0], cells: ['B'] },
+    ], { reveal: new Set(['existing:a']) });
+    assert.equal(annotations.points().length, 1, 'only the revealed label is in sight');
+    annotations.dispose();
+  } finally {
+    globalThis.document = prevDocument;
+  }
+});
