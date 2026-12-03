@@ -3,7 +3,7 @@
 // decides what to highlight and what a selection means.
 import * as THREE from 'three';
 
-import type { PmiAnalysis, PmiIntent, PmiMesh } from '../types/pmi';
+import type { PmiAnalysis, PmiIntent, PmiMesh, PmiVec } from '../types/pmi';
 
 import { createAnnotations } from './annotations';
 import type { DrawnPmi, DrawnShow, DrawnView, PartOrigin } from './drawn';
@@ -61,6 +61,8 @@ export interface Picker {
   ): void;
   /** Highlights one drawn item on the 3D view, or clears highlight when null. */
   lightDrawn?(item: string | null): void;
+  /** The side a drawn item's callout is read from, when it is drawn in a plane: what a turn to it faces (#364). */
+  drawnNormal?(item: string): PmiVec | null;
   /** The kinds of drawn PMI the Show menu shows, and whether callouts facing away are hidden. */
   drawnFilter?(show: DrawnShow, farSide: boolean, reveal?: ReadonlySet<string>): void;
   /** Marks pending (unsaved) 3D callouts in burnt amber/orange ink. */
@@ -85,7 +87,7 @@ export interface Picker {
   /** Faces tinted by the queue's state, under the selection, hover and focus. */
   tint(states: ReadonlyMap<number, 'required' | 'check' | 'problem'>): void;
   /** Turn to see ``faces``; ``close`` also frames them (with some of the part around) instead of the whole part. */
-  lookAt(faces: readonly number[], options?: { close?: boolean }): void;
+  lookAt(faces: readonly number[], options?: { close?: boolean; facing?: PmiVec | null }): void;
   on<K extends keyof PickerEvents>(name: K, listener: PickerEvents[K]): void;
   dispose(): void;
 }

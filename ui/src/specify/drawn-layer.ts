@@ -91,6 +91,8 @@ export interface DrawnLayer {
   filter(show: DrawnShow, farSide: boolean, reveal?: ReadonlySet<string>): void;
   /** Draws an item's graphics in the highlight colour, or none. */
   light(item: string | null): void;
+  /** The side an item's callout is read from (its annotation plane's normal), when it is drawn in one (#364). */
+  normalOf(item: string): DrawnPoint | null;
   /** Inspection balloon numbers by item, drawn in each item's annotation plane, beside its callout. */
   setBalloons(balloons: ReadonlyMap<string, readonly number[]>): void;
   /** Marks pending (unsaved) scene items in burnt amber/orange ink; they are drawn whatever the Show menu says. */
@@ -808,6 +810,9 @@ export function createDrawnLayer(
       resizeBalloons();
       turn();
       apply();
+    },
+    normalOf(item) {
+      return drawn.find((d) => d.item === item && d.normal !== null)?.normal ?? null;
     },
     light(item) {
       if (item === lit) return;
