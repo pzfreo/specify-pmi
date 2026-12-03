@@ -1395,8 +1395,18 @@ impl Scene {
         }
         .map_err(|e| e.to_string())?;
         if !comparison {
-            notes::file(doc, read, self.index, &semantic, loaded, &mut graphics)?;
-            adopt_layout(&semantic, loaded, &mut graphics)?;
+            // The engine's own layout of the file's requirements, made once if either needs it (#390).
+            let mut fresh = None;
+            notes::file(
+                doc,
+                read,
+                self.index,
+                &semantic,
+                loaded,
+                &mut graphics,
+                &mut fresh,
+            )?;
+            adopt_layout(&semantic, loaded, &mut graphics, &mut fresh)?;
         }
         let mut result = encode(&semantic, graphics, metadata)?;
         if self.of_file {
@@ -2059,10 +2069,24 @@ fn prune_views(presentation: &mut Value) {
 /// The saved view the engine's layout writes; a file that has it may hold callouts laid out by it.
 const CALLOUTS_VIEW: &str = "PMI callouts";
 
+/// The engine's layout of `semantic`, made on first use and kept in `fresh` (#390: a reopened
+/// file's notes and its layout adoption share one).
+pub(crate) fn generated_once<'f>(
+    fresh: &'f mut Option<presentation::Presentation>,
+    semantic: &Semantic,
+    loaded: &LoadedPart,
+) -> Result<&'f presentation::Presentation, String> {
+    if fresh.is_none() {
+        *fresh = Some(presentation::generated(semantic, &loaded.part).map_err(|e| e.to_string())?);
+    }
+    Ok(fresh.as_ref().expect("made above"))
+}
+
 fn adopt_layout(
     semantic: &Semantic,
     loaded: &LoadedPart,
     graphics: &mut presentation::Presentation,
+    fresh: &mut Option<presentation::Presentation>,
 ) -> Result<(), String> {
     // Only a file with the saved view the layout writes ("PMI callouts", or "PMI callouts (n)", the
     // name haecceity itself recognises) is laid out again: another tool's file is read at today's speed.
@@ -2073,7 +2097,7 @@ fn adopt_layout(
     if !laid_out || !graphics.items.values().flatten().any(Laid::bare) {
         return Ok(());
     }
-    let fresh = presentation::generated(semantic, &loaded.part).map_err(|e| e.to_string())?;
+    let fresh = generated_once(fresh, semantic, loaded)?;
     adopt_from(&fresh.items, &mut graphics.items);
     Ok(())
 }
