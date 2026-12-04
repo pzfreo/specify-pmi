@@ -304,6 +304,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "haecceity"
+version = "0.7.0"
+source = "git+https://github.com/pzfreo/quiddity?branch=main#c4b51b744645de58f89d69c9ba9722a0a421b80b"
+dependencies = [
+ "flate2",
+ "i_overlay",
+ "libm",
+ "memmap2",
+ "serde",
+ "serde_json",
+ "sha2",
+ "spade",
+ "step-io",
+ "tempfile",
+]
+
+[[package]]
 name = "hashbrown"
 version = "0.16.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -593,10 +610,10 @@ dependencies = [
 [[package]]
 name = "quiddity"
 version = "0.7.0"
-source = "git+https://github.com/pzfreo/quiddity?tag=v0.7.0#a0852f88e1b8d876595e4e2ec681051c3056ea0d"
+source = "git+https://github.com/pzfreo/quiddity?branch=main#c4b51b744645de58f89d69c9ba9722a0a421b80b"
 dependencies = [
  "flate2",
- "haecceity",
+ "haecceity 0.7.0 (git+https://github.com/pzfreo/quiddity?branch=main)",
  "i_overlay",
  "serde",
  "serde_json",
@@ -759,7 +776,7 @@ dependencies = [
  "clap",
  "clap_complete",
  "flate2",
- "haecceity",
+ "haecceity 0.7.0 (git+https://github.com/pzfreo/quiddity?branch=main)",
  "png",
  "quiddity",
  "regex",
@@ -784,7 +801,7 @@ name = "specify-pmi-wasm"
 version = "0.4.0"
 dependencies = [
  "console_error_panic_hook",
- "haecceity",
+ "haecceity 0.7.0 (git+https://github.com/pzfreo/quiddity?tag=v0.7.0)",
  "serde_json",
  "sha2",
  "specify-pmi",

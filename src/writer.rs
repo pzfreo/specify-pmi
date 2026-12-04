@@ -2973,14 +2973,15 @@ fn step_stages<'a>(
     planned: &mut crate::dimensioning::Planned,
     input: impl FnOnce() -> Option<&'a quiddity::dimensioning::Input>,
 ) {
-    let quiddity::dimensioning::Kind::Size {
-        role,
-        kind: quiddity::dimensioning::SizeKind::Diameter,
-        ..
-    } = &planned.required.kind
-    else {
+    let quiddity::dimensioning::Kind::Size { role, kind, .. } = &planned.required.kind else {
         return;
     };
+    // A step's diameter, and a mouth chamfer's size and angle (quiddity 0.7.1, #464): each is
+    // on its own stage's faces, never on the bore's.
+    let chamfer = role.starts_with("mouth_chamfer.") || role.starts_with("far_mouth_chamfer.");
+    if !chamfer && *kind != quiddity::dimensioning::SizeKind::Diameter {
+        return;
+    }
     let Some(input) = input() else {
         return;
     };
