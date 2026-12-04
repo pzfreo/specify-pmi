@@ -177,10 +177,8 @@ fn the_report_says_what_changed_in_words() {
         ),
         "{thickened}"
     );
-    assert!(
-        thickened.contains("still there, but alike, so the old and new can't be paired one to one"),
-        "{thickened}"
-    );
+    // quiddity 0.7.1 (#427) aligns the revision from what survived, so every hole pairs.
+    assert!(thickened.contains("✅ 9 holes changed.\n"), "{thickened}");
     // The whole part, before and after.
     for row in [
         "| Volume | 58,494 mm³ | 70,193 mm³ | +11,699 mm³ (+20%) |",
@@ -695,7 +693,8 @@ fn a_face_pushed_5_mm_that_no_feature_holds_is_a_face_change_with_its_offset() {
     let top = pushed[0];
     common::assert_near(
         (top.class.as_str(), top.kind.as_str(), top.normal),
-        ("moved", "plane", Some([0.0, 0.0, 1.0])),
+        // quiddity 0.7.1 (#427) reports the pushed face as adapted, with its offset.
+        ("adapted", "plane", Some([0.0, 0.0, 1.0])),
     );
     common::assert_near_msg(top.offset, Some(5.0), format!("outward along +Z: {top:?}"));
     // The four sides grow 20 → 25 high, in the same plane: the surface is unchanged, so
@@ -1210,37 +1209,34 @@ fn an_added_hole_s_requirements_are_added_on_it() {
 }
 
 #[test]
-fn symmetric_holes_are_not_paired_by_a_guess() {
-    // The plate 10 → 12 thick; its pattern holes are symmetric repeats, which the matching
-    // cannot tell apart. Each file states its own requirements.
+fn a_thickened_plates_symmetric_holes_are_paired_by_alignment_not_a_guess() {
+    // The plate 10 → 12 thick; its pattern holes are symmetric repeats. quiddity 0.7.1 (#427)
+    // aligns the revision from what survived (the holes' axis lines, the pattern's axis), so
+    // each hole pairs with itself rather than being ambiguous. Each file states its own
+    // requirements.
     let (old, new) = pair("plate_thickened");
     let given = json!({ "part.material": "6061-T6" });
     let r = diff(&annotated(&old, given.clone()), &annotated(&new, given)).unwrap();
+    assert_eq!(r.features.len(), 9, "{:?}", r.features);
     assert!(
-        r.features.iter().any(|f| f.class == "ambiguous"),
+        r.features.iter().all(|f| f.class == "adapted"
+            && f.family == "holes"
+            && f.old == f.new
+            && f.changes.contains_key("sizes.depth")),
         "{:?}",
         r.features
     );
     let edits = edits(&r);
-    // The only requirement changed is the thickness; a requirement on a hole the matching
-    // cannot follow is never changed into another's value.
-    let changed: Vec<_> = edits.iter().filter(|c| c.class == "changed").collect();
-    assert_eq!(changed.len(), 1, "{edits:?}");
+    // The only requirement changed is the thickness; nothing is removed and added.
+    assert_eq!(edits.len(), 1, "{edits:?}");
     assert_eq!(
-        (changed[0].old.as_deref(), changed[0].new.as_deref()),
-        (Some("10"), Some("12"))
+        (
+            edits[0].class.as_str(),
+            edits[0].old.as_deref(),
+            edits[0].new.as_deref()
+        ),
+        ("changed", Some("10"), Some("12"))
     );
-    // What it cannot pair is listed removed and added, value for value.
-    let values = |class: &str| {
-        let mut v: Vec<_> = edits
-            .iter()
-            .filter(|c| c.class == class)
-            .map(|c| c.old.clone().or(c.new.clone()).unwrap())
-            .collect();
-        v.sort();
-        v
-    };
-    assert_eq!(values("removed"), values("added"), "{edits:?}");
 }
 
 // For #125: a requirement follows its faces when another feature takes lower face numbers.

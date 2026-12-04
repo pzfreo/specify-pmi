@@ -955,7 +955,9 @@ fn fresh_revision_fixture_pairs_never_cross_requirement_types() {
         // The 50 and 40 locations, changed and renumbered, are one `changed` row each.
         // The bore diameter is unchanged: on the bores alone in both revisions (#372).
         ("complex_counterbore", [4, 4, 2, 0]),
-        ("complex_fillet_all", [0, 2, 2, 2]), // A pitch and a location now measured between other faces: removed and added.
+        // quiddity 0.7.1 (#427) pairs the location; the pitch, now measured between other
+        // faces, is still removed and added.
+        ("complex_fillet_all", [0, 3, 1, 1]),
         // quiddity 8f87ce25 locates the old boss's cap 17 from A again (6 below it): the boss
         // is gone, so that row is removed, and the old numbers no longer shift past it (two
         // renumbered, not eight). The old bore diameter and the new bolt-circle pattern's bore
