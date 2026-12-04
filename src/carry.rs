@@ -827,7 +827,9 @@ fn carry_part(old: &LoadedPart, new: &LoadedPart) -> Result<Outcome, Error> {
                 ));
             }
             let on = mapped(&req.faces, &map).map_err(|why| format!("its faces: {why}"))?;
-            let mut check = face_change_on(&req.faces.iter().copied().collect());
+            // A feature it is on that moved or changed size, else a face that changed (#412).
+            let mut check = moved(&req.faces, &revised, &old_features)
+                .or_else(|| face_change_on(&req.faces.iter().copied().collect()));
             let letters: Vec<String> = item["datums"]
                 .as_array()
                 .into_iter()
