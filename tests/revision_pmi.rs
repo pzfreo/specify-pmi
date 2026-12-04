@@ -978,7 +978,9 @@ fn fresh_revision_fixture_pairs_never_cross_requirement_types() {
         ("hole_added", [0, 9, 4, 0]), // The new hole's four requirements; existing holes stay themselves.
         ("hole_removed", [0, 9, 0, 4]), // The removed hole's four requirements go.
         ("named_plate", [1, 0, 7, 7]), // Thickness 8 → 11; the datums and hole locations move to other faces.
-        ("plate_removed", [0, 3, 4, 6]), // Datums B and C on other faces; the upright's dimensions go.
+        // Datums B and C on other faces; the upright's dimensions go. quiddity 0.7.1 (#427)
+        // follows the 22 to its new faces: renumbered #6 → #4, not removed and added.
+        ("plate_removed", [0, 4, 3, 5]),
         // Thickness 10 → 12; quiddity 0.7.1 (#427) pairs every hole with itself, so no hole's
         // locations are taken from its symmetric twin.
         ("plate_thickened", [1, 0, 0, 0]),
