@@ -177,6 +177,8 @@ impl Grm05 {
         let answers: Map<_, _> = api::questions(&self.analysis, &Map::new())
             .unwrap()
             .into_iter()
+            // The drawing choices are optional, just like the three lengths are separate approvals.
+            .filter(|q| !matches!(q.id.as_str(), "part.units" | "part.standard"))
             .filter(|q| !GRM05_LENGTHS.iter().any(|(id, _, _, _)| q.id == *id))
             .map(|q| {
                 let value = if q.id == "part.material" {

@@ -47,6 +47,8 @@ pub const PART_NAMES: &[&str] = &[
     "edges",
     "notes",
     "process",
+    "units",
+    "standard",
 ];
 /// The kinds of feature-scoped answer IDs (`kind:feature`). A contract (docs/ids.md, pinned
 /// by `tests/ids_contract.rs`).

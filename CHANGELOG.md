@@ -6,6 +6,14 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 
 ## Unreleased
 
+### Added
+
+- **An inch drawing can record its units and dimensioning standard**, including when its STEP
+  geometry is in millimetres. Every interview, a millimetre one included, offers `part.units` and
+  `part.standard` as optional choices that write no PMI and leave no question open; they resume on
+  reopening. The review reads the selected part's declared STEP geometry unit from the analysis
+  (additive, schema 1).
+
 ### Changed
 
 - **`carry` copies form and orientation tolerances as the file states them** (#409): flatness, straightness, circularity, cylindricity, parallelism, perpendicularity, angularity, surface and line profile, runout and total runout, with their datums and characteristic numbers, onto their faces in the new revision, by #408's face rules. Before, each was reported not carried and had to be entered again. One with a modifier Specify does not write is still not carried, and the reason names the modifier. The writer, and added requirements (`extra.*`), take straightness, circularity, cylindricity, angularity and line profile too.
@@ -28,6 +36,12 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 - **Before Save, the Characteristics table numbers a hole's basic locations as Save does** (#396). Locations quiddity's hole contract claims (planner ids `contract:…`) were not matched to the engine's numbers, so the table listed them with "—" while the view ballooned them; on the mounting plate it now shows 4, 7, 8 and 11 on the 48, 50, 35 and 76, as the view and the saved file do. The UI's planner-id rule now strips the same prefixes as the engine's (`pmi_scene::planner_id`).
 - **Selecting a row shows its callout** (#364). Where the turn to a row's feature would see its callout's plane edge-on, which hides it, the view turns halfway towards facing the callout, so the feature and its callout are both in sight. On the enclosure, the left face's ⟂ 0.1 and the datum callouts were hidden when selected.
 - **A pattern's count in the scene's notation is the one drawn** (#360). The scene's notation metadata took a pattern's "N×" from the graphic's name, which the live layout can give a count its text does not draw: the plate's pitch read "2× 30" before Save and "30" after, drawn "30" both times. It now takes the count from the drawn text, and from the name only for a graphic drawn in strokes alone (a file's own, read back). The drawing is unchanged.
+
+### WASM API
+
+- **An analysis gains `declared_length_unit`**, the selected part's STEP geometry unit (`"inch"`,
+  `"millimetre"`, …, or null when the file declares none), and its questions the optional
+  `part.units` and `part.standard`. No signature changes.
 
 ### Known issues
 
