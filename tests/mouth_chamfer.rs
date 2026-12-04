@@ -87,3 +87,29 @@ fn a_mouth_chamfer_is_written_as_its_mouth_diameter_and_included_angle_on_its_co
         .collect();
     assert_eq!(twice.len(), 2, "{twice:#?}");
 }
+
+/// Saved through an edit list (as `write` does), accepting the holes' function and the general
+/// tolerance writes their mouth chamfer too: the chamfer's rows are on its cones, not the bore's faces, and
+/// were dropped without a word before they were owned through the hole's own faces.
+#[test]
+fn accepting_a_holes_function_in_an_edit_list_writes_its_mouth_chamfer() {
+    let Some(corpus) = common::corpus_dir() else {
+        return;
+    };
+    let spool = load(&corpus.join("cadgenbench/flanged_spool_132.step"), None).unwrap();
+    let function = "hole.function:hole_patterns.bolt_circle:0.16.17.18.20.21";
+    let list = specify_pmi::edits::parse_value(json!({
+        "fill": {"part.material": "Steel"},
+        "accept_suggestions": [function, "part.general_tolerance"],
+    }))
+    .unwrap();
+    let applied = specify_pmi::writer::apply::apply(&spool, &list).unwrap();
+    let out = load_bytes("saved.step", applied.bytes.clone()).unwrap();
+    let read = existing(&out);
+    let near = |t: &str, v: f64| {
+        read.iter()
+            .any(|e| e["type"] == t && e["value"].as_f64().is_some_and(|x| common::near(x, v)))
+    };
+    assert!(near("Size_Diameter", 12.0), "{read:#?}");
+    assert!(near("Size_Angular", 90.0), "{read:#?}");
+}
