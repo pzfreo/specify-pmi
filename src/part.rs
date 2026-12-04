@@ -152,8 +152,9 @@ pub enum LoadError {
     /// The file could not be read or parsed as STEP (Python: `cannot read STEP file {path}`);
     /// the reason follows.
     Unreadable { path: PathBuf, reason: String },
-    /// The file holds no shape with faces.
-    NoFaces { path: PathBuf },
+    /// The file holds no shape with faces. `more` is what else haecceity says of it, as it
+    /// says it: that it carries PMI, readable without geometry (quiddity 0.7.1, #457).
+    NoFaces { path: PathBuf, more: Option<String> },
     /// haecceity refused the file's geometry or structure, for the reason given.
     Step { path: PathBuf, reason: String },
     /// A file of several parts was loaded without saying which; the parts' names, in order.
@@ -179,7 +180,13 @@ impl fmt::Display for LoadError {
             LoadError::Unreadable { path, reason } => {
                 write!(f, "cannot read STEP file {}: {reason}", path.display())
             }
-            LoadError::NoFaces { path } => write!(f, "{}: no shape with faces", path.display()),
+            LoadError::NoFaces { path, more } => {
+                write!(f, "{}: no shape with faces", path.display())?;
+                if let Some(more) = more {
+                    write!(f, "; {more}")?;
+                }
+                Ok(())
+            }
             LoadError::Step { path, reason } => write!(f, "{}: {reason}", path.display()),
             LoadError::Assembly { path, names } => {
                 let names: Vec<String> = names
@@ -297,6 +304,7 @@ impl File {
         if step.parts.is_empty() {
             return Err(LoadError::NoFaces {
                 path: path.to_path_buf(),
+                more: None,
             });
         }
         let doc =
@@ -441,6 +449,22 @@ pub fn gunzip(bytes: &[u8]) -> Option<std::io::Result<Vec<u8>>> {
     })
 }
 
+/// haecceity's words for a file with no shape with faces; what follows them, if anything, says more.
+const NO_FACES: &str = "no solid or shell with faces";
+
+impl LoadError {
+    /// A [`LoadError::NoFaces`] that says nothing more says so with `None`.
+    fn without_empty(self) -> LoadError {
+        match self {
+            LoadError::NoFaces { path, more } => LoadError::NoFaces {
+                path,
+                more: more.filter(|m| !m.is_empty()),
+            },
+            other => other,
+        }
+    }
+}
+
 fn step_error(path: &Path, error: StepError) -> LoadError {
     let path = path.to_path_buf();
     match error {
@@ -448,10 +472,16 @@ fn step_error(path: &Path, error: StepError) -> LoadError {
             path,
             reason: error.to_string(),
         },
-        // read_step's refusal of a file with no faces at all (step.rs, `read_placed`).
-        StepError::Incomplete(ref why) if why == "no solid or shell with faces" => {
-            LoadError::NoFaces { path }
+        // read_step's refusal of a file with no faces at all (step.rs, `read_placed`), and what
+        // else it says of the file (that it carries PMI), kept for the person to read.
+        StepError::Incomplete(ref why) if why.starts_with(NO_FACES) => LoadError::NoFaces {
+            path,
+            more: why[NO_FACES.len()..]
+                .trim_start_matches([';', ',', ' '])
+                .to_owned()
+                .into(),
         }
+        .without_empty(),
         _ => LoadError::Step {
             path,
             reason: error.to_string(),

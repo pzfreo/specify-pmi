@@ -1,0 +1,89 @@
+//! A hole's mouth chamfer (quiddity 0.7.1, #464) is written in a countersink's form: the
+//! mouth's diameter and the cone's included angle, on the chamfer's cones (Paul, 4 Dec 2026;
+//! CAx-IF PMI v4.1 §5.1.9). The corpus's flanged spool has a pattern of six ⌀10 holes, each with
+//! a 1.0 × 45° chamfer: ⌀12 × 90°.
+
+mod common;
+
+use serde_json::{Map, Value, json};
+use specify_pmi::part::{LoadedPart, load, load_bytes};
+use specify_pmi::{api, writer};
+
+/// Every planned requirement accepted, as a save of the defaults writes them.
+fn saved(part: &LoadedPart) -> (Vec<u8>, LoadedPart) {
+    let analysis = api::analyse(part).unwrap();
+    let given: Map<String, Value> = json!({"part.material": "Steel"})
+        .as_object()
+        .unwrap()
+        .clone();
+    let intent = api::apply(&analysis, &given, true).unwrap();
+    let (bytes, _) = writer::write_bytes(part, &intent, Some(&given)).unwrap();
+    (bytes.clone(), load_bytes("saved.step", bytes).unwrap())
+}
+
+fn existing(part: &LoadedPart) -> Vec<Value> {
+    api::analyse(part).unwrap()["existing"]
+        .as_array()
+        .unwrap()
+        .clone()
+}
+
+#[test]
+fn a_mouth_chamfer_is_written_as_its_mouth_diameter_and_included_angle_on_its_cones() {
+    let Some(corpus) = common::corpus_dir() else {
+        return;
+    };
+    let spool = load(&corpus.join("cadgenbench/flanged_spool_132.step"), None).unwrap();
+    let cones: Vec<u64> = api::analyse(&spool).unwrap()["faces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| f["kind"] == "cone")
+        .map(|f| f["id"].as_u64().unwrap())
+        .collect();
+    let (bytes, out) = saved(&spool);
+    let read = existing(&out);
+    let on_cones = |e: &&Value| {
+        let faces: Vec<u64> = e["faces"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| f.as_u64().unwrap())
+            .collect();
+        !faces.is_empty() && faces.iter().all(|f| cones.contains(f))
+    };
+    let chamfer: Vec<&Value> = read.iter().filter(on_cones).collect();
+    assert_eq!(chamfer.len(), 2, "{chamfer:#?}");
+    let of = |t: &str| {
+        chamfer
+            .iter()
+            .find(|e| e["type"] == t)
+            .unwrap_or_else(|| panic!("no {t}: {chamfer:#?}"))
+    };
+    // ⌀10 + 2 × 1.0, and 180° − 2 × 45°, on the six holes' cones.
+    assert!(common::near(
+        of("Size_Diameter")["value"].as_f64().unwrap(),
+        12.0
+    ));
+    assert!(common::near(
+        of("Size_Angular")["value"].as_f64().unwrap(),
+        90.0
+    ));
+    assert_eq!(of("Size_Diameter")["faces"].as_array().unwrap().len(), 6);
+    assert_eq!(of("Size_Diameter")["faces"], of("Size_Angular")["faces"]);
+    // Nothing of it is written on the bores, nor as a curve length.
+    assert!(
+        read.iter().all(|e| e["type"] != "Size_CurveLength"),
+        "{read:#?}"
+    );
+    // The file passes quiddity's schema and rule check.
+    let checked = quiddity::file_api::validate(bytes).unwrap();
+    assert_eq!(checked["valid"], true, "{checked:#}");
+    // Saved again, the chamfer is the file's: not planned and written a second time.
+    let (_, again) = saved(&out);
+    let twice: Vec<Value> = existing(&again)
+        .into_iter()
+        .filter(|e| on_cones(&e))
+        .collect();
+    assert_eq!(twice.len(), 2, "{twice:#?}");
+}

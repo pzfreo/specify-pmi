@@ -3025,6 +3025,40 @@ fn step_stages<'a>(
             s.faces = stage.clone();
         }
     }
+    if chamfer {
+        countersink_form(planned, input);
+    }
+}
+
+/// A mouth chamfer written in a countersink's form (Paul, 4 Dec 2026; CAx-IF PMI v4.1 §5.1.9 states
+/// a compound feature as separate dimensions, and neither AP242 nor OpenCascade names a chamfer):
+/// its size, the leg from the bore wall, as the mouth's diameter (the bore's plus twice the leg);
+/// its angle, to the surface the hole opens on, as the cone's included angle (180° less twice it).
+/// Both on the cone, as a countersink's diameter and angle are. The plan and table keep leg × angle.
+fn countersink_form(
+    planned: &mut crate::dimensioning::Planned,
+    input: &quiddity::dimensioning::Input,
+) {
+    let quiddity::dimensioning::Kind::Size { role, kind, .. } = &mut planned.required.kind else {
+        return;
+    };
+    if role.ends_with(".angle") {
+        planned.required.nominal = 180.0 - 2.0 * planned.required.nominal;
+        return;
+    }
+    // Every hole it covers has one bore diameter (a pattern's, or the one hole's).
+    let bores: Vec<f64> = input
+        .holes
+        .iter()
+        .filter(|h| planned.required.covers.contains(&h.support.feature))
+        .map(|h| h.diameter)
+        .collect();
+    let Some(&bore) = bores.first() else { return };
+    if bores.iter().any(|d| (d - bore).abs() > 1e-6) {
+        return;
+    }
+    *kind = quiddity::dimensioning::SizeKind::Diameter;
+    planned.required.nominal = bore + 2.0 * planned.required.nominal;
 }
 
 fn planned_kind(
