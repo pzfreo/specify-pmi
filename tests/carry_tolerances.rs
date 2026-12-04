@@ -219,3 +219,51 @@ fn a_tolerance_citing_a_datum_the_new_file_states_otherwise_is_not_carried() {
         report.markdown()
     );
 }
+
+fn boss(name: &str) -> LoadedPart {
+    load(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
+            "tests/fixtures/revisions/boss_resized.{name}.step.gz"
+        )),
+        None,
+    )
+    .unwrap()
+}
+
+#[test]
+fn a_copied_tolerance_on_a_feature_that_changed_size_is_to_check() {
+    // #412: ⌭ on the boss, which goes ⌀20 → ⌀26.
+    let old = boss("old");
+    let a = specify_pmi::api::analyse(&old).unwrap();
+    let face = a["faces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|f| {
+            f["kind"] == "cylinder" && (f["radius"].as_f64().unwrap_or(0.0) - 10.0).abs() < 1e-6
+        })
+        .unwrap_or_else(|| panic!("no ⌀20 cylinder: {:#}", a["faces"]));
+    let old = written(
+        &old,
+        json!({"extra.1": {"kind": "cylindricity", "faces": [face], "value": "0.01"}}),
+    );
+    let (report, out) = carried(&old, &boss("new"));
+    assert_eq!(report.verdict(), "decide", "{}", report.markdown());
+    let c = report
+        .to_check
+        .iter()
+        .find(|c| c.stated.as_ref().is_some_and(|s| s == "⌭ 0.01"))
+        .unwrap_or_else(|| panic!("{}", report.markdown()));
+    assert!(
+        c.check.as_deref().is_some_and(|w| w.contains("changed")),
+        "{c:?}"
+    );
+    // diff says the same of the old file and the one carry wrote.
+    let r = specify_pmi::revision::diff(&old, &out).unwrap();
+    assert_eq!(r.verdict, "decide", "{:#?}", r.check);
+    assert!(
+        r.check.iter().any(|c| c.requirement.contains("⌭")),
+        "{:#?}",
+        r.check
+    );
+}
