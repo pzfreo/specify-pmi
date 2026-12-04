@@ -19,6 +19,7 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 
 ### Fixed
 
+- **`carry` lists a copied tolerance on a feature that moved or changed size to check** (#412), as it does a row's requirement: a ⌭ on a boss going ⌀20 → ⌀26 was carried as ok.
 - **Balloons and fallback labels follow the drawn callouts' rules** (#390).
   - One balloon size for the part, from the callouts the Show menu draws: a hidden callout no longer sizes the balloons. Unticking "In the file" on the enclosure resized three balloons to the frames still drawn.
   - A selected fallback label is shown even behind the part with "Hide callouts facing away" on, as a selected drawn callout is.

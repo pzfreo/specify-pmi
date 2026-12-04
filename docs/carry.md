@@ -58,7 +58,8 @@ the thread callout its function writes) is listed as carried `with` that row.
 flatness, straightness, circularity, cylindricity, parallelism, perpendicularity, angularity,
 profile of a surface or a line, runout and total runout, whoever wrote them. Each is written as an
 added requirement (`extra.carried-N`) on its faces matched in NEW, with its zone, ⌀ and Ⓜ, its
-datums and its characteristic number, and listed `carried` or `to_check` by the face rules. A
+datums and its characteristic number, and listed `carried` or `to_check` as a row is: to
+check when a feature it is on moved or changed size (#412), or a face of its own changed. A
 datum it cites that NEW does not carry (missing, or another letter on its face) means it is not
 carried; one NEW states on other faces means `to_check`, as for a row. It is copied only when what Specify writes reads exactly as the
 file's notation; one with a modifier the writer does not write (a unit basis, a projected,
