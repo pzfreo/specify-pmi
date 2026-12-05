@@ -339,6 +339,11 @@ The editor's 3D PMI view draws each callout's number as a balloon. It reads the 
 A suggestion shown but not kept is not written by Save, so it has no number: the review state's
 `suggested` lists those questions, and the scene numbers the other requirements as the writer numbers
 the answers without them.
+Every layout keeps a clear space of 3.4 × 2 text heights beside each callout's text start, with the
+label standing at the space's end, and asks for the same space when it writes and reads a file back
+(quiddity#435). The balloon stands in the centre of that space, at the space's text size, so it is in
+the same place and the same size before Save and after Save and reopen. A callout with no space (one
+the engine did not lay out) has its balloon placed beside it by the view's own search.
 The characteristics table uses the same planned numbers before Save. A saved requirement that carries
 the provenance marker also has `specify[item].written: true`, which the layout reads so the callout is
 drawn as it was before it was saved.
