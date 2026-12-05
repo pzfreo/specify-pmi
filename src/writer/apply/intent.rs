@@ -118,7 +118,13 @@ pub(crate) fn planned_intent(
         let depth = plan
             .as_ref()
             .filter(|p| crate::dimensioning::is_straight_depth(&p.required.kind));
-        let faces: BTreeSet<usize> = if let Some(p) = depth {
+        // A mouth chamfer's size and angle are on its cone (quiddity 0.7.1, #464), owned by its
+        // hole's function through the hole's own faces, its planner supports, as a depth is.
+        let chamfer = plan.as_ref().filter(|p| {
+            matches!(&p.required.kind, quiddity::dimensioning::Kind::Size { role, .. }
+                if role.starts_with("mouth_chamfer.") || role.starts_with("far_mouth_chamfer."))
+        });
+        let faces: BTreeSet<usize> = if let Some(p) = depth.or(chamfer) {
             p.supports
                 .iter()
                 .filter(|s| p.required.covers.contains(&s.feature))
