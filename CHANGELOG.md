@@ -42,7 +42,6 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 ### Known issues
 
 - **`diff` can read a part shortened at one end as moved** (quiddity#514): on quiddity 0.7.1-rc.1 a shaft made 2 mm shorter at its far end is reported as "the whole part moved (X −2)", with the untouched end's hole, channel and recess "moved X +2"; 0.4.0 read it in the file's placement, the far end moved. Waiting on quiddity to prefer the file's own placement when it explains the change as well.
-- **A saved mouth chamfer is listed under "Other PMI in the file" when reopened**, not on its hole's row. It is neither planned nor written twice.
 - **In an isometric view, callouts in different annotation planes can overlap**; each plane's own view keeps them apart. In an angled view a balloon can sit beside a neighbouring callout (GRM-03: the thread's balloon at the knurl note's end); the axis views are clear. Fixed when quiddity reserves each balloon's place (quiddity#431).
 
 ## 0.4.0 (2026-12-02)

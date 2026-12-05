@@ -112,4 +112,25 @@ fn accepting_a_holes_function_in_an_edit_list_writes_its_mouth_chamfer() {
     };
     assert!(near("Size_Diameter", 12.0), "{read:#?}");
     assert!(near("Size_Angular", 90.0), "{read:#?}");
+    // Reopened, the chamfer is stated on its holes' function row, not left as other PMI in
+    // the file.
+    let table = &api::analyse(&out).unwrap()["table"];
+    let row = table["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == function)
+        .unwrap();
+    let text = row["value"].as_str().unwrap_or_default();
+    assert!(text.contains("⌀12") && text.contains("90°"), "{row:#}");
+    let other: Vec<&str> = table["file_pmi"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|r| r["text"].as_str())
+        .collect();
+    assert!(
+        !other.iter().any(|t| t.contains("⌀12") || t.contains("90°")),
+        "{other:?}"
+    );
 }
