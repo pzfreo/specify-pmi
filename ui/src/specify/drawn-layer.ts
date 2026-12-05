@@ -108,6 +108,10 @@ export interface DrawnLayer {
   dispose(): void;
 }
 
+/** The height of the clear space every layout keeps beside a callout's text, in text heights: Specify asks
+ *  for 3.4 × 2 (src/pmi_scene.rs, `balloon_layout`). */
+const CLEAR_SPACE_TEXT_HEIGHTS = 2;
+
 export function createDrawnLayer(
   nav: AnnotationHost,
   container: HTMLElement,
@@ -540,7 +544,10 @@ export function createDrawnLayer(
    */
   function balloonText(all: readonly Drawn[]): number | null {
     const laid = all.filter((d) => d.graphic.polylineRoles && d.graphic.textPlacements?.length && !isNotesBlock(d.graphic));
-    const main = (d: Drawn) => d.graphic.textPlacements![0]!.height ?? 0;
+    // A file read back states no text height, only the clear space kept beside the text, which is
+    // CLEAR_SPACE_TEXT_HEIGHTS text heights tall (Specify's request, pmi_scene::balloon_layout).
+    const main = (d: Drawn) => d.graphic.textPlacements![0]!.height
+      ?? (d.graphic.clearSpace ? d.graphic.clearSpace.height / CLEAR_SPACE_TEXT_HEIGHTS : 0);
     const framed = laid.filter((d) => d.graphic.polylineRoles!.includes('frame')).map(main).filter((h) => h > 0);
     if (framed.length) return Math.min(...framed);
     const counts = new Map<number, number>();
@@ -680,10 +687,25 @@ export function createDrawnLayer(
     tries.sort((a2, b2) => away2(a2) - away2(b2));
     let best = tries[0]!;
     let fewest = Infinity;
-    for (const t of tries) {
-      const count = hits(t[0], t[1]);
-      if (count < fewest) { fewest = count; best = t; }
-      if (!count) break;
+    // A balloon stands at the centre of the clear space the layout kept beside its callout's text
+    // start (#389, quiddity#435), whether or not the layout found the callout's spot clear: the label
+    // stands aside from the space either way, and the layout and its read-back can differ on `clear`.
+    // Only where no space was kept, or the label stands centred over it, does it search as before.
+    const cs = g.clearSpace;
+    if (cs && !cs.centred) {
+      const sx = new THREE.Vector3(...cs.xAxis).normalize();
+      const up = new THREE.Vector3(...cs.normal).normalize().cross(sx);
+      const mid = new THREE.Vector3(...cs.origin).addScaledVector(sx, -cs.width / 2).addScaledVector(up, cs.height / 2);
+      best = local(mid);
+      // In the space's own plane: a dimension's extent is centred at another depth.
+      o.addScaledVector(n, mid.clone().sub(o).dot(n));
+      fewest = 0;
+    } else {
+      for (const t of tries) {
+        const count = hits(t[0], t[1]);
+        if (count < fewest) { fewest = count; best = t; }
+        if (!count) break;
+      }
     }
     const [cx, cy] = best;
     taken.push({ normal: axes.normal, corners: [world(cx - w / 2, cy - h), world(cx + w / 2, cy - h), world(cx + w / 2, cy + h), world(cx - w / 2, cy + h)] });

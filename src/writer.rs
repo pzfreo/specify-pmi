@@ -1820,8 +1820,15 @@ fn write_by_modes(
             None
         };
         let current = upgraded.as_ref().unwrap_or(current);
-        let (mut edit, kernel_report) =
-            pmi::write(current, defs, &these, mode, policy).map_err(refused)?;
+        let (mut edit, kernel_report) = pmi::write::write_with_layout(
+            current,
+            defs,
+            &these,
+            mode,
+            policy,
+            &crate::pmi_scene::balloon_layout(),
+        )
+        .map_err(refused)?;
         report.geometry_carrier_exemptions.extend(
             kernel_report
                 .geometry_carrier_exemptions
