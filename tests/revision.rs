@@ -586,6 +586,26 @@ fn a_real_boss_shortening_alongside_a_chamfer_still_reports() {
     );
 }
 
+/// The shaft made 2 mm shorter at its far end: the cutter end (its Ø1.6 hole at x 1.5, the
+/// channel, the section recess) stays where it lies in both files. Read in the file's own
+/// placement, as 0.4.0 read it, nothing at the cutter end moved and the part as a whole did not.
+/// quiddity 0.7.1-rc.1 aligns by the far end's surviving faces instead (the whole part "moved
+/// X −2", the cutter end "moved X +2"); Paul: ask quiddity to fix (quiddity#514). Fails on
+/// rc.1 until it lands.
+#[test]
+fn a_shaft_shortened_at_its_far_end_is_read_in_its_files_placement() {
+    let r = shaft_control("shorter");
+    assert_eq!(r.motion(), None, "the part as a whole did not move");
+    for f in &r.features {
+        let cutter_end = matches!(f.family.as_str(), "channels" | "section_recesses")
+            || f.old.as_deref() == Some("holes/0");
+        assert!(
+            !(cutter_end && f.changes.contains_key("position")),
+            "the cutter end did not move: {f:?}"
+        );
+    }
+}
+
 #[test]
 fn a_top_filleted_boss_shortened_reports_its_real_height_change() {
     // #181: both bosses include their R3 top fillet and cap, so 13 → 8, not 13 → 5.
