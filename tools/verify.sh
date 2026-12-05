@@ -119,7 +119,7 @@ cli=$root/target/release/specify-pmi
 step "ci app: build:app"              "cd ui && npm run build:app"
 step "ci app: build specify-pmi"     "SPECIFY_REQUIRE_BUNDLE=1 cargo build --release --locked --bin specify-pmi"
 step "ci app: open smoke"             "gunzip -c tests/fixtures/thread-depth-alpha7.step.gz > '$work/part.step' && python3 tools/open_smoke.py '$cli' '$work/part.step'"
-step "cli: try it on a revision"      "rm -rf '$work/smoke' && printed=\$('$cli' diff tests/fixtures/revisions/spindle_pmi.old.step.gz tests/fixtures/revisions/spindle_pmi.new.step.gz -o '$work/smoke') && echo \"\$printed\" | grep -q '\"verdict\": *\"ok\"' && grep -q '^- #13 ' '$work/smoke/report.md' && grep -q '^- #16 added' '$work/smoke/report.md' && test ! -e '$work/smoke/answers.json'"
+step "cli: try it on a revision"      "rm -rf '$work/smoke' && printed=\$('$cli' diff tests/fixtures/revisions/spindle_pmi.old.step.gz tests/fixtures/revisions/spindle_pmi.new.step.gz -o '$work/smoke') && echo \"\$printed\" | grep -q '\"verdict\": *\"decide\"' && grep -q '^- #13 ' '$work/smoke/report.md' && grep -q '^- #16 added' '$work/smoke/report.md' && test ! -e '$work/smoke/answers.json'"
 step "ci app: app-browser"            "cd ui && SPECIFY_PMI='$cli' SPECIFY_APP_BUILT_IN=1 node test/app-browser.mjs"
 step "ci app: app-agent"              "cd ui && SPECIFY_PMI='$cli' SPECIFY_APP_BUILT_IN=1 node test/app-agent.mjs"
 
