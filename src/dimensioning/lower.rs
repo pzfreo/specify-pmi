@@ -91,6 +91,22 @@ pub(super) fn lower(
         }
         let mut row = authorities.get(&required.id).cloned().unwrap_or_default();
         let (kind, feature, faces, reference) = match &required.kind {
+            // A mouth chamfer's size and angle (quiddity 0.7.1, #464): on the chamfer's cone
+            // faces, its detail's stage, never on the bore.
+            Kind::Size { feature, role, .. }
+                if role.starts_with("mouth_chamfer.") || role.starts_with("far_mouth_chamfer.") =>
+            {
+                let faces: Vec<_> = input
+                    .holes
+                    .iter()
+                    .filter(|h| required.covers.contains(&h.support.feature))
+                    .flat_map(|h| h.details.iter().filter(|d| &d.role == role))
+                    .flat_map(|d| d.stage.iter().copied())
+                    .collect::<BTreeSet<_>>()
+                    .into_iter()
+                    .collect();
+                ("size", feature.clone(), faces, vec![])
+            }
             Kind::Size { feature, .. } => {
                 let faces: Vec<_> = required
                     .covers

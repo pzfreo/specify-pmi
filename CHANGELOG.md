@@ -8,6 +8,13 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 
 ### Changed
 
+- **Built on quiddity and haecceity 0.7.1** (pinned to v0.7.1-rc.1 until the release). What changes in Specify's output:
+  - **Revisions pair by what survived** (quiddity#427). A revision changed nearly everywhere is aligned from what survived it (cylinder axes, a hole pattern's axis) before its features are paired. A plate made 2 mm thicker now pairs its 9 holes one to one ("✅ 9 holes changed": depth 10 → 12) and its only PMI edit is the thickness; before, its holes were "still there, but alike" and could not be paired. A face pushed out 5 mm is reported `adapted` (was `moved`), its 5 mm offset kept. A requirement follows its faces to their new numbers (the 22 on `plate_removed`: #6 → #4).
+  - **Callouts are drawn at one text height per part** (quiddity#430). Feature control frames and datum flags were drawn at 5/6 of it and are now 20% larger; a long thread or knurl callout is no longer shrunk to fit, and is broken after each "; " if it would not fit.
+  - **A turned part's alignment is the turn nearest the placement it has** (quiddity#466), not an arbitrary turn about its axis.
+  - **Each saved callout carries an annotation placeholder at the drawn text height** (quiddity#416), datum flags included, for importers that redraw PMI from it. Not yet checked in Solid Edge.
+  - **A mouth chamfer is written in a countersink's form**: its size as the mouth's diameter (the bore's plus twice the leg) and its angle as the cone's included angle, both on the chamfer's cone, never on the bore. The plan and the Characteristics table keep leg × angle. Its rows belong to its hole's question.
+  - **Packaged schemas** (`haecceity.pmi-1.json`) gain the read-only `instances` field.
 - **`carry` copies form and orientation tolerances as the file states them** (#409): flatness, straightness, circularity, cylindricity, parallelism, perpendicularity, angularity, surface and line profile, runout and total runout, with their datums and characteristic numbers, onto their faces in the new revision, by #408's face rules. Before, each was reported not carried and had to be entered again. One with a modifier Specify does not write is still not carried, and the reason names the modifier. The writer, and added requirements (`extra.*`), take straightness, circularity, cylindricity, angularity and line profile too.
 - **`diff`: a requirement whose face changed, and a removed requirement, make the verdict `decide`** (#408). A face that moved or turned, is gone, can't be told, or became another kind of surface now lists every requirement on it, measured from it, or citing a datum on it, a line per face: "face 4 (datum A) moved 2 mm outward, so #1 A (on it), #2 ∥ 0.05 A (cites A) may no longer fit". A datum's face only trimmed or extended counts too, with its area before and after. Before, a datum's face could move, be replaced or go with an ✅ ok verdict, and a flatness on a plain face, a location from a moved face and a removed requirement left it ok. `report.json`'s `check` entries for a face have no `feature` and a `face` object instead. `carry` follows the same rules: a requirement it carries onto such a face, measured from one, or citing a datum on one is listed to check, so the verdict is `decide`; before, a datum carried onto a moved or trimmed face was carried silently.
 - **A dimension a file states with its nominal alone is a general dimension, whoever wrote the file** (#391). The "General dimensions" box shows and hides it, as it does the dimensions Specify plans, and the 3D view marks it general exactly where the Characteristics table folds it under the general tolerance (one rule: a nominal and no tolerance, qualifier, modifier or envelope of its own, on a part that states a general tolerance). Before, the view counted only dimensions carrying Specify's own marker, so a file from another system, or from an earlier Specify, drew them whatever the box said. Visible change: such a file now opens with them hidden, as the box starts unticked.
@@ -19,6 +26,9 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 
 ### Fixed
 
+- **A reopened file's balloons stand where they stood before Save, whichever Specify saved it** (#389). The view takes each callout's role and text placement from haecceity's read-back of the file; before, it matched callouts by their strokes, which failed on a file saved under quiddity 0.7.0 and reopened under 0.7.1.
+- **A note is read on faces only through a link the file states** (#393). The old text route's notes (a shape aspect named for its kind, linked to nothing) are no longer read from file order.
+- **A file with no solid that carries PMI says so** (#457): "no shape with faces; " followed by haecceity's words that its PMI is readable without geometry. Before, it said only "no shape with faces".
 - **`carry` lists a copied tolerance on a feature that moved or changed size to check** (#412), as it does a row's requirement: a ⌭ on a boss going ⌀20 → ⌀26 was carried as ok.
 - **Balloons and fallback labels follow the drawn callouts' rules** (#390).
   - One balloon size for the part, from the callouts the Show menu draws: a hidden callout no longer sizes the balloons. Unticking "In the file" on the enclosure resized three balloons to the frames still drawn.
@@ -31,6 +41,7 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 
 ### Known issues
 
+- **`diff` can read a part shortened at one end as moved** (quiddity#514): on quiddity 0.7.1-rc.1 a shaft made 2 mm shorter at its far end is reported as "the whole part moved (X −2)", with the untouched end's hole, channel and recess "moved X +2"; 0.4.0 read it in the file's placement, the far end moved. Waiting on quiddity to prefer the file's own placement when it explains the change as well.
 - **In an isometric view, callouts in different annotation planes can overlap**; each plane's own view keeps them apart. In an angled view a balloon can sit beside a neighbouring callout (GRM-03: the thread's balloon at the knurl note's end); the axis views are clear. Fixed when quiddity reserves each balloon's place (quiddity#431).
 
 ## 0.4.0 (2026-12-02)

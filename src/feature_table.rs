@@ -1345,6 +1345,26 @@ pub(crate) fn build_with_depths(
                             .filter_map(|f| usize::try_from(f).ok()),
                     );
                 }
+                // A mouth chamfer's size and angle are on its cone (quiddity 0.7.1, #464), its
+                // detail's stage: they belong to its hole's function, as the interview asks them.
+                let chamfer_cones: Vec<usize> = bare_ctx.analysis["dimensioning"]["holes"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|h| {
+                        faces_of(&h["support"], "faces")
+                            .iter()
+                            .any(|f| support.contains(f))
+                    })
+                    .flat_map(|h| h["details"].as_array().into_iter().flatten())
+                    .filter(|d| {
+                        d["role"].as_str().is_some_and(|r| {
+                            r.starts_with("mouth_chamfer.") || r.starts_with("far_mouth_chamfer.")
+                        })
+                    })
+                    .flat_map(|d| faces_of(d, "stage"))
+                    .collect();
+                support.extend(chamfer_cones);
             }
             let bore_faces = (kind == "hole.function").then(|| {
                 support

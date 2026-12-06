@@ -1459,8 +1459,11 @@ fn a_datum_symbol_presents_its_datum_feature() {
         .map(|(i, _)| i)
         .collect();
     assert_eq!(symbols.len(), 2, "{names:?}");
-    let linked: std::collections::BTreeMap<String, String> =
-        Regex::new(r"DRAUGHTING_MODEL_ITEM_ASSOCIATION\('[^']*','',#(\d+),#\d+,#(\d+)\)")
+    // quiddity 0.7.1 (#416) links a datum's callout with a placeholder too: the
+    // `_WITH_PLACEHOLDER` subtype, which adds the placeholder after the callout.
+    let linked: std::collections::BTreeMap<String, String> = Regex::new(
+        r"DRAUGHTING_MODEL_ITEM_ASSOCIATION(?:_WITH_PLACEHOLDER)?\('[^']*','',#(\d+),#\d+,#(\d+)(?:,#\d+)?\)",
+    )
             .unwrap()
             .captures_iter(&text)
             .map(|c| (c[2].to_string(), c[1].to_string()))

@@ -35,7 +35,10 @@ The STEP diff action includes the prose report, never a JSON payload.
 ## How the parts are matched
 
 quiddity's correspondence matches the two parts face by face. It finds the motion that takes
-the old part onto the new one, so a part moved or rotated as a whole still matches. Each feature of
+the old part onto the new one, so a part moved or rotated as a whole still matches. A revision changed
+nearly everywhere (a plate made thicker) is aligned from what survived it: cylinder axes with
+unchanged radii, a hole pattern's axis, planes with neighbours of the same kinds. Only when
+nothing survives is it matched where it lies, unaligned. Each feature of
 the old part (a hole, a pattern, a boss, a slot, a fillet) is then:
 
 - **unchanged:** the same feature, perhaps with renumbered faces;

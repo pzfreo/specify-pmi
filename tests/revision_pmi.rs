@@ -955,7 +955,9 @@ fn fresh_revision_fixture_pairs_never_cross_requirement_types() {
         // The 50 and 40 locations, changed and renumbered, are one `changed` row each.
         // The bore diameter is unchanged: on the bores alone in both revisions (#372).
         ("complex_counterbore", [4, 4, 2, 0]),
-        ("complex_fillet_all", [0, 2, 2, 2]), // A pitch and a location now measured between other faces: removed and added.
+        // quiddity 0.7.1 (#427) pairs the location; the pitch, now measured between other
+        // faces, is still removed and added.
+        ("complex_fillet_all", [0, 3, 1, 1]),
         // quiddity 8f87ce25 locates the old boss's cap 17 from A again (6 below it): the boss
         // is gone, so that row is removed, and the old numbers no longer shift past it (two
         // renumbered, not eight). The old bore diameter and the new bolt-circle pattern's bore
@@ -976,8 +978,12 @@ fn fresh_revision_fixture_pairs_never_cross_requirement_types() {
         ("hole_added", [0, 9, 4, 0]), // The new hole's four requirements; existing holes stay themselves.
         ("hole_removed", [0, 9, 0, 4]), // The removed hole's four requirements go.
         ("named_plate", [1, 0, 7, 7]), // Thickness 8 → 11; the datums and hole locations move to other faces.
-        ("plate_removed", [0, 3, 4, 6]), // Datums B and C on other faces; the upright's dimensions go.
-        ("plate_thickened", [1, 0, 2, 2]), // Thickness 10 → 12; one hole's locations taken from its symmetric twin.
+        // Datums B and C on other faces; the upright's dimensions go. quiddity 0.7.1 (#427)
+        // follows the 22 to its new faces: renumbered #6 → #4, not removed and added.
+        ("plate_removed", [0, 4, 3, 5]),
+        // Thickness 10 → 12; quiddity 0.7.1 (#427) pairs every hole with itself, so no hole's
+        // locations are taken from its symmetric twin.
+        ("plate_thickened", [1, 0, 0, 0]),
         // Datums B and C swap letters on the same faces: two changes, their swapped numbers in the reasons.
         ("pmi_split", [2, 0, 0, 0]),
     ];

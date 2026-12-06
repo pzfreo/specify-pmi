@@ -22,16 +22,15 @@
 //! `XCAFDimTolObjects_GeomToleranceType` without their prefixes), because they are part of the
 //! analysis JSON specify-pmi's rules read (`Size_*`, `Location*`, `Position`, ...).
 //!
-//! Notes: threads and knurls haecceity reads semantically (`thread`, `turned_knurl`), and the
-//! notes specify-core (Python) writes by its own text route, which haecceity does not report as
-//! anchored items (a `SHAPE_ASPECT` named for its kind and its `GEOMETRIC_ITEM_SPECIFIC_USAGE`s,
-//! linked to nothing semantic): those are read from the Part 21 document as Python reads them
-//! (upstream need U10, a documented stand-in).
+//! Notes: threads and knurls haecceity reads semantically (`thread`, `turned_knurl`). A note is
+//! on faces only through a link the file states, as haecceity reads it (quiddity 0.7.1): the
+//! old text route's shape aspect named for its kind, linked to nothing, is not read as a note on
+//! its faces (#393).
 
 use std::collections::BTreeSet;
 use std::fmt;
 
-use haecceity::p21::{Attribute, Document, RawEntity};
+use haecceity::p21::Document;
 use haecceity::pmi::{
     self, Anchor, AngleUnit, DimTolerance, DimensionKind, Feature, FeatureId, Finding,
     GeneralTolerance, LengthUnit, LocationKind, PartPmi, Quantity, SizeKind, ToleranceKind,
@@ -44,16 +43,6 @@ use serde_json::{Map, Value};
 use crate::part::LoadedPart;
 use crate::provenance;
 use crate::pyfmt::round_half_even;
-
-/// The notes specify-pmi writes on faces by its text route, by the name of their
-/// `GEOMETRIC_ITEM_SPECIFIC_USAGE` (Python's `existing._NOTE`).
-pub const NOTE_KINDS: [&str; 5] = [
-    "internal thread",
-    "external thread",
-    "knurl",
-    "surface finish",
-    "surface texture",
-];
 
 /// The part's notes by the key `part_settings` reports them under: Python's four
 /// `requirements.PART_NOTES`, plus ordered free-text `notes` (draftwright-rust #123).
@@ -652,7 +641,7 @@ impl Reading {
             }
         }
 
-        out.extend(notes(loaded, doc, pmi, prov, selection));
+        out.extend(notes(doc, pmi, prov, selection));
         Ok(out)
     }
 
@@ -1130,10 +1119,8 @@ pub(crate) fn general_notes(pmi: &PartPmi) -> Vec<String> {
 }
 
 /// The notes on the part's faces (Python's `existing.notes`), one per kind with every face it
-/// is on: specify-pmi's text route read from the document (in file order), then the threads
-/// and knurls haecceity reads semantically.
+/// is on: the threads and knurls haecceity reads semantically, then hole notes.
 fn notes(
-    loaded: &LoadedPart,
     doc: &Document,
     pmi: &PartPmi,
     prov: &pmi::PartProvenance,
@@ -1179,28 +1166,6 @@ fn notes(
             }),
         }
     };
-    for (_, entity) in doc.iter() {
-        let RawEntity::Simple {
-            name, attributes, ..
-        } = entity
-        else {
-            continue;
-        };
-        if name != "GEOMETRIC_ITEM_SPECIFIC_USAGE" {
-            continue;
-        }
-        let (Some(Attribute::String(kind)), Some(Attribute::EntityRef(face))) =
-            (attributes.first(), attributes.get(4))
-        else {
-            continue;
-        };
-        if NOTE_KINDS.contains(&kind.as_str())
-            && let Some(index) = loaded.definition.face_index(*face)
-        {
-            // Python's text route: the note's kind is all the file links to the face.
-            add(kind, &[index], false, None, None, Said::text(kind));
-        }
-    }
     for (i, thread) in pmi.threads.iter().enumerate() {
         let kind = match thread.side {
             pmi::ThreadSide::Internal => "internal thread",
