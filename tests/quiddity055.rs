@@ -292,6 +292,9 @@ fn grm05_keeps_its_questions_and_three_lengths() {
         // lengths run from the flat end face 3, quiddity's origin with no datum on the axis.
         ("datum.B", json!([])),
         ("datum.C", json!([])),
+        // Optional drawing choices follow the part's declared metric geometry.
+        ("part.units", json!("mm")),
+        ("part.standard", json!("ISO GPS")),
         ("part.process", json!("machined")),
         ("length:planes:2-3", json!("14 ±0.2 from face 3")),
         ("length:planes:3-5", json!("19 ±0.2 from face 3")),
@@ -304,7 +307,8 @@ fn grm05_keeps_its_questions_and_three_lengths() {
             .collect::<Vec<_>>(),
         expected
     );
-    for ((id, suggestion), face) in expected[16..].iter().zip([2, 5, 8]) {
+    let lengths = expected.iter().filter(|(id, _)| id.starts_with("length:"));
+    for ((id, suggestion), face) in lengths.zip([2, 5, 8]) {
         let row = rows(&analysis).iter().find(|r| r["id"] == *id).unwrap();
         assert_eq!(row["state"], "gap");
         assert_eq!(&row["suggestion"], suggestion);

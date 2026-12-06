@@ -303,6 +303,8 @@ impl Question {
         match kind {
             "part.material" => "Material".into(),
             "part.process" => "Process".into(),
+            crate::units::UNITS => "Drawing units".into(),
+            crate::units::STANDARD => "Dimensioning standard".into(),
             "part.general_tolerance" => "General tolerance".into(),
             "part.locating" => "Holes located by".into(),
             "part.surface_finish" => "Surface finish".into(),
@@ -376,7 +378,7 @@ impl Question {
             ("default", self.default.clone().unwrap_or(Value::Null)),
             ("why", Value::from(self.why.as_str())),
         ]);
-        if self.id.starts_with("bom.") {
+        if self.id.starts_with("bom.") || crate::units::is_choice(&self.id) {
             out.insert("optional".into(), Value::Bool(true));
         }
         if !self.options.is_empty() {
@@ -1026,7 +1028,8 @@ fn asked_questions(
     }
     // Keep dependent depth edits after the existing questions, preserving their order.
     out.sort_by_key(|q| q.id.starts_with("hole.full_thread:"));
-    // Appended after every other question, so no existing question moves.
+    out.extend(crate::units::questions(ctx.analysis, answers)?);
+    // Keep the process as the last ordinary question, before the measurement approvals.
     if let Some(q) = crate::process::question(ctx, answers) {
         if let Some(value) = answers.get(&q.id) {
             choices::check(&q.id, value, &q.options, None, None)?;
@@ -1278,6 +1281,7 @@ pub fn open_questions<'q>(qs: &'q [Question], answers: &Map<String, Value>) -> V
             !q.id.starts_with("hole.full_thread:")
                 && !q.id.starts_with("bom.")
                 && q.id != crate::process::QUESTION
+                && !crate::units::is_choice(&q.id)
                 && given(q, answers).is_none()
                 // ADR P11: a gap whose suggestion writes nothing ("none") is not open: leaving
                 // it and accepting "none" give the same file.
@@ -1305,7 +1309,7 @@ pub fn with_defaults(qs: &[Question], answers: &Map<String, Value>) -> Map<Strin
         return merged;
     }
     for q in qs {
-        if q.id == crate::process::QUESTION {
+        if q.id == crate::process::QUESTION || crate::units::is_choice(&q.id) {
             continue;
         }
         if let Some(default) = &q.default
@@ -1670,6 +1674,11 @@ fn raw_intent(
     let kept = crate::process::without_lapsed(ctx, answers);
     let answers: &Map<String, Value> = &kept;
     let mut intent = Intent::new(binding.clone());
+    for key in ["units", "standard"] {
+        if let Some(value) = answers.get(&format!("part.{key}")) {
+            intent.part.insert(key.into(), value.clone());
+        }
+    }
     let mut bom = Map::new();
     for (id, value) in answers {
         if let Some(key) = id.strip_prefix("bom.") {

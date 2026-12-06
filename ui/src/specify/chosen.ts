@@ -6,6 +6,7 @@ import type { PmiAnalysis, PmiAnswers, PmiIntent, PmiQuestion } from '../types/p
 import { codeOf, purposes } from './choose.ts';
 import { describeFaces } from './datums.ts';
 import { groupQuestions, needs } from './review.ts';
+import { isDrawingChoice } from './units.ts';
 
 export interface Chosen {
   readonly id: string;
@@ -62,6 +63,7 @@ export function chosenForYou(
   const titles = new Map(groupQuestions(questions).map((g) => [g.key, g.title]));
   const out: Chosen[] = [];
   for (const q of questions) {
+    if (isDrawingChoice(q.id)) continue;
     const forYou = answeredForYou.includes(q.id);
     const value = q.id in answers ? answers[q.id] : q.default;
     const empty = value === null || value === undefined || (Array.isArray(value) && !value.length);

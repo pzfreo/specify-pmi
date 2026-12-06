@@ -19,7 +19,7 @@ import { inspectionAnswers } from './inspection';
 import { CharacteristicsTable, ExtraEditor, PurposeChoice, SpecBox, SuggestBox, SuggestionCard, TOLERANCE_PICKS, type ExtraDraft } from './inputs';
 import { fmt, type PmiLabel } from './labels';
 import { drawnBalloons, oneViewFile, oneViewLabels, scenePendingState, type OneViewPending, type OneViewRow, type SceneSemanticLabel } from './one-view';
-import { labelName, labelRow, unitLine, withUnits, type LengthUnit } from './units';
+import { isDrawingChoice, labelName, labelRow, statedUnit, unitLine, withUnits, type LengthUnit } from './units';
 import { compose, emptyBlock, parse, placesText, type GeneralTolerance, type Units } from './general-tolerance';
 import type { Picker } from './picker';
 import type { HostView } from './host-view';
@@ -44,6 +44,7 @@ export interface SpecifySlots {
 const STATE_TEXT = { required: 'needs an answer', check: 'please check', set: 'answered', ok: 'default' } as const;
 /** Short names for the part's own fields; any other part question is shown by its prompt. */
 const PART_FIELD: Record<string, string> = {
+  'part.units': 'Drawing units', 'part.standard': 'Dimensioning standard',
   'part.material': 'Material', 'part.process': 'Process', 'part.general_tolerance': 'General tolerance', 'part.locating': 'Holes located by',
   'part.surface_finish': 'Surface finish', 'part.coating': 'Coating or treatment',
   'part.heat_treatment': 'Heat treatment', 'part.edges': 'Edges',
@@ -234,6 +235,8 @@ export function SpecifyReview({ engine, session, slots, slotQuestion, onSaved, o
   const featureRows = rows.filter((g) => g.key !== 'datums');
   // Settings the file already states are not asked; they are shown as read.
   const stated = Object.entries(session.analysis.part ?? {}).filter(([key]) => !statedRows || !(`part.${key}` in statedRows.values));
+  const inchPmi = session.analysis.existing.some((item) => item.text && statedUnit(item.text, item.value ?? item.upper) === 'in');
+  const labelUnit = inchPmi ? 'in' : lengthUnit;
   const notes = partGroup?.questions.filter((q) => NOTE_FIELDS.has(q.id)) ?? [];
   const notesSummary = notes.map((q) => String(answerOf(q, answers) ?? ''))
     .filter((v) => v && !/^(none|no edge note)/i.test(v)).join(' · ');
@@ -1268,9 +1271,9 @@ export function SpecifyReview({ engine, session, slots, slotQuestion, onSaved, o
       return (
         <div key={q.id} className={`pmi-lab-stated${st.removed ? ' removed' : ''}`} data-question={q.id} data-state={st.removed ? 'removed' : st.changed ? 'changed' : statedRows?.decided?.has(q.id) ? 'decided_none' : 'stated'} data-callout-selected={selectedCallout === q.id}>
           {st.removed
-            ? <span className="pmi-lab-item"><span className="prompt">{labelName(q.label ?? q.prompt, lengthUnit)}</span><span className="value"><s>{statedRows?.texts?.[q.id] ?? inMm(q, statedRows!.values[q.id])}</s> removed</span></span>
+            ? <span className="pmi-lab-item"><span className="prompt">{labelName(q.label ?? q.prompt, labelUnit)}</span><span className="value"><s>{statedRows?.texts?.[q.id] ?? inMm(q, statedRows!.values[q.id])}</s> removed</span></span>
             : <button type="button" className="pmi-lab-item" onClick={() => openQuestionRow(q.id)}>
-                <span className="prompt">{labelName(q.label ?? q.prompt, lengthUnit)}</span>
+                <span className="prompt">{labelName(q.label ?? q.prompt, labelUnit)}</span>
                 <span className="value">{st.changed ? inMm(q, answerOf(q, answers)) : statedRows?.texts?.[q.id] ?? inMm(q, answerOf(q, answers))} <small>{st.changed ? '(changed)' : statedRows?.decided?.has(q.id) ? '(decided)' : '(from the file)'}</small></span>
               </button>}
           <StatedTools name={q.label ?? q.prompt} state={st} onChange={() => openQuestionRow(q.id)} />
@@ -1346,12 +1349,12 @@ export function SpecifyReview({ engine, session, slots, slotQuestion, onSaved, o
           {/* Only what needs a person, or was changed, is marked. */}
           {state !== 'ok' && <span className="st">{STATE_TEXT[state]}</span>}
           <Chevron open={expanded} />
-          <b>{labelName(g.title, lengthUnit)}</b>
+          <b>{labelName(g.title, labelUnit)}</b>
           {rowBalloons(g)}
           <span className="sum">{typeof sum === 'string' ? withUnits(sum, 'mm') : sum ?? statedSummary(g) ?? withUnits(summary(g, answers), 'mm')}</span>
         </button>
         {rowProblems}
-        {g.questions.map((q) => { const w = waitingOn(q.id); return w && <div key={`waits:${q.id}`} className="hint pmi-lab-waiting" role="status" data-waiting={q.id}><b>{labelName(q.label ?? q.prompt, lengthUnit)}</b> {w}</div>; })}
+        {g.questions.map((q) => { const w = waitingOn(q.id); return w && <div key={`waits:${q.id}`} className="hint pmi-lab-waiting" role="status" data-waiting={q.id}><b>{labelName(q.label ?? q.prompt, labelUnit)}</b> {w}</div>; })}
         {rowUnwritten}
         {extra}
         {cards.length > 0 && <div className="pmi-lab-cards">{cards.map(card)}</div>}
@@ -1360,7 +1363,7 @@ export function SpecifyReview({ engine, session, slots, slotQuestion, onSaved, o
         {g.key === 'datums' && adding && (
           <>
             <QuestionItem
-        file={lengthUnit}
+        file={labelUnit}
               q={adding} locked={readOnly} answers={answers} active selection={selection} mode={mode} error={null} typed={null}
               onSpec={async () => null} onOpen={() => {}} onAnswer={(value) => answer(adding, value)}
               onConfirm={() => {}} onReset={() => {}}
@@ -1513,7 +1516,7 @@ export function SpecifyReview({ engine, session, slots, slotQuestion, onSaved, o
         <header>
           <div className="title">
             <strong>{session.filename}</strong>
-            <span className="pmi-lab-unit">{unitLine(lengthUnit)}</span>
+            <span className="pmi-lab-unit">{unitLine(lengthUnit, inchPmi)}</span>
           </div>
           <p className="pmi-lab-note" role="status">PMI (view only)</p>
         </header>
@@ -1544,7 +1547,7 @@ export function SpecifyReview({ engine, session, slots, slotQuestion, onSaved, o
           </>)}
           {setRows.length > 0 && (
             <CharacteristicsTable
-              file={lengthUnit}
+              file={labelUnit}
               readOnly rows={setRows} selected={selectedChar}
               onSelect={(id, at) => { setSelectedDatum(null); showChar(id, at); }}
               onDownload={() => {}} skipped={skipped} onSkip={() => {}} onEdit={() => null} onCallOut={() => null}
@@ -1561,7 +1564,7 @@ export function SpecifyReview({ engine, session, slots, slotQuestion, onSaved, o
         <header>
           <div className="title">
             <strong>{session.filename}</strong>
-            <span className="pmi-lab-unit">{unitLine(lengthUnit)}</span>
+            <span className="pmi-lab-unit">{unitLine(lengthUnit, inchPmi)}</span>
           </div>
           {note && <p className="pmi-lab-note" role="status">{note}</p>}
           {note && noteGeneral && !readOnly && (
@@ -1625,7 +1628,7 @@ export function SpecifyReview({ engine, session, slots, slotQuestion, onSaved, o
         <fieldset className="pmi-lab-rows" ref={rowsBox} disabled={disabled}>
           {view === 'table' ? (
             <CharacteristicsTable
-              file={lengthUnit}
+              file={labelUnit}
               rows={chars} selected={selectedChar} onSelect={showChar} onDownload={downloadCsv} planned={plannedNumbers} calledOutNumbers={calledOutByRow} ink={rowInk}
               exportable={inspectionExports}
               skipped={skipped} onSkip={skip} onEdit={readOnly ? () => null : editChar}
@@ -1715,7 +1718,7 @@ export function SpecifyReview({ engine, session, slots, slotQuestion, onSaved, o
                     const at = callOutKey(r, g);
                     return (
                     <DimensionLine
-                      key={r.id} row={r} file={lengthUnit} selected={selectedChar === r.id} calledOut={calledOut.get(at) ?? null}
+                      key={r.id} row={r} file={labelUnit} selected={selectedChar === r.id} calledOut={calledOut.get(at) ?? null}
                       planned={calledOutNumbers?.get(at)}
                       startOpen={callingOut === r.id}
                       onSelect={() => showChar(r.id, r.faces)}
@@ -2015,7 +2018,8 @@ function PartField({ q, answers, error, onAnswer, locked = false, units = 'mm' }
 }) {
   const need = needs(q, answers);
   const label = PART_FIELD[q.id] ?? q.prompt;
-  const value = answerOf(q, answers);
+  const drawingChoice = isDrawingChoice(q.id);
+  const value = drawingChoice ? answers[q.id] : answerOf(q, answers);
   const placeholder = need === 'required' ? 'e.g. aluminium 6082-T6' : String(q.default ?? '');
   const name = (
     <span className="name">
@@ -2058,6 +2062,7 @@ function PartField({ q, answers, error, onAnswer, locked = false, units = 'mm' }
       {name}
       {lock(q.kind === 'choice' ? (
         <select value={typeof value === 'string' ? value : ''} onChange={(event) => onAnswer(event.target.value)}>
+          {drawingChoice && <option value="" disabled>Choose…</option>}
           {(q.options ?? []).map((option) => (
             <option key={option} value={option}>{option}{option === editorDefault(q) ? ' (default)' : ''}</option>
           ))}

@@ -91,10 +91,9 @@ export function answerText(value: unknown, q?: PmiQuestion): string {
   return String(value);
 }
 
-/** The file's length unit, as its STEP declares it (an inch file names `CONVERSION_BASED_UNIT('INCH', …)`
- * for its lengths); millimetres otherwise. Read from the bytes until the analysis carries the unit the
- * engine reads (`declared_length_unit`). */
-export function fileLengthUnit(bytes: Uint8Array): 'in' | 'mm' {
+/** The selected part's declared geometry unit. For old analyses, use the file-wide label check. */
+export function fileLengthUnit(bytes: Uint8Array, analysis?: Pick<PmiAnalysis, 'declared_length_unit'>): 'in' | 'mm' {
+  if (analysis && 'declared_length_unit' in analysis) return analysis.declared_length_unit === 'inch' ? 'in' : 'mm';
   const text = new TextDecoder('latin1').decode(bytes);
   return /CONVERSION_BASED_UNIT\s*\(\s*'INCH(ES)?'/i.test(text) ? 'in' : 'mm';
 }

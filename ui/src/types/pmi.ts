@@ -68,6 +68,8 @@ export interface PmiExisting {
 }
 
 export interface PmiAnalysis {
+  /** The geometry's STEP length unit. Older engines omit the field. */
+  readonly declared_length_unit?: unknown;
   readonly binding: PmiBinding;
   readonly faces: readonly PmiFace[];
   readonly features: readonly PmiFeature[];

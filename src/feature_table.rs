@@ -268,7 +268,10 @@ pub fn leaves_nothing(value: &Value) -> bool {
 /// Whether the answer `id` writes a requirement (a question's feature-and-kind, or an added
 /// requirement, `extra.*`) rather than a choice that writes no PMI of its own, or bookkeeping.
 pub fn is_requirement(id: &str) -> bool {
-    !(id.starts_with('_') || id.starts_with("bom.") || NOT_REQUIREMENTS.contains(&id))
+    !(id.starts_with('_')
+        || id.starts_with("bom.")
+        || NOT_REQUIREMENTS.contains(&id)
+        || crate::units::is_choice(id))
 }
 
 /// The key, in the answers' metadata (`_specify`) and in the stored payload, listing the
