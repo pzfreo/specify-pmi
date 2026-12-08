@@ -90,7 +90,7 @@ fn near(got: &Value, want: f64) {
 }
 
 #[test]
-fn a_centre_distance_between_two_holes_is_written_read_back_and_verified() {
+fn a_centre_distance_between_two_holes_is_written_and_read_back() {
     let existing = written(
         "pm",
         json!({"kind": "distance", "reference": [6], "faces": [7], "value": "±0.01"}),
@@ -104,7 +104,7 @@ fn a_centre_distance_between_two_holes_is_written_read_back_and_verified() {
 
 /// plate.step: holes 6 and 7 at (−30, −15) and (0, −15), 30 mm apart along X.
 #[test]
-fn a_centre_distance_along_a_principal_axis_is_written_read_back_and_verified() {
+fn a_centre_distance_along_a_principal_axis_is_written_and_read_back() {
     let plate = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/parts/plate.step");
     let existing = written_on(
         &plate,

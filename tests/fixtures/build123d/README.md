@@ -7,4 +7,5 @@ documentation, `docs/topology_selection/examples/nema-17-bracket.step`, last cha
 Copied from the quiddity corpus (`build123d/`) so the #421 refusal tests run without it.
 
 build123d is copyright its contributors and licensed under the Apache License 2.0, reproduced
-in [`LICENSE`](LICENSE).
+in [`LICENSE`](LICENSE); its [`NOTICE`](NOTICE) is copied from the build123d repository as
+Apache-2.0 §4(d) asks.

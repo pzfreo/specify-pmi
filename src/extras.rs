@@ -17,9 +17,9 @@
 //! from `reference` (flat, coplanar faces, or a hole's, boss's or bore's axis) to `faces`: a
 //! parallel flat level, or a hole's axis. Between two axes it is their centre distance (#421):
 //! `{"faces": [7], "kind": "distance", "reference": [6], "value": "±0.01"}`. Either takes the
-//! place of what the general tolerance would have said of the same faces. A malformed one is refused when given. One citing a datum that has since been
-//! removed is not refused (the datum may come back) but is not written, and is reported as a
-//! problem.
+//! place of what the general tolerance would have said of the same faces. A malformed one is
+//! refused when given. One citing a datum that has since been removed is not refused (the datum
+//! may come back) but is not written, and is reported as a problem.
 
 // Coordinate indexing uses [f64; 3] (or a bounded 0..3 loop), never variable-length JSON arrays.
 // Capture indexing below follows successful matches with mandatory groups; optional groups use get().
