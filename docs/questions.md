@@ -64,6 +64,12 @@ Limits stay `DimTolerance::Limits` in STEP. Write reports use `9.8/10.2`; scene
 `specify[id].notation`, editor labels and diff/Markdown text use haecceity's drawn form
 `9.8 - 10.2` (diameters `⌀9.8 - ⌀10.2`). ± answers stay deviations.
 
+A distance runs from `reference` to `faces`. The reference is flat, coplanar faces, or one hole's,
+boss's or bore's axis (#421); the faces are a parallel flat level, or one hole's axis. Between
+two axes it is their centre distance, written as an AP242 location between the two features:
+`{"kind": "distance", "reference": [6], "faces": [7], "value": "±0.01"}`. The nominal is always
+the model's; the value gives only its tolerance or limits.
+
 `part.general_tolerance` offers the four plain `ISO 2768-f/m/c/v` classes and all twelve
 combinations of f/m/c/v with H/K/L, for example `"ISO 2768-mK"`. The default remains
 `"ISO 2768-m"`. Typed `mK` is accepted as `ISO 2768-mK`. STEP stores the combined class

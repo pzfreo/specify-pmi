@@ -6,6 +6,14 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 
 ## Unreleased
 
+### Added
+
+- **A toleranced centre distance between two holes** (#421). An added `distance` can be measured
+  from a hole's, boss's or bore's axis as well as from flat faces:
+  `{"kind": "distance", "reference": [6], "faces": [7], "value": "±0.01"}` (± or limits, the nominal
+  the model's). It is written as an AP242 location between the two features and read back as one.
+  Two holes given as `faces` with no `reference` are refused with a message saying so.
+
 ### Changed
 
 - **Built on quiddity and haecceity 0.7.1** (pinned to v0.7.1-rc.3 until the release). What changes in Specify's output:
