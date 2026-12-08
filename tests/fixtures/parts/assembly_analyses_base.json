@@ -1874,11 +1874,11 @@
        "side": "shoulder",
        "start": [
         -16.0,
-        3.0
+        0.0
        ],
        "end": [
         -16.0,
-        0.0
+        3.0
        ],
        "arc_center": null,
        "arc_radius": null,
@@ -1906,11 +1906,11 @@
        "side": "shoulder",
        "start": [
         -4.0,
-        5.0
+        3.0
        ],
        "end": [
         -4.0,
-        3.0
+        5.0
        ],
        "arc_center": null,
        "arc_radius": null,
@@ -1938,11 +1938,11 @@
        "side": "shoulder",
        "start": [
         8.0,
-        2.1
+        0.0
        ],
        "end": [
         8.0,
-        0.0
+        2.1
        ],
        "arc_center": null,
        "arc_radius": null,
@@ -1970,11 +1970,11 @@
        "side": "shoulder",
        "start": [
         16.0,
-        5.0
+        2.1
        ],
        "end": [
         16.0,
-        2.1
+        5.0
        ],
        "arc_center": null,
        "arc_radius": null,

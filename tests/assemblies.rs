@@ -169,6 +169,8 @@ fn a_part_is_analysed_as_before_from_one_read() {
     // sizes, contracts, positioned, inclined, step floors, hole carriers/ends/stage and end
     // tangents, and defers the pin's envelope per dimension.
     // quiddity 8f87ce25 adds the planner input's `inclined_levels` (empty for both parts).
+    // quiddity 0.7.1-rc.2 (#545): each plane shoulder of the pin's turned profile runs from low to
+    // high radius; the base's four shoulder segments are swapped by hand, nothing else differs.
     let base: Value = serde_json::from_str(
         &std::fs::read_to_string(
             common::fixtures()

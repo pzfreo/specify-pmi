@@ -163,3 +163,34 @@ fn basic_dimensions_are_marked_basic_in_existing_and_the_scene() {
         .count();
     assert_eq!(framed, 2);
 }
+
+/// #393: a note is on faces only through a link the file states (quiddity 0.7.1). The old text
+/// route wrote a shape aspect named for its kind with its `GEOMETRIC_ITEM_SPECIFIC_USAGE` on a
+/// face, linked to nothing semantic; that is not read as a note on the face. The fixture is
+/// pin.step with one such 'knurl' aspect on its ⌀10 cylinder; 0.4.0 read it as a knurl note on
+/// face 0 and stated the ⌀10's fit row as `knurl`.
+#[test]
+fn a_text_route_note_linked_to_nothing_is_not_read_on_its_face() {
+    let path = fixture("text_route_knurl_note.step");
+    let (found, _) = read(&path, None);
+    assert!(
+        found.iter().all(|e| e.kind != "note"),
+        "no note is read: {:?}",
+        found
+            .iter()
+            .map(|e| (&e.kind, &e.faces))
+            .collect::<Vec<_>>()
+    );
+    let analysis = specify_pmi::api::analyse(&part::load(&path, None).unwrap()).unwrap();
+    let analysis = serde_json::to_value(&analysis).unwrap();
+    let stated: Vec<&Value> = analysis["table"]["rows"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|r| r["state"] == "stated")
+        .collect();
+    assert!(
+        stated.iter().all(|r| r["value"] != "knurl"),
+        "no row is stated as a knurl: {stated:#?}"
+    );
+}
