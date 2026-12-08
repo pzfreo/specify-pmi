@@ -589,9 +589,9 @@ fn a_real_boss_shortening_alongside_a_chamfer_still_reports() {
 /// The shaft made 2 mm shorter at its far end: the cutter end (its Ø1.6 hole at x 1.5, the
 /// channel, the section recess) stays where it lies in both files. Read in the file's own
 /// placement, as 0.4.0 read it, nothing at the cutter end moved and the part as a whole did not.
-/// quiddity 0.7.1-rc.1 aligns by the far end's surviving faces instead (the whole part "moved
-/// X −2", the cutter end "moved X +2"); Paul: ask quiddity to fix (quiddity#514). Fails on
-/// rc.1 until it lands.
+/// quiddity 0.7.1-rc.1 aligned by the far end's surviving faces instead (the whole part "moved
+/// X −2", the cutter end "moved X +2"); quiddity#514, fixed in rc.2, keeps the file's placement
+/// when it explains the change about as well as the best motion.
 #[test]
 fn a_shaft_shortened_at_its_far_end_is_read_in_its_files_placement() {
     let r = shaft_control("shorter");
