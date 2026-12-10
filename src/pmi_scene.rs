@@ -41,15 +41,15 @@ impl Written {
         &self,
         loaded: &LoadedPart,
     ) -> Result<(presentation::Presentation, Vec<String>), String> {
-        let mut graphics =
-            presentation::generated(&self.semantic, &loaded.part).map_err(|e| e.to_string())?;
+        let mut graphics = generated(&self.semantic, &loaded.part)?;
         // Save's items the shown plan names, and its notes block.
         graphics.items.retain(|id, _| !id.starts_with(WRITTEN));
         let Some(beside) = &self.beside else {
             return Ok((graphics, Vec::new()));
         };
-        let arranged = presentation::generated_around(beside, &loaded.part, &graphics)
-            .map_err(|e| e.to_string())?;
+        let arranged =
+            presentation::generated_with_layout(beside, &loaded.part, &graphics, &balloon_layout())
+                .map_err(|e| e.to_string())?;
         let mut around = arranged.presentation;
         // A graphic named as one of Save's (each layout names its notes block
         // `generated:general-notes`) is renamed, with its plane and view: they are two.
@@ -608,10 +608,7 @@ impl Scene {
                     graphics.semantic_ids = semantic_ids(&semantic)?;
                     (graphics, Some(warnings))
                 }
-                None => (
-                    presentation::generated(&semantic, &loaded.part).map_err(|e| e.to_string())?,
-                    None,
-                ),
+                None => (generated(&semantic, &loaded.part)?, None),
             };
             if foreign {
                 let mut planes = std::collections::BTreeSet::new();
@@ -1390,21 +1387,28 @@ impl Scene {
             metadata.retain(|id, _| ids.contains(id));
         }
         let mut graphics = if comparison {
-            presentation::generated(&semantic, &loaded.part)
+            generated(&semantic, &loaded.part)?
         } else {
-            presentation::read(doc, read, PartId(self.index), &semantic)
-        }
-        .map_err(|e| e.to_string())?;
+            presentation::read_with_layout(
+                doc,
+                read,
+                PartId(self.index),
+                &semantic,
+                &balloon_layout(),
+            )
+            .map_err(|e| e.to_string())?
+        };
         if !comparison && laid_out(&graphics) {
             // A file the engine's layout wrote: its callouts' roles and text placements read back
             // by haecceity (the file's own placeholders first, its by-form match the fallback,
             // quiddity#431), so balloons stand where they stood before Save (#389).
-            graphics = presentation::read_with_form(
+            graphics = presentation::read_with_form_and_layout(
                 doc,
                 read,
                 PartId(self.index),
                 &semantic,
                 &loaded.part,
+                &balloon_layout(),
             )
             .map_err(|e| e.to_string())?;
         }
@@ -2085,7 +2089,7 @@ pub(crate) fn generated_once<'f>(
     loaded: &LoadedPart,
 ) -> Result<&'f presentation::Presentation, String> {
     if fresh.is_none() {
-        *fresh = Some(presentation::generated(semantic, &loaded.part).map_err(|e| e.to_string())?);
+        *fresh = Some(generated(semantic, &loaded.part)?);
     }
     Ok(fresh.as_ref().expect("made above"))
 }
@@ -2215,6 +2219,31 @@ pub fn pmi_scene(bytes: &[u8], part: Option<usize>) -> Result<Value, String> {
         .map_err(|e| e.to_string())?;
     let loaded = file.load(part).map_err(|e| e.to_string())?;
     Scene::new(&loaded)?.scene(&loaded, None, None)
+}
+
+/// The layout options of every layout, read-back and write (#389, quiddity#435): a clear space of
+/// 3.4 × 2 text heights kept beside each callout's text start, with the label at the space's
+/// end, for the view to draw the callout's inspection balloon in it. Files are read back with the
+/// same options, as haecceity asks.
+pub(crate) fn balloon_layout() -> haecceity::pmi::write::LayoutOptions {
+    haecceity::pmi::write::LayoutOptions::default()
+        .with_clear_space_beside_text([3.4, 2.0])
+        .drawing_in_clear_space()
+}
+
+/// The engine's own layout of `semantic` on `part`, under [`balloon_layout`].
+pub(crate) fn generated(
+    semantic: &Semantic,
+    part: &haecceity::Part,
+) -> Result<presentation::Presentation, String> {
+    presentation::generated_with_layout(
+        semantic,
+        part,
+        &presentation::Presentation::default(),
+        &balloon_layout(),
+    )
+    .map(|a| a.presentation)
+    .map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

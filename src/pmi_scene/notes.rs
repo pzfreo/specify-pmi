@@ -242,8 +242,7 @@ pub(super) fn combined(
         })
         .collect();
     let display = settings(&sources, &feature_notes)?;
-    let mut generated =
-        presentation::generated(&display, &loaded.part).map_err(|e| e.to_string())?;
+    let mut generated = super::generated(&display, &loaded.part)?;
     let part_ids: BTreeSet<_> = haecceity::presentation::notes::general_notes(&display.pmi)
         .iter()
         .filter_map(|row| {

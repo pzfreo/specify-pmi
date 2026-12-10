@@ -35,7 +35,7 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 
 ### Fixed
 
-- **A reopened file's balloons stand where they stood before Save, whichever Specify saved it** (#389). The view takes each callout's role and text placement from haecceity's read-back of the file; before, it matched callouts by their strokes, which failed on a file saved under quiddity 0.7.0 and reopened under 0.7.1.
+- **A reopened file's balloons stand where they stood before Save, at the same size, whichever Specify saved it** (#389). The view takes each callout's role and text placement from haecceity's read-back of the file; before, it matched callouts by their strokes, which failed on a file saved under quiddity 0.7.0 and reopened under 0.7.1. Every layout, Save and read-back now keeps a clear space beside each callout's text start (quiddity#435), and the balloon is drawn in it, so balloons no longer move or shrink after Save and reopen.
 - **A note is read on faces only through a link the file states** (#393). The old text route's notes (a shape aspect named for its kind, linked to nothing) are no longer read from file order.
 - **A file with no solid that carries PMI says so** (#457): "no shape with faces; " followed by haecceity's words that its PMI is readable without geometry. Before, it said only "no shape with faces".
 - **`carry` lists a copied tolerance on a feature that moved or changed size to check** (#412), as it does a row's requirement: a ⌭ on a boss going ⌀20 → ⌀26 was carried as ok.
@@ -56,7 +56,7 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 
 ### Known issues
 
-- **In an isometric view, callouts in different annotation planes can overlap**; each plane's own view keeps them apart. In an angled view a balloon can sit beside a neighbouring callout (GRM-03: the thread's balloon at the knurl note's end); the axis views are clear. Fixed when quiddity reserves each balloon's place (quiddity#431).
+- **In an isometric view, callouts in different annotation planes can overlap**; each plane's own view keeps them apart.
 
 ## 0.4.0 (2026-12-02)
 

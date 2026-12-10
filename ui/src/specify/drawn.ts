@@ -53,6 +53,25 @@ export interface DrawnGraphic {
   readonly planeId?: string;
   /** @deprecated Not set and ignored: the 3D view no longer lays callouts out itself (#335). */
   readonly balloonSlot?: BalloonSlot;
+  /**
+   * The clear space the layout kept beside the callout's text start (quiddity#435): the corner on
+   * the text start edge, the text direction, the plane's normal and the size. The space spans
+   * `origin − u·xAxis + v·up` for `0 ≤ u ≤ width`, `0 ≤ v ≤ height`, `up = normal × xAxis`.
+   * `clear`: placed clear of the part and other graphics; `centred`: the label stands centred in
+   * its slot, over the space.
+   */
+  readonly clearSpace?: ClearSpace;
+}
+
+/** A callout's clear space; see {@link DrawnGraphic.clearSpace}. */
+export interface ClearSpace {
+  readonly origin: DrawnPoint;
+  readonly xAxis: DrawnPoint;
+  readonly normal: DrawnPoint;
+  readonly width: number;
+  readonly height: number;
+  readonly clear: boolean;
+  readonly centred: boolean;
 }
 
 /** @deprecated Not used since the 3D view stopped laying callouts out itself (#335). */
@@ -245,9 +264,16 @@ function graphic(v: unknown, at: string): DrawnGraphic {
   const roles = rawRoles === undefined ? undefined
     : list(rawRoles, `${at}.polyline_roles`).map((r, i) => (typeof r === 'string' ? r : refuse(`${at}.polyline_roles[${i}] is not a string`)));
   if (roles && roles.length !== polylines.length) refuse(`${at}.polyline_roles has ${roles.length} roles for ${polylines.length} polylines`);
+  const cs = v['clear_space'];
+  const clearSpace = isObject(cs) ? {
+    origin: point(cs['origin'], `${at}.clear_space.origin`), xAxis: point(cs['x_axis'], `${at}.clear_space.x_axis`),
+    normal: point(cs['normal'], `${at}.clear_space.normal`), width: Number(cs['width']), height: Number(cs['height']),
+    clear: cs['clear'] === true, centred: cs['centred'] === true,
+  } : undefined;
   return {
     ...(typeof id === 'string' ? { id } : {}), source, name, polylines, ...(roles ? { polylineRoles: roles } : {}), triangles, text,
     ...(placements ? { textPlacements: placements } : {}), ...(typeof planeId === 'string' ? { planeId } : {}),
+    ...(clearSpace ? { clearSpace } : {}),
   };
 }
 
