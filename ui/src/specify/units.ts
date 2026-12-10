@@ -28,8 +28,14 @@ export function withUnits(text: string, unit: LengthUnit): string {
   }).join('');
 }
 
-/** The panel's line: the file's unit, and Specify's where it is another. */
-export const unitLine = (file: LengthUnit): string => (file === 'in' ? 'File in inches · Specify works in mm' : 'Units: mm');
+/** Choices about the drawing that the file stores without a PMI row. */
+export const isDrawingChoice = (id: string): boolean => id === 'part.units' || id === 'part.standard';
+
+/** The panel's line distinguishes inch geometry and inch PMI. */
+export function unitLine(file: LengthUnit, inchPmi = false): string {
+  if (file === 'in') return 'File in inches · Specify works in mm';
+  return inchPmi ? 'Inch PMI · Specify works in mm' : 'Units: mm';
+}
 
 /** The unit a stated ``text`` reads in, from its value in mm (a range's, its middle); null if neither fits. */
 export function statedUnit(text: string, mm: number | null | undefined): LengthUnit | null {

@@ -204,6 +204,18 @@ A face classified as supporting evidence for another feature gets no row of its 
 As in 0.2, the general tolerance covers fillets. Grouped fillet rows come with
 quiddity 0.5.6 radius groups (Paul, 2026-11-22).
 
+### Drawing units and dimensioning standard
+
+`analyse` reports the selected part's STEP geometry unit as `declared_length_unit`.
+The interview proposes `part.units` as `in` for inch geometry and `mm` otherwise.
+A drawing can use a different unit from its STEP file. The `part.standard` proposal is
+ASME Y14.5-2018 for an inch interview and ISO GPS for a millimetre interview.
+
+These choices are optional. To record them, fill them explicitly or name their suggestions
+in an edit list. To replace a stored choice, clear and fill it in the same list. They reopen
+under `resume.answers`, using the same format as `part.locating`. Geometry, the planner and
+ordinary typed lengths use millimetres. The choices record the drawing's context.
+
 ### What the file states, read back whole
 
 The stated row is all anyone sees of what the file says, so nothing the file states is left

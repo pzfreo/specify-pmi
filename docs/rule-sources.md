@@ -58,6 +58,8 @@ mate's suggestion replaces the rule's default (last section).
 | `part.heat_treatment` | `None` | nothing stated means no heat treatment | `assumption` |
 | `part.notes` | empty list | no free-text notes unless given | `assumption` |
 | `part.locating` | `position tolerances`; `± dimensions` for 3D printed and sheet metal parts | "holes usually take parts that must line up"; printed and sheet metal holes are usually located on the drawing (maintainer decision 2026-11-05, `docs/process.md`) | `convention` |
+| `part.units` | `in` or `mm` | the selected part's STEP geometry unit, with mm as the fallback | `convention` |
+| `part.standard` | ASME Y14.5-2018 or ISO GPS | the drawing's length units, proposed from geometry or chosen explicitly | `convention` |
 | `part.process` | from the material's class in the material list (filament → FDM, resin, powder, metal); otherwise machined; a suggestion accepted earlier stands while the material still suggests it | `src/process.rs` `guess`, `question`; the material list is suggestions as CNC and printing services offer them (`src/materials.rs`) | `convention` |
 
 Which questions each process asks is the maintainer's decision of 2026-11-05
@@ -180,6 +182,8 @@ default on the corpus and fixture analyses has one. Where it appears:
 | `part.notes.none` | assumption | — | no notes |
 | `part.locating.position` | convention | — | `position tolerances` |
 | `part.locating.dimensions` | convention | — | `± dimensions` (printed, sheet metal) |
+| `part.units.geometry` | convention | — | `in` for inch STEP geometry, else `mm` |
+| `part.standard.units` | convention | — | ASME Y14.5-2018 for an inch drawing, else ISO GPS |
 | `process.material_class` | convention | — | the process the material's class suggests, else machined |
 | `process.sheet_metal_body` | convention | — | sheet metal, when the whole part is one recognised sheet-metal body with a bend and the material suggests no printing |
 | `process.accepted` | convention | — | the suggestion accepted when the file was last written |

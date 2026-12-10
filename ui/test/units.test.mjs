@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { clean, exportText, labelName, labelRow, labelStated, numbersUnit, rowsUnit, statedUnit, unitLine, withUnits } from '../src/specify/units.ts';
 
+import { fileLengthUnit } from '../src/specify/edits/table.ts';
+
 test('each length says its unit, once', () => {
   for (const [text, shown] of [
     ['⌀0.438 ±0.005', '⌀0.438 ±0.005 in'],
@@ -41,7 +43,16 @@ test('what is not a length, or says its unit already, is left alone', () => {
 
 test('the panel says the file\'s unit, and that Specify works in mm', () => {
   assert.equal(unitLine('mm'), 'Units: mm');
+  assert.equal(unitLine('mm', true), 'Inch PMI · Specify works in mm');
   assert.equal(unitLine('in'), 'File in inches · Specify works in mm');
+});
+
+test('the selected part supplies the unit, with a byte check for older engines', () => {
+  const bytes = new TextEncoder().encode("CONVERSION_BASED_UNIT('INCH',#2)");
+  assert.equal(fileLengthUnit(bytes), 'in');
+  assert.equal(fileLengthUnit(bytes, { declared_length_unit: 'millimetre' }), 'mm');
+  assert.equal(fileLengthUnit(bytes, { declared_length_unit: null }), 'mm');
+  assert.equal(fileLengthUnit(new Uint8Array(), { declared_length_unit: 'inch' }), 'in');
 });
 
 test('what a file states is in the unit it was written in, told from its value in mm', () => {

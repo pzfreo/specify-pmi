@@ -251,7 +251,8 @@ fn modelled_thread_parts_still_analyse_interview_and_write() {
     // remains unchanged. Exact tap defaults add three depth questions,
     // replace the general bore-size rows, and resolve their conflicting proposal.
     // Exact unsupported proposals stay visible. Each ordinary question count includes
-    // part.process (docs/process.md). The additional measurements are counted separately
+    // part.process (docs/process.md) and the two optional drawing choices, part.units and
+    // part.standard. The additional measurements are counted separately
     // because general dimensions are rows (Paul, 2026-11-21).
     for (file, count, freeforms, question_count, requirements, general, datums) in [
         (
@@ -259,8 +260,8 @@ fn modelled_thread_parts_still_analyse_interview_and_write() {
             4,
             66,
             // stage23 recognises holes 57.333 and 58.332 as one set: one function and one
-            // position question for both.
-            41,
+            // position question for both. The two drawing choices add two questions.
+            43,
             // 0.7.0-rc.3 plans no depth for hole 128.220's unknown bottom (was a refused row);
             // stage23's set of 57.58.332.333 states its thread and position once (55 → 53).
             53,
@@ -276,7 +277,7 @@ fn modelled_thread_parts_still_analyse_interview_and_write() {
             1,
             4,
             // No datum.B.control: nothing cites the shoulder, so it is not proposed as B.
-            18,
+            20,
             0,
             16, // 0.5.5 makes the connector's cap supporting evidence.
             1,  // A alone: the uncited shoulder is not B; its 16 general rows are unchanged.

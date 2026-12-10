@@ -896,14 +896,16 @@ fn pmi_is_added_to_a_part_that_has_some() {
     }
     // What the first pass wrote is read back, its notes too (Q3); "no coating" and "no heat
     // treatment" and an empty free-text note list write nothing, so they are offered again;
-    // so is the unanswered process (machined, which writes nothing; docs/process.md).
+    // so are the unanswered process and the optional drawing choices, which write nothing.
     for q in ids.iter().filter(|i| i.starts_with("part.")) {
         assert!(
             [
                 "part.coating",
                 "part.heat_treatment",
                 "part.notes",
-                "part.process"
+                "part.process",
+                "part.units",
+                "part.standard",
             ]
             .contains(q),
             "{q}"
@@ -1023,8 +1025,10 @@ fn a_nist_part_keeps_all_its_pmi() {
         "datum.C.control",
         // The rectangle of four Ø25 holes has no position in NIST's PMI (as main's table asks).
         "hole.position",
-        // Appended for every made part (docs/process.md); NIST's PMI states no process.
+        // NIST's PMI states no process. Drawing choices are optional settings.
         "part.process",
+        "part.units",
+        "part.standard",
         // Fillet rows wait for quiddity 0.5.6 radius groups (Paul, 2026-11-22).
         // general dimensions are rows (Paul, 2026-11-21).
         "length",

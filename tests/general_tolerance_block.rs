@@ -771,6 +771,13 @@ fn an_explicit_unit_is_kept_in_either_files_unit() {
         inch_file.definition.declared_length_unit,
         Some(LengthUnit::Inch)
     );
+    let analysis = specify_pmi::api::analyse(&inch_file).unwrap();
+    assert_eq!(analysis["declared_length_unit"], "inch");
+    let questions = specify_pmi::api::questions(&analysis, &serde_json::Map::new()).unwrap();
+    for (id, expected) in [("part.units", "in"), ("part.standard", "ASME Y14.5-2018")] {
+        let question = questions.iter().find(|q| q.id == id).unwrap();
+        assert_eq!(question.default, Some(json!(expected)));
+    }
     let cases = [
         (&mm_file, "X ±.5 in", LengthUnit::Inch, "0.5", "X ±.5 in"),
         (
