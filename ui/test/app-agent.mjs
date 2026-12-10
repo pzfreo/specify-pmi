@@ -81,7 +81,14 @@ async function assertGap(page, id) {
 const listedEdit = (page, id) => page.locator(`.spec-bar [data-pending="${id}"]`);
 /** The part settings folded under "Finish and notes". */
 const NOTE_FIELDS = new Set(['part.surface_finish', 'part.coating', 'part.heat_treatment', 'part.edges']);
-const panelReady = page => check(page.locator('.pmi-lab-panel .pmi-lab-rows')).toBeVisible();
+/** The review shown and taking edits: its rows are disabled while the page saves, opens the saved
+ * file again, or reviews answers changed from outside it, such as an agent's (#422). After a
+ * two-part assembly's Save these can together outlast a click's own 30 s wait on CI runners, so
+ * this waits for the rows under `check`'s budget. */
+async function panelReady(page) {
+  await check(page.locator('.pmi-lab-panel .pmi-lab-rows')).toBeVisible();
+  await check(page.locator('.pmi-lab-panel fieldset.pmi-lab-rows[disabled]')).toHaveCount(0);
+}
 /** Part setting ``id``'s field, opened where the review offers it: its suggestion's More…, its
  * line (under "Finish and notes" for the notes), or a stated item's pencil. */
 async function partField(page, id) {
@@ -275,6 +282,10 @@ try {
     await assertGap(page, 'part.general_tolerance');
     await check(allPending).toHaveCount(2);
     const first = await pageSave();
+    // How long the page takes to open the saved assembly again, the wait #422 was about.
+    const saved0 = Date.now();
+    await panelReady(page);
+    console.log(`app-agent: the saved assembly opened again in ${Date.now() - saved0} ms`);
     const sent = first.request().postDataJSON();
     assert.deepEqual(sent.partEdits.map(({ part }) => part).sort(), [a, b]);
     const saved = (await first.json()).path;
@@ -284,8 +295,11 @@ try {
     await check(allPending).toHaveCount(0);
 
     // Discard clears the agent's new answers and the person's local edit together, without writing.
+    const answered0 = Date.now();
     await agent.call('answer', { doc: docB, set: { 'part.general_tolerance': 'ISO 2768-f' } });
     await check(pending(b, 'part.general_tolerance')).toBeVisible();
+    await panelReady(page);
+    console.log(`app-agent: the review took edits again ${Date.now() - answered0} ms after the agent's answer`);
     await noneNeeded(page, 'part.coating');
     await check(allPending).toHaveCount(2);
     const beforeDiscard = readFileSync(saved);
