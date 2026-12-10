@@ -1776,7 +1776,8 @@ fn a_called_out_planned_length_is_written_as_planned_even_to_a_curved_end() {
         .unwrap();
     common::assert_near_msg([&to_end["value"], &to_end["upper"]], [7.4, 0.05], to_end);
     // A distance the person picks from the curved end is not measurable from it: refused, never
-    // written with another value.
+    // written with another value. The end is a cylinder, so it is read as an axis (#421), and
+    // from an axis only another axis is measured to.
     let picked = apply(json!({"fill": {"part.material": "Steel", "extra.1":
         {"faces": [12], "kind": "distance", "reference": [0], "value": "±0.2"}}}));
     let Err(refused) = picked else {
@@ -1784,7 +1785,7 @@ fn a_called_out_planned_length_is_written_as_planned_even_to_a_curved_end() {
     };
     let refused = format!("{refused:?}");
     assert!(
-        refused.contains("measure a distance from flat faces"),
+        refused.contains("runs only to a parallel hole's axis"),
         "{refused}"
     );
 }

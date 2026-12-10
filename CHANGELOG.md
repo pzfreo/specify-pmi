@@ -8,6 +8,12 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 
 ### Added
 
+- **A toleranced centre distance between two holes** (#421). An added `distance` can be measured
+  from a hole's, boss's or bore's axis as well as from flat faces:
+  `{"kind": "distance", "reference": [6], "faces": [7], "value": "±0.01"}` (± or limits, the nominal
+  the model's). It is written as an AP242 location between the two features and read back as one.
+  Two holes given as `faces` with no `reference` are refused with a message saying so.
+
 - **An inch drawing can record its units and dimensioning standard**, including when its STEP
   geometry is in millimetres. Every interview, a millimetre one included, offers `part.units` and
   `part.standard` as optional choices that write no PMI and leave no question open; they resume on

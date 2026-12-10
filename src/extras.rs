@@ -14,11 +14,12 @@
 //! ```
 //!
 //! A called-out `size` is a diameter, toleranced ±, by limits or by a fit; a `distance` runs
-//! from `reference` (flat, coplanar faces) to `faces`: a parallel flat level, or a hole's
-//! axis. Either takes the place of what the general tolerance would have said of the same
-//! faces. A malformed one is refused when given. One citing a datum that has since been
-//! removed is not refused (the datum may come back) but is not written, and is reported as a
-//! problem.
+//! from `reference` (flat, coplanar faces, or a hole's, boss's or bore's axis) to `faces`: a
+//! parallel flat level, or a hole's axis. Between two axes it is their centre distance (#421):
+//! `{"faces": [7], "kind": "distance", "reference": [6], "value": "±0.01"}`. Either takes the
+//! place of what the general tolerance would have said of the same faces. A malformed one is
+//! refused when given. One citing a datum that has since been removed is not refused (the datum
+//! may come back) but is not written, and is reported as a problem.
 
 // Coordinate indexing uses [f64; 3] (or a bounded 0..3 loop), never variable-length JSON arrays.
 // Capture indexing below follows successful matches with mandatory groups; optional groups use get().
@@ -320,7 +321,7 @@ pub fn requirement(
                     .iter()
                     .map(|i| int_of(i).map_err(|e| Error::Invalid(e.message().to_string())))
                     .collect::<Result<_>>()?,
-                None => return invalid(format!("{key}: measure a distance from flat faces")),
+                None => return invalid(format!("{key}: {FROM}")),
             };
             let mut req = base(&Value::from("location"));
             req.insert("reference".into(), Value::from(reference));
@@ -489,27 +490,49 @@ fn limits(key: &str, value: &str, nominal: f64, fits: bool) -> Result<DimensionT
     }) // no -0.0
 }
 
-/// `_distance`: from `extra`'s reference (coplanar flat faces) to its faces: a parallel level,
-/// or one hole's axis, as haecceity measures it (`measure::between_values`) from the faces'
-/// exact planes and axes. Its refusals are worded here.
+/// What a distance is measured from, named where `reference` is missing or unusable.
+const FROM: &str =
+    "measure a distance from flat faces or from a hole's axis, given as its `reference`";
+
+/// `_distance`: from `extra`'s reference to its faces, as haecceity measures it from the faces'
+/// exact planes and axes. From coplanar flat faces (`measure::between_values`) it runs to a
+/// parallel level or one hole's axis; from one hole's axis (`measure::between_axis_values`) to
+/// a parallel hole's axis, their centre distance. A reference neither all flat nor all on axes
+/// is refused as not flat, as `measure::between` chooses. Its refusals are worded here.
 fn distance(key: &str, extra: &Map<String, Value>, chosen: &[&Face], faces: &Faces) -> Result<f64> {
-    use haecceity::measure::{MeasureRefusal as R, between_values};
+    use haecceity::measure::{MeasureRefusal as R, between_axis_values, between_values};
     let Some(given @ Value::Array(_)) = extra.get("reference") else {
-        return invalid(format!("{key}: measure a distance from flat faces"));
+        return invalid(format!("{key}: {FROM}"));
     };
     let Some(reference) = pick(given, faces) else {
         return invalid(format!("{key}: a reference face does not exist"));
     };
     // Face ids are non-negative: the analysis numbers its faces from 0.
     let index = |f: &Face| usize::try_from(f.id).unwrap_or(usize::MAX);
-    let from: Vec<_> = reference.iter().map(|f| (index(f), f.plane)).collect();
     let to: Vec<_> = chosen.iter().map(|f| (index(f), f.plane, f.axis)).collect();
-    match between_values(&from, &to) {
+    let from_axis =
+        !reference.iter().all(|f| f.plane.is_some()) && reference.iter().all(|f| f.axis.is_some());
+    let measured = if from_axis {
+        let from: Vec<_> = reference.iter().map(|f| (index(f), f.axis)).collect();
+        between_axis_values(&from, &to)
+    } else {
+        let from: Vec<_> = reference.iter().map(|f| (index(f), f.plane)).collect();
+        between_values(&from, &to)
+    };
+    match measured {
         Ok(measured) => Ok(measured.distance),
         Err(refusal) => invalid(format!(
             "{key}: {}",
             match refusal {
-                R::NoReference | R::ReferenceNotFlat { .. } => "measure a distance from flat faces",
+                // From an axis the target is not cylindrical: only another axis is measured to.
+                R::ReferenceNotFlat { .. } if from_axis => {
+                    "from a hole's axis, a distance runs only to a parallel hole's axis"
+                }
+                R::NoReference | R::ReferenceNotFlat { .. } => FROM,
+                R::ReferenceNotOneAxis { .. } =>
+                    "the faces measured from must be on one hole's axis",
+                R::AxisNotParallel => "a centre distance runs between parallel axes",
+                R::SameAxis => "those faces are on the same axis",
                 R::NoTarget => "pick the faces it applies to",
                 R::MeasuredFromItself { .. } => "a face cannot be measured from itself",
                 R::ReferenceNotParallel { .. } => "the faces measured from must be parallel",
