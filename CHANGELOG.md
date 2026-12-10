@@ -14,6 +14,12 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
   the model's). It is written as an AP242 location between the two features and read back as one.
   Two holes given as `faces` with no `reference` are refused with a message saying so.
 
+- **An inch drawing can record its units and dimensioning standard**, including when its STEP
+  geometry is in millimetres. Every interview, a millimetre one included, offers `part.units` and
+  `part.standard` as optional choices that write no PMI and leave no question open; they resume on
+  reopening. The review reads the selected part's declared STEP geometry unit from the analysis
+  (additive, schema 1).
+
 ### Changed
 
 - **Built on quiddity and haecceity 0.7.1**. What changes in Specify's output:
@@ -35,7 +41,7 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 
 ### Fixed
 
-- **A reopened file's balloons stand where they stood before Save, whichever Specify saved it** (#389). The view takes each callout's role and text placement from haecceity's read-back of the file; before, it matched callouts by their strokes, which failed on a file saved under quiddity 0.7.0 and reopened under 0.7.1.
+- **A reopened file's balloons stand where they stood before Save, at the same size, whichever Specify saved it** (#389). The view takes each callout's role and text placement from haecceity's read-back of the file; before, it matched callouts by their strokes, which failed on a file saved under quiddity 0.7.0 and reopened under 0.7.1. Every layout, Save and read-back now keeps a clear space beside each callout's text start (quiddity#435), and the balloon is drawn in it, so balloons no longer move or shrink after Save and reopen.
 - **A note is read on faces only through a link the file states** (#393). The old text route's notes (a shape aspect named for its kind, linked to nothing) are no longer read from file order.
 - **A file with no solid that carries PMI says so** (#457): "no shape with faces; " followed by haecceity's words that its PMI is readable without geometry. Before, it said only "no shape with faces".
 - **`carry` lists a copied tolerance on a feature that moved or changed size to check** (#412), as it does a row's requirement: a ⌭ on a boss going ⌀20 → ⌀26 was carried as ok.
@@ -48,9 +54,15 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 - **Selecting a row shows its callout** (#364). Where the turn to a row's feature would see its callout's plane edge-on, which hides it, the view turns halfway towards facing the callout, so the feature and its callout are both in sight. On the enclosure, the left face's ⟂ 0.1 and the datum callouts were hidden when selected.
 - **A pattern's count in the scene's notation is the one drawn** (#360). The scene's notation metadata took a pattern's "N×" from the graphic's name, which the live layout can give a count its text does not draw: the plate's pitch read "2× 30" before Save and "30" after, drawn "30" both times. It now takes the count from the drawn text, and from the name only for a graphic drawn in strokes alone (a file's own, read back). The drawing is unchanged.
 
+### WASM API
+
+- **An analysis gains `declared_length_unit`**, the selected part's STEP geometry unit (`"inch"`,
+  `"millimetre"`, …, or null when the file declares none), and its questions the optional
+  `part.units` and `part.standard`. No signature changes.
+
 ### Known issues
 
-- **In an isometric view, callouts in different annotation planes can overlap**; each plane's own view keeps them apart. In an angled view a balloon can sit beside a neighbouring callout (GRM-03: the thread's balloon at the knurl note's end); the axis views are clear. Fixed when quiddity reserves each balloon's place (quiddity#431).
+- **In an isometric view, callouts in different annotation planes can overlap**; each plane's own view keeps them apart.
 
 ## 0.4.0 (2026-12-02)
 

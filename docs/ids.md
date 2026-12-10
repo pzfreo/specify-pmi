@@ -19,6 +19,8 @@ as a decided-none answer), not on any face. Only datums B and C have a control
 | `part.material` | the material | yes |
 | `part.process` | how the part is made: `machined`, `3D printed: FDM`, `sheet metal`, … ([process.md](process.md)) | yes |
 | `part.general_tolerance` | the general tolerance (`ISO 2768-m`, …) | yes |
+| `part.units` | the drawing's length units: `mm` or `in` | no: a choice, it writes no PMI |
+| `part.standard` | the drawing's dimensioning standard: `ASME Y14.5-2018`, `ASME Y14.5-2009` or `ISO GPS` | no: a choice, it writes no PMI |
 | `part.locating` | how holes are located: `position tolerances` or `± dimensions` | no: a choice, it writes no PMI |
 | `part.surface_finish` | the surface finish where none is given | yes |
 | `part.coating` | coating or treatment | yes |

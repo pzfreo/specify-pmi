@@ -401,3 +401,55 @@ test('balloons are sized by the callouts shown, not the hidden ones (#390)', asy
   assert.deepEqual([...hidden.keys()].sort(), [...absent.keys()].sort());
   for (const [label, h] of absent) assertNear(hidden.get(label), h, `balloon ${label}`, { absolute: 1e-9, relative: 0 });
 });
+
+// #389 (quiddity#435): every layout keeps a clear space beside each callout's text start, the label standing at the
+// space's end, and the view draws the callout's balloon in the centre of that space: before Save, and after Save and
+// reopen, where the space is read back from the file.
+for (const [name, file, bytes, given] of [
+  ['GRM-03 thumbwheel, Paul\'s answers', 'GRM-03_thumbwheel_drive_screw.step', () => readFileSync('../tests/fixtures/parts/GRM-03_thumbwheel_drive_screw.step'), {
+    'diameter.fit:turned_steps:12': 'h6', 'diameter.fit:turned_steps:3': 'knurl:straight', 'part.material': 'Brass CZ121 (CW614N)',
+  }],
+  ['mounting plate, Keep all', 'mounting_plate.step', () => gunzipSync(readFileSync('test/fixtures/mounting_plate.step.gz')), {}],
+]) {
+  test(`${name}: each balloon stands in the centre of its callout's clear space, before Save and after reopen`, async () => {
+    const eng = new wasm.IntentEngine(file, bytes());
+    let before; let after; let mesh;
+    try {
+      const snap = JSON.parse(eng.snapshot());
+      mesh = snap.mesh;
+      const all = JSON.parse(wasm.acceptDefaults(JSON.stringify(snap.analysis), JSON.stringify(given)));
+      const read = reviewDrawnFromScene(JSON.parse(eng.pmiScene(JSON.stringify({ answers: all, auto: [] }))), snap.analysis);
+      assert.ok(read.ok, read.reason);
+      before = read.value;
+      const saved = JSON.parse(eng.edit(JSON.stringify({ fill: all })));
+      assert.ok(saved.written);
+      const eng2 = new wasm.IntentEngine(file.replace('.step', '.specified.step'), new Uint8Array(saved.bytes));
+      try {
+        const snap2 = JSON.parse(eng2.snapshot());
+        const reread = reviewDrawnFromScene(JSON.parse(eng2.pmiScene(JSON.stringify({ answers: snap2.analysis.resume?.answers ?? {}, auto: [] }))), snap2.analysis);
+        assert.ok(reread.ok, reread.reason);
+        after = reread.value;
+      } finally { eng2.free?.(); }
+    } finally { eng.free?.(); }
+    for (const [when, drawn] of [['before Save', before], ['after reopen', after]]) {
+      const { balloons } = await balloonsOn(drawn, mesh);
+      assert.ok(balloons.length >= 3, `${when}: the callouts are ballooned (${balloons.length})`);
+      const wrong = [];
+      for (const b of balloons) {
+        const spaces = (drawn.presentation.items[b.item] ?? []).map((g) => g.clearSpace).filter(Boolean);
+        if (!spaces.length) { wrong.push(`${when}: ${b.label} (${b.item}) has no clear space`); continue; }
+        if (!spaces.some((s) => !s.centred)) { wrong.push(`${when}: ${b.label} (${b.item}): its label stands centred over its space`); continue; }
+        const centre = [0, 1, 2].map((k) => b.ring.reduce((t, p) => t + p[k], 0) / b.ring.length);
+        const mids = spaces.filter((s) => !s.centred).map((s) => {
+          const x = unitv(s.xAxis);
+          const up = crossp(unitv(s.normal), x);
+          return [0, 1, 2].map((k) => s.origin[k] - x[k] * s.width / 2 + up[k] * s.height / 2);
+        });
+        const gap = Math.min(...mids.map((m) => Math.hypot(...sub(m, centre))));
+        // The rings are float32 vertices; the balloon's size is a fraction of its space's.
+        if (!(gap < 1e-4)) wrong.push(`${when}: balloon ${b.label} (${b.item}) is ${gap.toFixed(4)} from its clear space's centre`);
+      }
+      assert.deepEqual(wrong, [], when);
+    }
+  });
+}

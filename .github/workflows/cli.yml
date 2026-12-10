@@ -71,12 +71,13 @@ jobs:
           test "$(printf '%s\n' "$highest" GLIBC_2.28 | sort -V | tail -n 1)" = GLIBC_2.28
       - name: Try it on a revision
         # The spindle pair: the two files' PMI compared, by characteristic number, no answers.
+        # #12 is retired, so the verdict is decide (#408).
         run: |
           bin="target/${{ matrix.target }}/release/specify-pmi${{ matrix.exe }}"
           fixtures=tests/fixtures/revisions
           printed=$("$bin" diff $fixtures/spindle_pmi.old.step.gz $fixtures/spindle_pmi.new.step.gz -o smoke)
           echo "$printed"
-          echo "$printed" | grep -q '"verdict": *"ok"'
+          echo "$printed" | grep -q '"verdict": *"decide"'
           cat smoke/report.md
           grep -q '^- #13 ' smoke/report.md && grep -q '^- #16 added' smoke/report.md
           test ! -e smoke/answers.json
@@ -96,7 +97,7 @@ jobs:
           fixtures=tests/fixtures/revisions
           printed=$("$bin" diff "$fixtures/spindle_pmi.old.step.gz" "$fixtures/spindle_pmi.new.step.gz" -o /tmp/smoke)
           echo "$printed"
-          echo "$printed" | grep -q '"verdict": *"ok"'
+          echo "$printed" | grep -q '"verdict": *"decide"'
           grep -q '^- #13 ' /tmp/smoke/report.md
           test ! -e /tmp/smoke/answers.json
           SMOKE

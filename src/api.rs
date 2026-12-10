@@ -323,6 +323,10 @@ fn analyse_with(
     let mut analysis = Map::new();
     analysis.insert("schema".into(), json!(ANALYSIS_SCHEMA));
     analysis.insert(
+        "declared_length_unit".into(),
+        json!(loaded.definition.declared_length_unit),
+    );
+    analysis.insert(
         "binding".into(),
         serde_json::to_value(&loaded.binding).map_err(|e| refused(&e))?,
     );

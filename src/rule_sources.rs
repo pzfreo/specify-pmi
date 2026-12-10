@@ -116,6 +116,8 @@ pub static HEAT_TREATMENT_NONE: Rule = rule("part.heat_treatment.none", Assumpti
 pub static NOTES_NONE: Rule = rule("part.notes.none", Assumption, &[]);
 pub static LOCATING_POSITION: Rule = rule("part.locating.position", Convention, &[]);
 pub static LOCATING_DIMENSIONS: Rule = rule("part.locating.dimensions", Convention, &[]);
+pub static DRAWING_UNITS: Rule = rule("part.units.geometry", Convention, &[]);
+pub static DRAWING_STANDARD: Rule = rule("part.standard.units", Convention, &[]);
 pub static PROCESS_MATERIAL_CLASS: Rule = rule("process.material_class", Convention, &[]);
 pub static PROCESS_SHEET_METAL_BODY: Rule = rule("process.sheet_metal_body", Convention, &[]);
 pub static PROCESS_ACCEPTED: Rule = rule("process.accepted", Convention, &[]);
@@ -159,7 +161,7 @@ pub static MAKE_BUY_GUESS: Rule = rule("bom.make_buy.guess", Convention, &[]);
 pub static MAKE_BUY_RECORDED: Rule = rule("bom.make_buy.recorded", Convention, &[]);
 
 /// Every rule, in the order `docs/rule-sources.md` lists them.
-pub static RULES: [&Rule; 42] = [
+pub static RULES: [&Rule; 44] = [
     &GENERAL_TOLERANCE_MACHINED,
     &GENERAL_TOLERANCE_PRINTED,
     &GENERAL_DIMENSION,
@@ -171,6 +173,8 @@ pub static RULES: [&Rule; 42] = [
     &NOTES_NONE,
     &LOCATING_POSITION,
     &LOCATING_DIMENSIONS,
+    &DRAWING_UNITS,
+    &DRAWING_STANDARD,
     &PROCESS_MATERIAL_CLASS,
     &PROCESS_SHEET_METAL_BODY,
     &PROCESS_ACCEPTED,
