@@ -56,8 +56,34 @@ impl<'a> Owners<'a> {
                         .is_some_and(|f| f.starts_with("end:"))
                 })
             });
+        // A mouth chamfer's size and angle are on its cone (quiddity 0.7.1, #464), owned by its
+        // hole's question through the hole's own faces, its planner supports.
+        let role = row
+            .get("planner")
+            .and_then(|p| p.pointer("/required/kind/size/role"))
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let chamfer = role.starts_with("mouth_chamfer.") || role.starts_with("far_mouth_chamfer.");
+        let supports: Vec<i64> = if chamfer {
+            row.get("planner")
+                .and_then(|p| p.get("supports"))
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .flat_map(|s| {
+                    s.get("faces")
+                        .and_then(Value::as_array)
+                        .into_iter()
+                        .flatten()
+                })
+                .filter_map(Value::as_i64)
+                .collect()
+        } else {
+            Vec::new()
+        };
         let on: BTreeSet<_> = face_ids(row, "faces")
             .chain(face_ids(row, "reference").filter(|_| kind == "location"))
+            .chain(supports)
             .collect();
         self.0
             .iter()

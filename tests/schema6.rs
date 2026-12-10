@@ -61,7 +61,9 @@ fn golden_oriented_slots_end_planes_questions_defaults_and_written_pmi_move_rigi
             .collect();
     assert!(published.keys().all(|k| !k.starts_with("oriented_")));
     assert_eq!(published["slot_patterns"].len(), 1);
-    common::assert_near(&published["slot_patterns"][0]["direction"], [-1., 0., 0.]);
+    // quiddity#503: a frame's sign is taken from the part's faces, not the file's axes, which
+    // turns this fixture's slot pattern direction from -X to +X (quiddity's CHANGELOG names it).
+    common::assert_near(&published["slot_patterns"][0]["direction"], [1., 0., 0.]);
     let (s, c) = std::f64::consts::FRAC_PI_6.sin_cos();
     let z30 = [
         [c, -s, 0.0, 37.0],
