@@ -773,6 +773,7 @@ fn carry_part(old: &LoadedPart, new: &LoadedPart) -> Result<Outcome, Error> {
     // for it reads exactly as the file's does. `None` for a requirement of another kind,
     // else the copy or why it is not carried. Datums and faces that changed follow #408.
     let new_faces = crate::rules::Faces::from_analysis(&new_analysis).ok();
+    let old_unit = crate::existing::file_length_unit(old);
     let existing: Vec<&Value> = reader.analysis["existing"]
         .as_array()
         .into_iter()
@@ -882,10 +883,19 @@ fn carry_part(old: &LoadedPart, new: &LoadedPart) -> Result<Outcome, Error> {
                 .ok_or_else(|| "its tolerance has no value in mm".to_string())?;
             let diametral = item["diametral"] == true;
             let mmc = item["mmc"] == true;
+            // In millimetres the zone is written as `g` gives it, and compared so below. In
+            // another unit it is written whole (the shortest decimal that reads back as it),
+            // so what is compared in that unit is what is written (#411: 0.23456 in is
+            // 5.957824 mm, which `g` would round to 5.95782).
+            let written = if old_unit == haecceity::pmi::LengthUnit::Millimetre {
+                crate::pyfmt::g(value)
+            } else {
+                crate::pyfmt::repr(value)
+            };
             let mut extra = json!({
                 "faces": on,
                 "kind": kind,
-                "value": crate::pyfmt::g(value),
+                "value": written,
             });
             if !letters.is_empty() {
                 extra["datums"] = json!(letters);
@@ -911,10 +921,24 @@ fn carry_part(old: &LoadedPart, new: &LoadedPart) -> Result<Outcome, Error> {
                 && (matches!(kind, "perpendicularity" | "parallelism" | "angularity")
                     || (kind == "straightness" && diametral));
             let symbol = req.text.split_whitespace().next().unwrap_or_default();
+            // The file's notation states the zone in the file's own length unit (an inch
+            // file's ⟂ 0.01 is 0.254 mm), so it is compared in that unit, converted as the
+            // writer converts (#411).
+            let number = if old_unit == haecceity::pmi::LengthUnit::Millimetre {
+                crate::pyfmt::g(value)
+            } else {
+                crate::writer::written_decimal(value, &old_unit)
+                    .map(|d| haecceity::presentation::tolerance::number(&d))
+                    .map_err(|e| {
+                        format!(
+                            "its zone cannot be stated in {}: {e}",
+                            crate::writer::unit_label(&old_unit)
+                        )
+                    })?
+            };
             let mut expected = format!(
-                "{symbol} {}{}{}",
+                "{symbol} {}{number}{}",
                 if writes_diametral { "⌀" } else { "" },
-                crate::pyfmt::g(value),
                 if mmc { "Ⓜ" } else { "" }
             );
             for letter in &letters {
@@ -922,8 +946,13 @@ fn carry_part(old: &LoadedPart, new: &LoadedPart) -> Result<Outcome, Error> {
                 expected.push_str(letter);
             }
             if expected != req.text {
+                let unit = if old_unit == haecceity::pmi::LengthUnit::Millimetre {
+                    String::new()
+                } else {
+                    format!(" in {}", crate::writer::unit_label(&old_unit))
+                };
                 return Err(format!(
-                    "Specify would write it as {expected}, not as the file states it ({})",
+                    "Specify would write it as {expected}{unit}, not as the file states it ({})",
                     req.text
                 ));
             }

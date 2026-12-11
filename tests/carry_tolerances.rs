@@ -267,3 +267,50 @@ fn a_copied_tolerance_on_a_feature_that_changed_size_is_to_check() {
         r.check
     );
 }
+
+/// `datum_faces.old` declared in inches (the same numbers, now inches): a part from an inch
+/// file, whose PMI is stated in inches.
+fn in_inches() -> LoadedPart {
+    let mm = String::from_utf8(revision("old").bytes.to_vec()).unwrap();
+    let inch = mm.replace(
+        "#514 = ( LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.) );",
+        "#514 = ( CONVERSION_BASED_UNIT('INCH',#9001) LENGTH_UNIT() NAMED_UNIT(#9002) );\n\
+         #9001 = LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE(25.4),#9003);\n\
+         #9002 = DIMENSIONAL_EXPONENTS(1.,0.,0.,0.,0.,0.,0.);\n\
+         #9003 = ( LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.) );",
+    );
+    assert_ne!(mm, inch);
+    let part = load_bytes("inch.step", inch.into_bytes()).unwrap();
+    assert_eq!(
+        part.definition.declared_length_unit,
+        Some(haecceity::pmi::LengthUnit::Inch)
+    );
+    part
+}
+
+#[test]
+fn an_inch_files_tolerances_are_carried_as_it_states_them() {
+    // #411: a flatness of 0.002 in (0.0508 mm) and a parallelism of 0.001 in (0.0254 mm). They
+    // were compared in millimetres with the file's inch notation ("would write it as ⏥ 0.0508"),
+    // and an added requirement's zone was rounded to 0.001 mm (0.051 mm is 0.002008 in).
+    let bare = in_inches();
+    let old = written(
+        &bare,
+        json!({
+            "datum.A": [4],
+            "extra.1": {"kind": "parallelism", "faces": [2], "datums": ["A"], "value": "0.0254"},
+            "extra.2": {"kind": "flatness", "faces": [2], "value": "0.0508"},
+            // Five significant figures in inches are seven in millimetres.
+            "extra.3": {"kind": "cylindricity", "faces": [6], "value": "5.957824"},
+        }),
+    );
+    assert_eq!(stated(&old, "Cylindricity")["item"]["text"], "⌭ 0.23456");
+    assert_eq!(stated(&old, "Flatness")["item"]["text"], "⏥ 0.002");
+    assert_eq!(stated(&old, "Parallelism")["item"]["text"], "∥ 0.001 A");
+    let (report, out) = carried(&old, &bare);
+    assert!(report.not_carried.is_empty(), "{}", report.markdown());
+    assert_eq!(report.verdict(), "ok", "{}", report.markdown());
+    assert_eq!(stated(&out, "Flatness")["item"]["text"], "⏥ 0.002");
+    assert_eq!(stated(&out, "Parallelism")["item"]["text"], "∥ 0.001 A");
+    assert_eq!(stated(&out, "Cylindricity")["item"]["text"], "⌭ 0.23456");
+}
