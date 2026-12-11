@@ -300,8 +300,11 @@ fn an_inch_files_tolerances_are_carried_as_it_states_them() {
             "datum.A": [4],
             "extra.1": {"kind": "parallelism", "faces": [2], "datums": ["A"], "value": "0.0254"},
             "extra.2": {"kind": "flatness", "faces": [2], "value": "0.0508"},
+            // Five significant figures in inches are seven in millimetres.
+            "extra.3": {"kind": "cylindricity", "faces": [6], "value": "5.957824"},
         }),
     );
+    assert_eq!(stated(&old, "Cylindricity")["item"]["text"], "⌭ 0.23456");
     assert_eq!(stated(&old, "Flatness")["item"]["text"], "⏥ 0.002");
     assert_eq!(stated(&old, "Parallelism")["item"]["text"], "∥ 0.001 A");
     let (report, out) = carried(&old, &bare);
@@ -309,4 +312,5 @@ fn an_inch_files_tolerances_are_carried_as_it_states_them() {
     assert_eq!(report.verdict(), "ok", "{}", report.markdown());
     assert_eq!(stated(&out, "Flatness")["item"]["text"], "⏥ 0.002");
     assert_eq!(stated(&out, "Parallelism")["item"]["text"], "∥ 0.001 A");
+    assert_eq!(stated(&out, "Cylindricity")["item"]["text"], "⌭ 0.23456");
 }

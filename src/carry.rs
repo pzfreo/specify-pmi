@@ -883,10 +883,19 @@ fn carry_part(old: &LoadedPart, new: &LoadedPart) -> Result<Outcome, Error> {
                 .ok_or_else(|| "its tolerance has no value in mm".to_string())?;
             let diametral = item["diametral"] == true;
             let mmc = item["mmc"] == true;
+            // In millimetres the zone is written as `g` gives it, and compared so below. In
+            // another unit it is written whole (the shortest decimal that reads back as it),
+            // so what is compared in that unit is what is written (#411: 0.23456 in is
+            // 5.957824 mm, which `g` would round to 5.95782).
+            let written = if old_unit == haecceity::pmi::LengthUnit::Millimetre {
+                crate::pyfmt::g(value)
+            } else {
+                crate::pyfmt::repr(value)
+            };
             let mut extra = json!({
                 "faces": on,
                 "kind": kind,
-                "value": crate::pyfmt::g(value),
+                "value": written,
             });
             if !letters.is_empty() {
                 extra["datums"] = json!(letters);

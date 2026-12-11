@@ -65,9 +65,9 @@ carried; one NEW states on other faces means `to_check`, as for a row. It is cop
 file's notation; one with a modifier the writer does not write (a unit basis, a projected,
 unequal or non-uniform zone, a datum reference's modifier, a compound datum) is not carried, and
 the reason names it. Position, symmetry, concentricity and coaxiality are not copied. The
-notation is compared in the old file's own length unit: an inch file's ⏥ 0.002 is carried as
-⏥ 0.002, its zone kept exactly (0.0508 mm), and a reason that names a notation gives it in that
-unit (#411).
+notation is compared in the old file's own length unit, and the zone kept exactly: an inch
+file's ⏥ 0.002 is carried as 0.0508 mm, written ⏥ 0.002 in an inch file (in a millimetre one,
+⏥ 0.0508). A reason that names a notation gives it in the old file's unit (#411).
 
 **Not carried, and reported** (with its kind, type, faces and number, so nothing is dropped
 silently): PMI on no feature-and-kind (the dimension planner's own dimensions, another tool's
