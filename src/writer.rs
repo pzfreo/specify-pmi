@@ -4359,6 +4359,12 @@ fn part_pmi_observed(
                 // A line element (#426): the tolerance is on its supplemental line, as the file
                 // it came from states it, not on the faces the line lies on.
                 let target = match req.get("line") {
+                    Some(_) if other != "straightness" => {
+                        return invalid(format!(
+                            "the {other} tolerance on {}: only a straightness is written on a line",
+                            feature_name()
+                        ));
+                    }
                     Some(line) => {
                         let (from, to) = line_ends(line).ok_or_else(|| {
                             WriteError::Invalid(format!(

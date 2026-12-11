@@ -333,14 +333,15 @@ fn with_line_element(part: &LoadedPart) -> (LoadedPart, [f64; 3]) {
         .collect();
     let from = [c[0] - 10.0, c[1], c[2]];
     let to = [c[0] + 10.0, c[1], c[2]];
-    let written = written(
-        part,
-        json!({"extra.1": {
-            "faces": [2], "kind": "straightness", "value": "0.0254",
-            "line": {"from": from, "to": to},
-        }}),
-    );
+    let written = written(part, line_answers(from, to));
     (written, from)
+}
+
+fn line_answers(from: [f64; 3], to: [f64; 3]) -> Value {
+    json!({"extra.1": {
+        "faces": [2], "kind": "straightness", "value": "0.0254",
+        "line": {"from": from, "to": to},
+    }})
 }
 
 /// The written straightness: on no face, on one supplemental line from `from` (in the file's
@@ -434,4 +435,17 @@ fn nist_ctc_05_keeps_its_line_element_straightness() {
     let g = &item["geometry"][0];
     assert_eq!(g["length_unit"], "inch", "{item:#}");
     assert_eq!(g["item"]["leaves"][0][0], "TRIMMED_CURVE", "{item:#}");
+}
+
+#[test]
+fn an_unchanged_save_keeps_a_line_elements_file_byte_for_byte() {
+    // Saving the same answers again keeps the file's bytes (ADR P11), its TRIMMED_CURVE
+    // included.
+    let (part, from) = with_line_element(&revision("old"));
+    let to = [from[0] + 20.0, from[1], from[2]];
+    let again = written(&part, line_answers(from, to));
+    assert!(
+        again.bytes == part.bytes,
+        "an unchanged save rewrote the file"
+    );
 }
