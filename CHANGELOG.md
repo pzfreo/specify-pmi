@@ -43,6 +43,7 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 
 ### Fixed
 
+- **A requirement another tool tagged with a UUID can be removed** (#413). Real files carry UUID records as `V4_UUID_ATTRIBUTE` or `V5_UUID_ATTRIBUTE` naming a set of items (`UUID_SET_ITEM((#n))`); Specify recognised only the abstract `UUID_ATTRIBUTE` with a single reference. Removing one of Specify's own requirements that carried such a record was refused ("v5_uuid_attribute references removed"); the record now goes with the requirement. A record that also names items that stay is kept, and the removal is refused as before.
 - **A reopened file's balloons stand where they stood before Save, at the same size, whichever Specify saved it** (#389). The view takes each callout's role and text placement from haecceity's read-back of the file; before, it matched callouts by their strokes, which failed on a file saved under quiddity 0.7.0 and reopened under 0.7.1. Every layout, Save and read-back now keeps a clear space beside each callout's text start (quiddity#435), and the balloon is drawn in it, so balloons no longer move or shrink after Save and reopen.
 - **A note is read on faces only through a link the file states** (#393). The old text route's notes (a shape aspect named for its kind, linked to nothing) are no longer read from file order.
 - **A file with no solid that carries PMI says so** (#457): "no shape with faces; " followed by haecceity's words that its PMI is readable without geometry. Before, it said only "no shape with faces".
