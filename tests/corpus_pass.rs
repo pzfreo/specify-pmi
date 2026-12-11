@@ -109,6 +109,15 @@ corpus_pass! {
 /// Known failures, by part and rule: each must still fail exactly that rule.
 const KNOWN: &[(&str, &str)] = &[];
 
+/// Parts whose dimensioning is refused, and the reason the analysis gives: nothing is planned
+/// for them, so the location rules have no plan to judge. 13975's face 3 is integrated over
+/// the side its file does not give, so haecceity 0.7.2 leaves it unmeasured and the part frame,
+/// which needs every face's area, is refused (quiddity#591). Any other refused part fails.
+const REFUSED: &[(&str, &str)] = &[(
+    "corpus/inventory_refusal/13975#0",
+    "dimensioning frame: unmeasured-face",
+)];
+
 /// Files too slow for pull requests: run with `SPECIFY_CORPUS_MAIN=1`.
 const MAIN_ONLY: &[&str] = &["corpus/cadgenbench_inputs/cgb202"];
 
@@ -382,6 +391,20 @@ fn locations(
     // does not plan; on a part without PMI of its own every answered requirement is written
     // (with PMI, add mode does not plan again what the file states).
     let written: BTreeSet<_> = claims.values().map(|r| r.id.clone()).collect();
+    let refused = REFUSED.iter().find(|(p, _)| *p == at).map(|&(_, r)| r);
+    if a["dimensioning"]["applicable"] == false || refused.is_some() {
+        if a["dimensioning"]["reason"].as_str() != refused {
+            failures.push(format!(
+                "{at}: dimensioning {}, expected the refusal {refused:?}",
+                a["dimensioning"]["reason"]
+            ));
+        } else if !written.is_empty() {
+            failures.push(format!(
+                "{at}: dimensioning refused, yet written from a plan: {written:?}"
+            ));
+        }
+        return;
+    }
     let fresh = a["existing"].as_array().is_none_or(Vec::is_empty);
     match rules::apply_with_defaults(a, given, true) {
         Ok(i) => {
