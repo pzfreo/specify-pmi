@@ -317,11 +317,16 @@ try {
       assert.ok(input && input.width >= 20, `Show checkbox "${name}" is drawn at touch size, got ${input?.width}`);
     }
     // The pad (More view tools, roll, zoom) sits clear of the wrapped Show bar, whatever its height.
-    const bar = await page.locator('#specify-view .pmi-lab-show-bar').boundingBox();
-    const pad = await page.locator('#specify-view .pmi-lab-pad').boundingBox();
-    assert.ok(bar && pad, 'the Show bar and the pad are drawn');
-    assert.ok(pad.y + pad.height <= bar.y + 0.5 || pad.x + pad.width <= bar.x || pad.x >= bar.x + bar.width,
-      `the pad (y ${pad.y}..${pad.y + pad.height}) overlaps the Show bar (y ${bar.y}..${bar.y + bar.height}) on a phone`);
+    // The pad moves once a ResizeObserver has measured the bar (--pmi-lab-bottom-h), after the
+    // viewport changes, so this waits for it rather than measuring once (#430).
+    const clearance = async () => {
+      const bar = await page.locator('#specify-view .pmi-lab-show-bar').boundingBox();
+      const pad = await page.locator('#specify-view .pmi-lab-pad').boundingBox();
+      if (!bar || !pad) return 'the Show bar and the pad are not both drawn';
+      const clear = pad.y + pad.height <= bar.y + 0.5 || pad.x + pad.width <= bar.x || pad.x >= bar.x + bar.width;
+      return clear ? 'clear' : `the pad (y ${pad.y}..${pad.y + pad.height}) overlaps the Show bar (y ${bar.y}..${bar.y + bar.height}) on a phone`;
+    };
+    await check.poll(clearance, { timeout: 10000 }).toBe('clear');
     await page.close();
   }
   // Many-plane part (CTC04) with General dimensions on in an 800x400 clipped viewer: view buttons
