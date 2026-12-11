@@ -378,7 +378,7 @@ fn analyse_with(
         Ok(input) => serde_json::to_value(input).map_err(|e| refused(&e))?,
         Err(reason) => {
             if crate::dimensioning::is_unmeasured_frame(&reason) {
-                warnings.push(crate::dimensioning::unplanned_note(loaded));
+                warnings.push(crate::dimensioning::unplanned_note(loaded, &reason));
             }
             json!({"applicable": false, "reason": reason})
         }

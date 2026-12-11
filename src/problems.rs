@@ -76,9 +76,9 @@ pub fn problems(analysis: &Value, answers: &Map<String, Value>) -> Result<Vec<Va
             out.push(diagnostic);
         }
     }
-    if analysis["dimensioning"]["reason"]
-        .as_str()
-        .is_some_and(crate::dimensioning::is_unmeasured_frame)
+    if let Some(note) = analysis
+        .as_object()
+        .and_then(crate::dimensioning::unplanned_in)
     {
         let faces: Vec<Value> = analysis["unmeasured_faces"]
             .as_array()
@@ -86,14 +86,11 @@ pub fn problems(analysis: &Value, answers: &Map<String, Value>) -> Result<Vec<Va
             .flatten()
             .map(|f| f["face"].clone())
             .collect();
-        let list: Vec<String> = faces.iter().map(Value::to_string).collect();
+        // The note as a sentence: "Dimensions are not planned: …".
+        let why = note.strip_prefix("dimensions not planned").unwrap_or(&note);
         let mut diagnostic = problem(
             "warning",
-            format!(
-                "Dimensions are not planned: the part frame needs every face's area (face {} \
-                 cannot be measured).",
-                list.join(", ")
-            ),
+            format!("Dimensions are not planned{why}."),
             Value::Array(faces),
             "",
         );
