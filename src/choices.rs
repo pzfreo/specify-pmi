@@ -403,7 +403,9 @@ pub fn check<S: AsRef<str>>(
 }
 
 /// A tolerance zone typed in mm (`0.15`, `⌀0.1`), or [`NONE`]; Python's `_zone`, which the
-/// added requirements (`extras`) use too.
+/// added requirements (`extras`) use too. The zone is kept as typed (the shortest decimal that
+/// reads back as it, `2` for a whole number), not rounded to 0.001 mm: an inch drawing's 0.002 in is 0.0508 mm (#427,
+/// as added requirements since #411).
 pub fn zone(typed: &str) -> Result<String, SpecError> {
     let lower = typed.to_lowercase();
     let low = pyfmt::strip(lower.trim_start_matches(['⌀', 'ø']));
@@ -416,7 +418,11 @@ pub fn zone(typed: &str) -> Result<String, SpecError> {
     if !(0.0 < value && value <= 10.0) {
         return refuse("A tolerance zone is more than 0 and at most 10 mm.");
     }
-    Ok(fmt3(value))
+    // `repr` without Python's whole-number ".0", so `2` still reads as `2`.
+    let exact = pyfmt::repr(value);
+    Ok(exact
+        .strip_suffix(".0")
+        .map_or(exact.clone(), str::to_owned))
 }
 
 /// A fit tabulated at diameter `d`, from its letter(s) and grade digits (`"g"`, `"6"` is `g6`;

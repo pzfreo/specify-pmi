@@ -520,3 +520,55 @@ fn a_later_datum_is_not_asked_once_the_one_before_is_none() {
     let given = questions(&plate, &answers(json!({"datum.B": [], "datum.C": []}))).unwrap();
     assert!(ids(&given).contains(&"datum.C"));
 }
+
+/// #427: an inch drawing's zone typed through the interview keeps its exact value. CTC-05 is
+/// in inches; its linear pattern's position answered as 0.002 in (0.0508 mm) is written as
+/// 0.002 in. Before, a zone's answer read as rounded to 0.001 mm, so 0.0508 was refused as
+/// "reads as '0.051'" and the editor, which sends the read form, stored 0.051.
+#[test]
+fn an_inch_position_answer_is_written_as_given() {
+    let part = specify_pmi::part::load(
+        &common::fixtures().join("nist/nist_ctc_05_asme1_ap242.stp.gz"),
+        None,
+    )
+    .unwrap();
+    let analysis = specify_pmi::api::analyse(&part).unwrap();
+    let id = "hole.position:hole_patterns.linear:84.85.86.87.88.89";
+    let given = answers(json!({"part.material": "6061-T6", id: g(0.002 * INCH)}));
+    assert_eq!(given[id], "0.0508");
+    let intent = specify_pmi::api::apply(&analysis, &given, true).unwrap();
+    let bytes = specify_pmi::writer::write_bytes(&part, &intent, Some(&given))
+        .unwrap()
+        .0;
+    let written = specify_pmi::part::load_bytes("written.step", bytes).unwrap();
+    let after = specify_pmi::api::analyse(&written).unwrap();
+    let pattern: Vec<i64> = analysis["features"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["id"] == "hole_patterns.linear:84.85.86.87.88.89")
+        .unwrap()["faces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f.as_i64().unwrap())
+        .collect();
+    let positions: Vec<&Value> = after["existing"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| {
+            e["type"] == "Position"
+                && e["faces"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|f| pattern.contains(&f.as_i64().unwrap()))
+        })
+        .collect();
+    assert!(!positions.is_empty(), "{:#}", after["existing"]);
+    assert!(
+        positions.iter().any(|p| p["text"] == "⌖ ⌀0.002Ⓜ A B C"),
+        "{positions:#?}"
+    );
+}
