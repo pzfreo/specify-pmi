@@ -423,17 +423,10 @@ fn cited_datums(list: &mut EditList, table: &FeatureTable, analysis: &Json) -> V
         let letter_char = letter.chars().next().unwrap_or('B');
         // Its default is the face being toleranced (asked empty for that reason, or landing on
         // a citing requirement's faces): a datum cannot be the face toleranced from it.
-        let on_toleranced = question
-            .is_some_and(|q| q.basis.contains(crate::rules::datums::TOLERANCED_FACE))
-            // A too: Save never writes a requirement measured from itself (the plan only warns,
-            // keeping A, as every frame depends on it).
-            || default
-                .as_ref()
-                .and_then(Json::as_array)
-                .is_some_and(|faces| {
-                    let faces: Vec<i64> = faces.iter().filter_map(Json::as_i64).collect();
-                    crate::rules::datums::toleranced_by(&extras, letter_char, &faces).is_some()
-                });
+        // A too: Save never writes a requirement measured from itself (the plan keeps A, as
+        // every frame depends on it; the panel refuses it with this rule, #381).
+        let on_toleranced =
+            crate::rules::datums::default_on_toleranced(question, &extras, letter_char);
         let citing: Vec<String> = extras
             .iter()
             .filter(|(_, extra)| {
@@ -517,9 +510,7 @@ fn cited_datums(list: &mut EditList, table: &FeatureTable, analysis: &Json) -> V
                      {id} in the same list with the lengths it offers"
                 )
             }
-            _ if on_toleranced && !removed => {
-                format!("datum {letter}'s default face is the face being toleranced; choose {id}")
-            }
+            _ if on_toleranced && !removed => crate::rules::datums::toleranced_default(letter),
             _ => format!(
                 "it cites datum {letter}, which the file does not state; fill {id} in the same \
                  list"

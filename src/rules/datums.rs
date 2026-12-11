@@ -797,6 +797,63 @@ pub(crate) fn toleranced_by(
 /// added requirement citing it tolerances.
 pub(crate) const TOLERANCED_FACE: &str = "default face is the face being toleranced";
 
+/// Whether datum `letter`, as `question` asks it, would be on a face a requirement citing it
+/// tolerances: asked empty for that reason, or (A, which the plan keeps) defaulting onto it.
+/// Save refuses such a requirement, and so does the panel (#381): never measured from itself.
+pub(crate) fn default_on_toleranced(
+    question: Option<&Question>,
+    extras: &Map<String, Value>,
+    letter: char,
+) -> bool {
+    question.is_some_and(|q| {
+        q.basis.contains(TOLERANCED_FACE)
+            || q.default
+                .as_ref()
+                .filter(|d| py::truthy(d))
+                .and_then(Value::as_array)
+                .is_some_and(|faces| {
+                    let faces: Vec<i64> = faces.iter().filter_map(Value::as_i64).collect();
+                    toleranced_by(extras, letter, &faces).is_some()
+                })
+    })
+}
+
+/// Why a requirement citing a datum whose default is its own face is refused (Save and panel).
+pub(crate) fn toleranced_default(letter: &str) -> String {
+    format!("datum {letter}'s {TOLERANCED_FACE}; choose datum.{letter}")
+}
+
+/// The panel's refusal of what Save would refuse (#381): an added requirement citing a datum
+/// that is neither given nor removed, whose default is the face being toleranced. A datum
+/// given (or already in the file, so not asked) is the person's choice and only warned.
+pub(crate) fn refuse_on_toleranced(
+    questions: &[Question],
+    answers: &Map<String, Value>,
+) -> Result<()> {
+    for letter in crate::extras::cited(answers)? {
+        let id = format!("datum.{letter}");
+        let Some(c) = letter.chars().next() else {
+            continue;
+        };
+        if answers.contains_key(&id)
+            || !default_on_toleranced(questions.iter().find(|q| q.id == id), answers, c)
+        {
+            continue;
+        }
+        let citing = crate::extras::given(answers)
+            .into_iter()
+            .find(|(_, extra)| {
+                extra
+                    .get("datums")
+                    .and_then(Value::as_array)
+                    .is_some_and(|ds| ds.iter().any(|d| d.as_str() == Some(&letter)))
+            });
+        let key = citing.map_or(id.as_str(), |(key, _)| key.as_str());
+        return invalid(format!("{key}: {}", toleranced_default(&letter)));
+    }
+    Ok(())
+}
+
 fn toleranced_basis(letter: char) -> String {
     format!(
         "Datum {letter}'s {TOLERANCED_FACE} by a requirement measured from it, and a datum cannot \

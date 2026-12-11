@@ -656,3 +656,51 @@ fn problems_say_save_brings_b_on_a_file_with_pmi_in_either_answer_form() {
     ));
     assert!(!warned(&back, &alone, "Save will add datum B"));
 }
+
+/// The panel refuses what Save refuses (#381), with Save's reason: a requirement citing a datum
+/// whose default is the face it tolerances, A (kept by the plan) and C (asked empty) alike.
+#[test]
+fn the_panel_refuses_a_default_on_the_face_toleranced_as_save_does() {
+    let a = api::analyse(&fixture("parts/plate.step")).unwrap();
+    for (extra, letter) in [
+        (
+            json!({"faces": [2], "kind": "parallelism", "value": "0.05", "datums": ["A"]}),
+            "A",
+        ),
+        (
+            json!({"faces": [0], "kind": "perpendicularity", "value": "0.05", "datums": ["C"]}),
+            "C",
+        ),
+    ] {
+        let given = map(json!({"part.material": "Steel", "extra.p": extra}));
+        let reason = format!(
+            "extra.p: datum {letter}'s default face is the face being toleranced; choose datum.{letter}"
+        );
+        for refusal in [
+            api::questions(&a, &given).map(|_| ()),
+            api::review(&a, &given).map(|_| ()),
+        ] {
+            match refusal {
+                Err(api::Error::Rules(specify_pmi::rules::Error::Invalid(message))) => {
+                    assert_eq!(message, reason)
+                }
+                other => panic!("{letter}: not refused: {other:?}"),
+            }
+        }
+    }
+}
+
+/// A datum the person gives is their choice: the panel accepts the requirement on it and warns,
+/// as Save writes it.
+#[test]
+fn the_panel_accepts_a_given_datum_on_the_face_toleranced_and_warns() {
+    let a = api::analyse(&fixture("parts/plate.step")).unwrap();
+    let given = map(json!({"part.material": "Steel", "datum.A": [2],
+        "extra.p": {"faces": [2], "kind": "parallelism", "value": "0.05", "datums": ["A"]}}));
+    assert!(api::review(&a, &given).is_ok());
+    assert!(warned(
+        &a,
+        &given,
+        "on datum A's own faces, so it is measured from itself"
+    ));
+}
