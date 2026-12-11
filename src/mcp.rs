@@ -1108,7 +1108,7 @@ impl Server {
         let mut changed = Vec::new();
         let mut refused = Map::new();
         let mut refused_drafts = BTreeMap::new();
-        for (id, given) in &set {
+        for (id, given) in datums_first(&set) {
             match try_answer(&analysis, &mut trial, id, given) {
                 Ok(entry) => changed.push(entry),
                 Err(e) => {
@@ -1787,6 +1787,15 @@ fn stored_decision<'a>(analysis: &'a Value, id: &str) -> Option<(&'a Value, &'st
     }
 }
 
+/// `answers` in their order, datums first: a requirement is checked with the datums the same
+/// call gives, whichever is listed first (one citing A before A is given is refused as measured
+/// from A's default face, #381, and would be lost).
+fn datums_first(answers: &Map<String, Value>) -> Vec<(&String, &Value)> {
+    let mut out: Vec<(&String, &Value)> = answers.iter().collect();
+    out.sort_by_key(|(id, _)| !id.starts_with("datum."));
+    out
+}
+
 /// One answer of `answer`'s `set`, read against the answers before it (an earlier answer can
 /// ask a new question) and checked with them: its entry `{id, value, interpreted_from?}`, the
 /// answer kept in `trial`; refused, naming the question, with `trial` as it was. An answer
@@ -1889,7 +1898,10 @@ fn import_answers(
             .map(|(id, value)| (id.clone(), value.clone())),
     );
     let mut refused = BTreeMap::new();
-    for (id, value) in kept.iter().filter(|(id, _)| !id.starts_with('_')) {
+    for (id, value) in datums_first(kept)
+        .into_iter()
+        .filter(|(id, _)| !id.starts_with('_'))
+    {
         if let Err(error) = try_answer(analysis, &mut answers, id, value) {
             refused.insert(id.clone(), error.message);
         }

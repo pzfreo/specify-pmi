@@ -409,8 +409,9 @@ fn saved_with_a_on_a_flat_face_refuses_a_requirement_citing_b() {
 
 #[test]
 fn bare_face_the_primary_on_its_toleranced_face_stays_and_is_warned() {
-    // A is not asked empty for it (every frame would go with it): A stays on the plate's face 2,
-    // and the requirement on A's own face is warned as measured from itself.
+    // A is not asked empty for it (every frame would go with it): the plan keeps A on the plate's
+    // face 2 and warns of the requirement on A's own face. The panel (api::questions) and Save
+    // refuse it (the_panel_refuses_a_default_on_the_face_toleranced_as_save_does, #381).
     let a = api::analyse(&fixture("parts/plate.step")).unwrap();
     let given = map(json!({"part.material": "Steel",
         "extra.p": {"faces": [2], "kind": "parallelism", "value": "0.05", "datums": ["A"]}}));
