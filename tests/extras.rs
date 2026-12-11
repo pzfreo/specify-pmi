@@ -187,6 +187,27 @@ fn an_added_requirement_that_does_not_suit_its_faces_is_refused() {
             json!({"faces": top, "kind": "roundness", "value": "0.1"}),
             "not one of",
         ),
+        // A line element (#426) is a straightness's, with two distinct ends and no ⌀ zone.
+        (
+            json!({"faces": top, "kind": "flatness", "value": "0.1",
+                   "line": {"from": [0, 0, 0], "to": [1, 0, 0]}}),
+            "only a straightness",
+        ),
+        (
+            json!({"faces": top, "kind": "straightness", "value": "0.1",
+                   "line": {"from": [0, 0, 0], "to": [0, 0, 0]}}),
+            "two distinct ends",
+        ),
+        (
+            json!({"faces": top, "kind": "straightness", "value": "0.1",
+                   "line": {"from": [0, 0]}}),
+            "two distinct ends",
+        ),
+        (
+            json!({"faces": top, "kind": "straightness", "value": "0.1", "diametral": true,
+                   "line": {"from": [0, 0, 0], "to": [1, 0, 0]}}),
+            "no ⌀ zone",
+        ),
     ] {
         match questions(&plate, &answers(json!({"extra.1": extra}))) {
             Err(Error::Invalid(message)) => {

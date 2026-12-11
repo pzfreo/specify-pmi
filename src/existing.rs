@@ -559,6 +559,15 @@ impl Reading {
             {
                 item.fields.insert("mmc".into(), Value::Bool(true));
             }
+            // A tolerance on supplemental geometry (a line element, #426) keeps that geometry,
+            // by value as haecceity reads it: it is on no face the file links.
+            if let ToleranceTarget::Feature(f) = &tolerance.target {
+                let geometry = supplemental_of(pmi, *f);
+                if !geometry.is_empty() {
+                    item.fields
+                        .insert("geometry".into(), Value::Array(geometry));
+                }
+            }
             if !tolerance.modifiers.is_empty() {
                 item.fields.insert(
                     "modifiers".into(),
@@ -1907,6 +1916,22 @@ fn end_faces(pmi: &PartPmi, f: FeatureId, datum_faces: &[Vec<usize>]) -> Vec<usi
 
 /// The faces of `features`, following groups and derived features to what they are made of
 /// (as Python's `datum_faces` follows shape aspect relationships), ascending.
+/// The supplemental geometry a feature names directly (its `Anchor::Geometry` items), each as
+/// haecceity serialises it: the item by value and its length unit.
+fn supplemental_of(pmi: &PartPmi, feature: FeatureId) -> Vec<Value> {
+    match pmi.features.get(feature.0) {
+        Some(Feature::Items(items)) => items
+            .iter()
+            .filter_map(|a| match a {
+                Anchor::Geometry(g) => pmi.geometry.get(g.0),
+                _ => None,
+            })
+            .filter_map(|g| serde_json::to_value(g).ok())
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
 pub fn faces_of(pmi: &PartPmi, features: &[FeatureId]) -> Vec<usize> {
     faces_in_arena(&pmi.features, features)
 }

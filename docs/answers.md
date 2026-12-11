@@ -236,7 +236,9 @@ out of it. Each `existing` item, and so each requirement of a row, carries:
     `lower` from the ISO 286 tables (`⌀3.3 H11`: +0.075/0);
   - a tolerance's `diametral` (a ⌀ zone), `zone` (its zone form as stated), `mmc` (Ⓜ) and
     `modifiers` (every modifier as stated, schema names: `maximum_material_requirement`,
-    `least_material_requirement`, `separate_requirement`, ...);
+    `least_material_requirement`, `separate_requirement`, ...), and the supplemental
+    `geometry` it is on when the file states it on geometry rather than faces (a line element,
+    #426: haecceity's item by value, with its `length_unit`);
   - a thread's `side`, `designation` (`M2`), `spec` (`M2x0.4`), `pitch`, `class`, `hand`
     (`RH`/`LH`), `through`, `drill_diameter`, `drill_depth`, `full_thread`, `length`;
   - a knurl's `pattern`, `pitch`, `diameter`, `teeth`, `tooth_depth`, `root_fillet`,

@@ -386,6 +386,10 @@ fn face_map(revised: &Revised) -> FaceMap {
     out
 }
 
+/// Why a tolerance on supplemental geometry is not carried yet.
+pub const GEOMETRY_WAITS: &str = "supplemental geometry (a line element), not on faces; \
+     carrying it waits on quiddity#627, which finds the faces a curve lies on";
+
 /// `faces` mapped onto NEW, or why they cannot be.
 fn mapped(faces: &[usize], map: &FaceMap) -> Result<Vec<usize>, &'static str> {
     let mut out = faces
@@ -826,6 +830,11 @@ fn carry_part(old: &LoadedPart, new: &LoadedPart) -> Result<Outcome, Error> {
                     unwritten_zone(&req.text),
                     req.text
                 ));
+            }
+            // On supplemental geometry (a line element) and no face: which faces it lies on is
+            // asked of quiddity (#426).
+            if req.faces.is_empty() && item["geometry"].as_array().is_some_and(|g| !g.is_empty()) {
+                return Err(format!("it is on {GEOMETRY_WAITS}"));
             }
             let on = mapped(&req.faces, &map).map_err(|why| format!("its faces: {why}"))?;
             // A feature it is on that moved or changed size, else a face that changed (#412).

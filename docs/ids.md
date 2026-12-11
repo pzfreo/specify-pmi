@@ -81,7 +81,11 @@ Its `kind` is one of:
 The last five are what `carry` writes when it copies a file's tolerance (#409); `angularity` and
 `line_profile` take `datums` as `parallelism` and `profile` do. A tolerance kind may also take
 `"mmc": true` (Ⓜ), and `straightness` `"diametral": true` (its axis's ⌀ zone), as carry restates
-them.
+them. A `straightness` may instead be stated on a line element of its faces: `"line": {"from":
+[x, y, z], "to": [x, y, z]}` in mm, in the analysis's coordinates. It is written on that line as
+supplemental geometry (a `TRIMMED_CURVE` on a `LINE`, in the file's unit), not on the faces, and
+has no ⌀ zone (#426). That the line lies on the faces given is not checked here: carry checks it
+with quiddity#627.
 
 ## General dimension ids
 

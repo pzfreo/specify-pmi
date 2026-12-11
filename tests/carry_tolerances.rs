@@ -314,3 +314,138 @@ fn an_inch_files_tolerances_are_carried_as_it_states_them() {
     assert_eq!(stated(&out, "Parallelism")["item"]["text"], "∥ 0.001 A");
     assert_eq!(stated(&out, "Cylindricity")["item"]["text"], "⌭ 0.23456");
 }
+
+/// A straightness stated on a line element (#426): the top face's line from 10 mm left of its
+/// centre to 10 mm right of it, written on that line as supplemental geometry.
+fn with_line_element(part: &LoadedPart) -> (LoadedPart, [f64; 3]) {
+    let a = specify_pmi::api::analyse(part).unwrap();
+    let top = a["faces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["id"] == 2)
+        .unwrap();
+    let c: Vec<f64> = top["centroid"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no centroid in {top:#}"))
+        .iter()
+        .map(|x| x.as_f64().unwrap())
+        .collect();
+    let from = [c[0] - 10.0, c[1], c[2]];
+    let to = [c[0] + 10.0, c[1], c[2]];
+    let written = written(part, line_answers(from, to));
+    (written, from)
+}
+
+fn line_answers(from: [f64; 3], to: [f64; 3]) -> Value {
+    json!({"extra.1": {
+        "faces": [2], "kind": "straightness", "value": "0.0254",
+        "line": {"from": from, "to": to},
+    }})
+}
+
+/// The written straightness: on no face, on one supplemental line from `from` (in the file's
+/// unit, `per_mm` of them to a millimetre), 20 mm long, as NIST's CTC-05 states its own.
+fn assert_on_its_line(part: &LoadedPart, from: [f64; 3], per_mm: f64, text: &str) {
+    let a = specify_pmi::api::analyse(part).unwrap();
+    let item = a["existing"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["type"] == "Straightness")
+        .unwrap_or_else(|| panic!("no straightness in {:#}", a["existing"]));
+    assert_eq!(item["text"], text, "{item:#}");
+    assert_eq!(item["faces"], json!([]), "{item:#}");
+    let geometry = item["geometry"].as_array().expect("its geometry");
+    assert_eq!(geometry.len(), 1, "{item:#}");
+    let curve = &geometry[0]["item"]["leaves"][0];
+    assert_eq!(curve[0], "TRIMMED_CURVE", "{item:#}");
+    let line = &curve[1][1]["item"]["leaves"][0];
+    assert_eq!(line[0], "LINE");
+    let real = |v: &Value| v["real"].as_str().unwrap().parse::<f64>().unwrap();
+    let point: Vec<f64> = line[1][1]["item"]["leaves"][0][1][1]["list"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(real)
+        .collect();
+    for i in 0..3 {
+        assert!(
+            (point[i] - from[i] * per_mm).abs() < 1e-6,
+            "{point:?} {from:?}"
+        );
+    }
+    let vector = &line[1][2]["item"]["leaves"][0][1];
+    assert!(
+        (real(&vector[2]) - 20.0 * per_mm).abs() < 1e-6,
+        "{vector:#}"
+    );
+    let direction: Vec<f64> = vector[1]["item"]["leaves"][0][1][1]["list"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(real)
+        .collect();
+    assert_eq!(direction, vec![1.0, 0.0, 0.0]);
+}
+
+#[test]
+fn a_line_element_straightness_is_written_on_its_line() {
+    let (part, from) = with_line_element(&revision("old"));
+    assert_on_its_line(&part, from, 1.0, "⏤ 0.0254");
+    // In an inch file the line is stated in inches, as the zone is.
+    let (part, from) = with_line_element(&in_inches());
+    assert_on_its_line(&part, from, 1.0 / 25.4, "⏤ 0.001");
+}
+
+#[test]
+fn a_line_element_straightness_says_it_waits_on_quiddity() {
+    // Which faces a line lies on is quiddity#627's; until then carry says so rather than "pick
+    // the faces it applies to".
+    let (old, _) = with_line_element(&revision("old"));
+    let outcome = carry::carry(&file(&old), &file(&revision("old"))).unwrap();
+    let why: Vec<&str> = outcome
+        .report
+        .not_carried
+        .iter()
+        .filter(|n| n.text.contains('⏤'))
+        .map(|n| n.reason.as_str())
+        .collect();
+    assert_eq!(why.len(), 1, "{:#?}", outcome.report.not_carried);
+    assert!(why[0].ends_with(carry::GEOMETRY_WAITS), "{why:?}");
+}
+
+#[test]
+fn nist_ctc_05_keeps_its_line_element_straightness() {
+    // CTC-05's ⏤ 0.005 is on #3891, a TRIMMED_CURVE on a line of cylinder #1278: read with
+    // that geometry, in inches, not dropped to a tolerance on no face.
+    let part = load(
+        &common::fixtures().join("nist/nist_ctc_05_asme1_ap242.stp.gz"),
+        None,
+    )
+    .unwrap();
+    let a = specify_pmi::api::analyse(&part).unwrap();
+    let item = a["existing"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["type"] == "Straightness")
+        .unwrap();
+    assert_eq!(item["text"], "⏤ 0.005");
+    let g = &item["geometry"][0];
+    assert_eq!(g["length_unit"], "inch", "{item:#}");
+    assert_eq!(g["item"]["leaves"][0][0], "TRIMMED_CURVE", "{item:#}");
+}
+
+#[test]
+fn an_unchanged_save_keeps_a_line_elements_file_byte_for_byte() {
+    // Saving the same answers again keeps the file's bytes (ADR P11), its TRIMMED_CURVE
+    // included.
+    let (part, from) = with_line_element(&revision("old"));
+    let to = [from[0] + 20.0, from[1], from[2]];
+    let again = written(&part, line_answers(from, to));
+    assert!(
+        again.bytes == part.bytes,
+        "an unchanged save rewrote the file"
+    );
+}
