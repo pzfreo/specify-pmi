@@ -2236,7 +2236,7 @@ fn length(x: f64, unit: &LengthUnit) -> Result<Length, WriteError> {
 /// back as `x` ([`decimal`]), as it always was. In another unit that text is divided by the
 /// unit's exact size in millimetres in exact decimal arithmetic ([`exact_quotient`]), never by
 /// a float: 101.6 mm is `4.` inches and 1.27 mm `0.05`, digit for digit.
-fn written_decimal(x: f64, unit: &LengthUnit) -> Result<Decimal, WriteError> {
+pub(crate) fn written_decimal(x: f64, unit: &LengthUnit) -> Result<Decimal, WriteError> {
     let in_mm = decimal(x)?;
     if *unit == LengthUnit::Millimetre {
         return Ok(in_mm);
@@ -2464,7 +2464,7 @@ fn general_tolerance_note_set(text: &str) -> AttributeSet {
     )
 }
 
-fn unit_label(unit: &LengthUnit) -> &'static str {
+pub(crate) fn unit_label(unit: &LengthUnit) -> &'static str {
     match unit {
         LengthUnit::Inch => "inches",
         LengthUnit::Millimetre => "millimetres",

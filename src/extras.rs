@@ -564,12 +564,17 @@ fn finish(key: &str, value: &str) -> Result<String> {
     }
 }
 
-/// `_zone`: a tolerance zone in mm, as `choices` reads it; none is refused here.
+/// `_zone`: a tolerance zone in mm, checked as `choices` reads it; none is refused here. The
+/// zone is kept as given, not rounded to 0.001 mm as an interview's answer is: a tolerance
+/// carried from an inch file is one, and its 0.002 in is 0.0508 mm (#411).
 fn zone(key: &str, value: &str) -> Result<String> {
     let zone = choices::zone(value).map_err(|e| Error::Invalid(format!("{key}: {e}")))?;
-    let finite = pyfmt::parse_float(&zone).is_some_and(f64::is_finite);
-    if zone == choices::NONE || !finite {
-        return invalid(format!("{key}: give a tolerance in mm, e.g. 0.05"));
+    let given = pyfmt::parse_float(pyfmt::strip(
+        value.to_lowercase().trim_start_matches(['⌀', 'ø']),
+    ))
+    .filter(|v| v.is_finite());
+    match given {
+        Some(v) if zone != choices::NONE => Ok(pyfmt::g(v)),
+        _ => invalid(format!("{key}: give a tolerance in mm, e.g. 0.05")),
     }
-    Ok(zone)
 }
