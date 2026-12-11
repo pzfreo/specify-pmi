@@ -200,6 +200,23 @@ pub fn check(key: &str, extra: &Map<String, Value>, faces: &Faces) -> Result<()>
             "{key}: circularity applies to round faces (a cylinder, cone or sphere)"
         ));
     }
+    // A line element (#426): two ends in mm, on the faces given. Only a straightness is stated
+    // on a line here, and its zone is not a cylinder.
+    if let Some(line) = extra.get("line") {
+        if kind != "straightness" {
+            return invalid(format!("{key}: only a straightness is stated on a line"));
+        }
+        if crate::writer::line_ends(line).is_none() {
+            return invalid(format!(
+                "{key}: a line is {{\"from\": [x, y, z], \"to\": [x, y, z]}} in mm, two distinct ends"
+            ));
+        }
+        if extra.get("diametral").is_some_and(truthy) {
+            return invalid(format!(
+                "{key}: a line element's straightness has no ⌀ zone"
+            ));
+        }
+    }
     if kind == "straightness" && !(planes || cylinders) {
         return invalid(format!(
             "{key}: straightness applies to flat faces, or to a hole or boss"
@@ -361,6 +378,10 @@ pub fn requirement(
             if name == "straightness" {
                 let diametral = extra.get("diametral").is_some_and(truthy) && first.is_cylinder();
                 req.insert("diametral".into(), Value::from(diametral));
+                // A line element on its faces (#426): written on the line, as carry restates it.
+                if let Some(line) = extra.get("line") {
+                    req.insert("line".into(), line.clone());
+                }
             }
             Ok(Some(req))
         }

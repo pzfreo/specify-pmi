@@ -69,6 +69,12 @@ notation is compared in the old file's own length unit, and the zone kept exactl
 file's ⏥ 0.002 is carried as 0.0508 mm, written ⏥ 0.002 in an inch file (in a millimetre one,
 ⏥ 0.0508). A reason that names a notation gives it in the old file's unit (#411).
 
+A tolerance stated on supplemental geometry rather than on faces (NIST CTC-05's ⏤ 0.005 is on a
+line element, a `TRIMMED_CURVE` on its cylinder) is read with that geometry (the analysis's
+`geometry`, haecceity's item by value) and not carried yet: which faces a curve lies on is asked
+of quiddity (quiddity#627), and until then the reason says so. An added straightness can already
+be written on a line element (`"line"`, docs/ids.md), as carry will restate one (#426).
+
 **Not carried, and reported** (with its kind, type, faces and number, so nothing is dropped
 silently): PMI on no feature-and-kind (the dimension planner's own dimensions, another tool's
 dimensions between faces), and any other requirement no answer restates exactly. Choices that are not

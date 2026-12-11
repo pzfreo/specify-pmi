@@ -2400,6 +2400,90 @@ fn read_back_length(x: f64) -> Result<Length, WriteError> {
     Ok(Length::new(value, LengthUnit::Millimetre))
 }
 
+/// A requirement's `line`: `{"from": [x, y, z], "to": [x, y, z]}` in mm, two distinct finite
+/// ends.
+pub(crate) fn line_ends(line: &Json) -> Option<([f64; 3], [f64; 3])> {
+    let end = |key: &str| -> Option<[f64; 3]> {
+        let v = line.get(key)?.as_array()?;
+        let xs: Vec<f64> = v.iter().map(Json::as_f64).collect::<Option<_>>()?;
+        let [x, y, z] = xs[..] else { return None };
+        [x, y, z].iter().all(|c| c.is_finite()).then_some([x, y, z])
+    };
+    let (from, to) = (end("from")?, end("to")?);
+    let length = (0..3)
+        .map(|i| (to[i] - from[i]).powi(2))
+        .sum::<f64>()
+        .sqrt();
+    (length > 1e-9).then_some((from, to))
+}
+
+/// A line element as supplemental geometry, as NIST's files state one: a `TRIMMED_CURVE` on a
+/// `LINE` from `from` along the segment, trimmed at parameters 0 and 1, in `unit`.
+fn line_geometry(
+    from: [f64; 3],
+    to: [f64; 3],
+    unit: &haecceity::pmi::LengthUnit,
+) -> Result<pmi::Geometry, WriteError> {
+    use pmi::{GeometryItem, GeometryValue as V};
+    let leaf = |name: &str, values: Vec<V>| {
+        let mut item = GeometryItem::default();
+        item.leaves = vec![(name.into(), values)];
+        V::Item(Box::new(item))
+    };
+    let reals = |xs: [f64; 3]| -> Result<V, WriteError> {
+        Ok(V::List(
+            xs.into_iter()
+                .map(|x| decimal(crate::rules::round(x, 9) + 0.0).map(V::Real))
+                .collect::<Result<_, _>>()?,
+        ))
+    };
+    let length = (0..3)
+        .map(|i| (to[i] - from[i]).powi(2))
+        .sum::<f64>()
+        .sqrt();
+    let direction = [0, 1, 2].map(|i| (to[i] - from[i]) / length);
+    let point = leaf(
+        "CARTESIAN_POINT",
+        vec![
+            V::Text(String::new()),
+            reals(from.map(|x| x / unit.millimetres()))?,
+        ],
+    );
+    let vector = leaf(
+        "VECTOR",
+        vec![
+            V::Text(String::new()),
+            leaf("DIRECTION", vec![V::Text(String::new()), reals(direction)?]),
+            V::Real(decimal(crate::rules::round(
+                length / unit.millimetres(),
+                9,
+            ))?),
+        ],
+    );
+    let line = leaf("LINE", vec![V::Text(String::new()), point, vector]);
+    let trim = |t: f64| -> Result<V, WriteError> {
+        Ok(V::List(vec![V::Typed {
+            type_name: "PARAMETER_VALUE".into(),
+            value: Box::new(V::Real(decimal(t)?)),
+        }]))
+    };
+    let mut item = GeometryItem::default();
+    item.leaves = vec![(
+        "TRIMMED_CURVE".into(),
+        vec![
+            V::Text(PMI_PROVENANCE.into()),
+            line,
+            trim(0.0)?,
+            trim(1.0)?,
+            V::Enum("T".into()),
+            V::Enum("PARAMETER".into()),
+        ],
+    )];
+    let mut geometry = pmi::Geometry::new(item);
+    geometry.length_unit = Some(unit.clone());
+    Ok(geometry)
+}
+
 fn decimal(x: f64) -> Result<Decimal, WriteError> {
     let text = p21::encode_real(x).map_err(|e| WriteError::Invalid(e.to_string()))?;
     Decimal::parse(&text).map_err(|e| WriteError::Invalid(e.0))
@@ -4272,10 +4356,25 @@ fn part_pmi_observed(
                         pyfmt::repr_str(other)
                     ));
                 };
-                let target = f.of(
-                    req.get("faces"),
-                    &format!("the {other} tolerance on {}", feature_name()),
-                )?;
+                // A line element (#426): the tolerance is on its supplemental line, as the file
+                // it came from states it, not on the faces the line lies on.
+                let target = match req.get("line") {
+                    Some(line) => {
+                        let (from, to) = line_ends(line).ok_or_else(|| {
+                            WriteError::Invalid(format!(
+                                "the {other} tolerance on {}: its line is not two distinct ends",
+                                feature_name()
+                            ))
+                        })?;
+                        let g = pmi::GeometryId(p.geometry.len());
+                        p.geometry.push(line_geometry(from, to, &written_unit)?);
+                        f.intern(Feature::Items(vec![Anchor::Geometry(g)]))
+                    }
+                    None => f.of(
+                        req.get("faces"),
+                        &format!("the {other} tolerance on {}", feature_name()),
+                    )?,
+                };
                 let value = number(req, "tolerance")?;
                 let mmc = truthy(req.get("mmc"));
                 observe("tolerances", p.tolerances.len(), req);
