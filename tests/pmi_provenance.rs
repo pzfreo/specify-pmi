@@ -702,13 +702,18 @@ fn a_uuid_record_on_a_removed_requirement_goes_with_it() {
 
 /// The CAx-IF trace sample (`caxif/pdi_0_e5-242.stp` in quiddity's corpus) carries 31 UUID
 /// records. Each is a concrete subtype naming a typed set: analysing the file and adding a
-/// requirement keeps every one of them.
+/// requirement keeps every one of them. CI's pinned corpus revision predates the sample, so
+/// there it is skipped, saying so.
 #[test]
 fn the_caxif_sample_keeps_its_uuid_records_when_specify_adds_pmi() {
     let Some(corpus) = common::corpus_dir() else {
         return;
     };
     let path = corpus.join("caxif/pdi_0_e5-242.stp");
+    if !path.is_file() {
+        println!("skipped: {} is not in this corpus revision", path.display());
+        return;
+    }
     let p = part::load(&path, None).unwrap();
     let before = String::from_utf8_lossy(&p.bytes)
         .matches("_UUID_ATTRIBUTE(")
