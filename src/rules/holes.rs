@@ -295,8 +295,8 @@ pub(crate) fn hole_questions(
             basis += &format!(" Default minimum full thread: {} mm.", fmt(full)?);
         }
     }
-    // A hole left general is sized by the planner's rows. Where no dimensions are planned (a
-    // face cannot be measured) Save writes nothing for it and refuses it, so it is not
+    // A hole left general is sized by the planner's rows. Where no dimensions are planned (the
+    // part's volume cannot be measured) Save writes nothing for it and refuses it, so it is not
     // offered: the question stays open, with the reason.
     let unplanned = crate::dimensioning::unplanned_in(ctx.analysis)
         .filter(|_| py::is_str(Some(&default), GENERAL));

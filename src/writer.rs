@@ -3559,13 +3559,14 @@ fn part_pmi_observed(
                 }
                 &upgraded
             }
-            // A face whose area cannot be computed leaves the part without a frame to plan
-            // in (quiddity needs the solid's volume): that reason alone. The intent is
-            // written as stated, as a hand-authored one is, and the report says so.
+            // A face whose area cannot be computed, or a solid whose volume is refused, leaves
+            // the part without a frame to plan in (quiddity needs the solid's volume): those
+            // reasons alone. The intent is written as stated, as a hand-authored one is, and
+            // the report says so.
             Err(why) if crate::dimensioning::is_unmeasured_frame(&why) => {
                 lines
                     .warnings
-                    .push(crate::dimensioning::unplanned_note(loaded));
+                    .push(crate::dimensioning::unplanned_note(loaded, &why));
                 intent
             }
             Err(why) => return Err(WriteError::Failed(why)),

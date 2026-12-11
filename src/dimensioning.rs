@@ -114,18 +114,28 @@ pub(crate) fn file_threads(p: &haecceity::pmi::PartPmi) -> impl Iterator<Item = 
 /// volume needs every face).
 const UNMEASURED_FRAME: &str = "dimensioning frame: unmeasured-face";
 
-/// Whether `reason` (an [`input`] error) is only that.
+/// quiddity's reason for no planner frame when a solid's volume is refused: a declared void
+/// that does not subtract from it (quiddity 0.7.2, quiddity#607).
+const VOLUME_REFUSED: &str = "dimensioning frame: volume-refused";
+
+/// Whether `reason` (an [`input`] error) is one of those: the part's geometry is read, but its
+/// volume cannot be measured, so no dimensions are planned and the user is told why.
 pub(crate) fn is_unmeasured_frame(reason: &str) -> bool {
-    reason == UNMEASURED_FRAME
+    reason == UNMEASURED_FRAME || reason == VOLUME_REFUSED
 }
 
-/// What the report and the review say when dimensions are not planned for that reason.
-pub(crate) fn unplanned_note(loaded: &crate::part::LoadedPart) -> String {
-    unplanned_text(&crate::features::unmeasured_faces(loaded))
+/// What the report and the review say when dimensions are not planned for that `reason`.
+pub(crate) fn unplanned_note(loaded: &crate::part::LoadedPart, reason: &str) -> String {
+    unplanned_text(reason, &crate::features::unmeasured_faces(loaded))
 }
 
-/// [`unplanned_note`] for the unmeasured `faces`.
-pub(crate) fn unplanned_text(faces: &[usize]) -> String {
+/// [`unplanned_note`] for `reason` and the unmeasured `faces`.
+pub(crate) fn unplanned_text(reason: &str, faces: &[usize]) -> String {
+    if reason == VOLUME_REFUSED {
+        return "dimensions not planned: the part frame needs the solid's volume, which cannot be \
+                measured (a declared void does not subtract from it)"
+            .to_string();
+    }
     let faces: Vec<String> = faces.iter().map(usize::to_string).collect();
     format!(
         "dimensions not planned: the part frame needs every face's area (face {} cannot be \
@@ -134,8 +144,8 @@ pub(crate) fn unplanned_text(faces: &[usize]) -> String {
     )
 }
 
-/// The [`unplanned_note`] of an analysis whose dimensions are not planned because a face
-/// cannot be measured; None where they are planned, or not planned for another reason.
+/// The [`unplanned_note`] of an analysis whose dimensions are not planned because the part's
+/// volume cannot be measured; None where they are planned, or not planned for another reason.
 pub(crate) fn unplanned_in(analysis: &Map<String, Value>) -> Option<String> {
     let reason = analysis.get("dimensioning")?.get("reason")?.as_str()?;
     if !is_unmeasured_frame(reason) {
@@ -148,7 +158,7 @@ pub(crate) fn unplanned_in(analysis: &Map<String, Value>) -> Option<String> {
         .flatten()
         .filter_map(|f| f["face"].as_u64().and_then(|n| usize::try_from(n).ok()))
         .collect();
-    Some(unplanned_text(&faces))
+    Some(unplanned_text(reason, &faces))
 }
 
 fn ids(r: &Map<String, Value>, key: &str) -> Vec<usize> {

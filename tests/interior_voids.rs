@@ -153,3 +153,50 @@ fn serve_returns_the_same_void_facts() {
     assert_eq!(void_facts(served), void_facts(&review["problems"]));
     assert_eq!(void_facts(served).len(), 4);
 }
+
+/// A declared void that does not subtract (`void_outside_reversed.step.gz`: one cavity moved
+/// outside the block, its shell turned outward) leaves the solid's volume refused, and so the
+/// dimensioning frame (quiddity#607). Specify says so where it plans nothing: in the
+/// analysis's warnings, the review's `dimensions_not_planned` problem, and the write's report.
+#[test]
+fn a_void_that_does_not_subtract_says_why_no_dimensions_are_planned() {
+    let step = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/voids/void_outside_reversed.step.gz");
+    let loaded = specify_pmi::part::load(&step, Some(0)).unwrap();
+    let (analysis, warnings) = api::analyse_reporting(&loaded).unwrap();
+    assert_eq!(
+        analysis["dimensioning"],
+        json!({"applicable": false, "reason": "dimensioning frame: volume-refused"})
+    );
+    let said = |w: &str| w.contains("dimensions not planned") && w.contains("solid's volume");
+    assert!(warnings.iter().any(|w| said(w)), "{warnings:?}");
+
+    let answers = json!({"part.material": "steel"})
+        .as_object()
+        .unwrap()
+        .clone();
+    let review = api::review(&analysis, &answers).unwrap();
+    let problem = review["problems"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["code"] == "dimensions_not_planned")
+        .unwrap_or_else(|| panic!("{}", review["problems"]));
+    assert_eq!(
+        problem["message"],
+        "Dimensions are not planned: the part frame needs the solid's volume, which cannot be \
+         measured (a declared void does not subtract from it)."
+    );
+
+    let intent = api::apply(&analysis, &answers, true).unwrap();
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("void-outside-reversed");
+    std::fs::create_dir_all(&dir).unwrap();
+    let report =
+        common::whole_intent::write(&loaded, &intent, &dir.join("out.step"), Some(&answers))
+            .unwrap();
+    assert!(
+        report.warnings.iter().any(|w| said(w)),
+        "{:?}",
+        report.warnings
+    );
+}

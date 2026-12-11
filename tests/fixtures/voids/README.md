@@ -19,3 +19,13 @@ header's timestamp still changes, nothing else does):
 ```bash
 python sealed_cavities.py tests/fixtures/voids
 ```
+
+`void_outside_reversed.step.gz` (made from it by `void_outside_reversed.py`) moves the first
+cavity 30 mm up, wholly outside the block, and turns its shell to `.T.`, so the declared void
+does not subtract. haecceity 0.7.2 refuses that solid's volume, and quiddity refuses the
+dimensioning frame (`dimensioning frame: volume-refused`, quiddity#607);
+`tests/interior_voids.rs` checks that Specify says why no dimensions are planned.
+
+```bash
+python void_outside_reversed.py tests/fixtures/voids
+```
