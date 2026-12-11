@@ -1230,3 +1230,41 @@ fn lengths_divide_exactly_into_the_written_unit() {
     assert_eq!(exact_quotient("1.", &three).unwrap(), "0.333333333");
     assert_eq!(exact_quotient("2.", &three).unwrap(), "0.666666667");
 }
+
+/// A derived axis's point is compared as a number (#308): the reader's recomputed point, spelled
+/// its own way, stands for the one written when within `DERIVED_POINT_NEAR`; one further off is
+/// left, to be reported.
+#[test]
+fn a_derived_axis_point_is_compared_as_a_number() {
+    let mm = |text: &str| Length::new(Decimal::parse(text).unwrap(), LengthUnit::Millimetre);
+    let axis = |x: &str| {
+        let mut d = pmi::DerivedGeometry::new(
+            pmi::DerivedGeometryKind::Axis,
+            [mm(x), mm("5."), mm("0.")],
+            pmi::Direction([
+                decimal(0.).unwrap(),
+                decimal(0.).unwrap(),
+                decimal(1.).unwrap(),
+            ]),
+        );
+        d.deriving_faces = vec![FaceIndex(3)];
+        d
+    };
+    let part = |x: &str| {
+        let mut p = PartPmi::default();
+        p.derived_geometry.push(axis(x));
+        p
+    };
+    // CTC-02's far step: encode_real's spelling, and the reader's.
+    let written = part("1.06581410364015E-14");
+    let read = part("0.0000000000000106581410364015");
+    assert_eq!(
+        with_read_points(&written, &read).derived_geometry[0].point,
+        read.derived_geometry[0].point
+    );
+    let off = part("0.001");
+    assert_eq!(
+        with_read_points(&written, &off).derived_geometry[0].point,
+        written.derived_geometry[0].point
+    );
+}

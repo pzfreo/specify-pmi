@@ -2070,6 +2070,33 @@ fn python_answers(doc: &Document, part: &PartDefinition) -> Vec<u64> {
     out
 }
 
+/// How near a derived axis's point must read back to the one written, in mm: the writer's own
+/// check of a deriving cylinder (its radius) and haecceity's cross-check of derived geometry.
+const DERIVED_POINT_NEAR: f64 = 1e-7;
+
+/// `written` with each derived geometry's point as `read` states it, where `read` has the same
+/// derived geometry (kind, deriving faces, direction) at a point within [`DERIVED_POINT_NEAR`]:
+/// the reader recomputes that point from the cylinder, so it is compared as a number, never as
+/// the reader happens to spell it (#308). Anything else is left to be reported.
+fn with_read_points(written: &PartPmi, read: &PartPmi) -> PartPmi {
+    let mut out = written.clone();
+    for d in &mut out.derived_geometry {
+        let near = read.derived_geometry.iter().find(|r| {
+            r.kind == d.kind
+                && r.deriving_faces == d.deriving_faces
+                && r.direction == d.direction
+                && r.point
+                    .iter()
+                    .zip(&d.point)
+                    .all(|(a, b)| (a.mm() - b.mm()).abs() <= DERIVED_POINT_NEAR)
+        });
+        if let Some(r) = near {
+            d.point = r.point.clone();
+        }
+    }
+    out
+}
+
 /// Checks the file `back` (read from disk) against what was written (the stand-in for upstream
 /// need U7, `quiddity pmi write`'s check restated): the parts and their faces are unchanged; a
 /// part written by replace reads back as exactly what was written, and nothing the reader
@@ -2117,6 +2144,7 @@ fn verify(
                     .map(|d| format!("part {i} (not written): {d}")),
             ),
             Some((new, Mode::Add)) => {
+                let new = &with_read_points(new, read);
                 let keys = |p: &PartPmi| differences_as_stated(&PartPmi::default(), p);
                 let shared: BTreeSet<String> = keys(old)
                     .into_iter()
@@ -2171,6 +2199,7 @@ fn verify(
                 );
             }
             Some((new, _)) => {
+                let new = &with_read_points(new, read);
                 problems.extend(
                     differences_as_stated(new, read)
                         .into_iter()
@@ -2384,20 +2413,6 @@ fn real_text(negative: bool, mut mantissa: u128, mut exponent: i64) -> String {
         let (int, frac) = digits.split_at(digits.len() - places);
         format!("{sign}{int}.{frac}")
     }
-}
-
-/// A derived axis's origin spelled as haecceity's reader spells it: the reader recomputes the
-/// point from the deriving cylinder and writes it as a plain decimal, never an exponent, so
-/// a coordinate of float noise (1.07e-14) must not be stated as `1.07E-14` or verification
-/// reads back a differently spelled, numerically equal, feature.
-fn read_back_length(x: f64) -> Result<Length, WriteError> {
-    let text = if x == 0. {
-        "0.".to_string()
-    } else {
-        x.to_string()
-    };
-    let value = Decimal::parse(&text).map_err(|e| WriteError::Invalid(e.0))?;
-    Ok(Length::new(value, LengthUnit::Millimetre))
 }
 
 /// A requirement's `line`: `{"from": [x, y, z], "to": [x, y, z]}` in mm, two distinct finite
@@ -2953,9 +2968,9 @@ fn resolve_depth_kind(
                     let mut deriving_axis = pmi::DerivedGeometry::new(
                         pmi::DerivedGeometryKind::Axis,
                         [
-                            read_back_length(frame.origin[0])?,
-                            read_back_length(frame.origin[1])?,
-                            read_back_length(frame.origin[2])?,
+                            length(frame.origin[0], &LengthUnit::Millimetre)?,
+                            length(frame.origin[1], &LengthUnit::Millimetre)?,
+                            length(frame.origin[2], &LengthUnit::Millimetre)?,
                         ],
                         pmi::Direction([decimal(axis[0])?, decimal(axis[1])?, decimal(axis[2])?]),
                     );
