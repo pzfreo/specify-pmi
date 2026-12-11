@@ -642,3 +642,92 @@ fn a_datum_feature_of_size_keeps_its_size_through_save_reopen_and_resave() {
     let (twice, _) = writer::write_bytes(&back, &again, Some(&answers)).unwrap();
     assert_eq!(bytes, twice, "unchanged resumed write retains bytes");
 }
+
+/// #413: another tool's UUID record on one of Specify's requirements, as real files carry them
+/// (`V5_UUID_ATTRIBUTE('…',UUID_SET_ITEM((#n)))`), goes with the requirement when it is removed.
+/// Before, the check knew only the abstract `UUID_ATTRIBUTE` with a plain reference, so the
+/// record was left behind and the removal refused ("v5_uuid_attribute references removed").
+#[test]
+fn a_uuid_record_on_a_removed_requirement_goes_with_it() {
+    let p = part::load(&common::fixtures().join("parts/plate.step"), None).unwrap();
+    let mut intent = rules::Intent::new(serde_json::to_value(&p.binding).unwrap());
+    intent.datums.push(
+        json!({"letter": "A", "faces": [4]})
+            .as_object()
+            .unwrap()
+            .clone(),
+    );
+    intent.requirements.push(
+        json!({"kind": "size", "faces": [9], "feature": "holes:9", "nominal": 10.,
+               "upper": 0.1, "lower": -0.1})
+        .as_object()
+        .unwrap()
+        .clone(),
+    );
+    let saved = writer::write_bytes(&p, &intent, None).unwrap().0;
+    let doc = Document::parse(saved).unwrap();
+    let size = doc
+        .ids()
+        .find(|id| matches!(doc.get(*id), Some(RawEntity::Simple { name, .. }) if name == "DIMENSIONAL_SIZE"))
+        .unwrap();
+    let mut edit = haecceity::p21::Edit::new();
+    edit.add(haecceity::p21::simple(
+        "V5_UUID_ATTRIBUTE",
+        vec![
+            Attribute::String("a3076b1a-df43-589e-b963-0739ecd4be59".into()),
+            Attribute::Typed {
+                type_name: "UUID_SET_ITEM".into(),
+                value: Box::new(Attribute::List(vec![Attribute::EntityRef(size)])),
+            },
+        ],
+    ));
+    let tagged = part::load_bytes("tagged.step", doc.apply(&edit).unwrap().bytes).unwrap();
+    let number = specify_pmi::characteristics::read(&tagged)
+        .unwrap()
+        .into_iter()
+        .find(|c| c.kind == "dimension")
+        .unwrap()
+        .number;
+    let applied = common::apply_edits(
+        &tagged,
+        json!({"items": {"remove": [format!("#{number}")]}}),
+    );
+    let text = String::from_utf8_lossy(&applied.bytes);
+    assert!(!text.contains("DIMENSIONAL_SIZE("), "the size is removed");
+    assert!(
+        !text.contains("V5_UUID_ATTRIBUTE"),
+        "and its UUID record with it"
+    );
+}
+
+/// The CAx-IF trace sample (`caxif/pdi_0_e5-242.stp` in quiddity's corpus) carries 31 UUID
+/// records. Each is a concrete subtype naming a typed set: analysing the file and adding a
+/// requirement keeps every one of them. A corpus revision before the sample (before
+/// quiddity-corpus ee224ef9, which CI pins) skips it, saying so.
+#[test]
+fn the_caxif_sample_keeps_its_uuid_records_when_specify_adds_pmi() {
+    let Some(corpus) = common::corpus_dir() else {
+        return;
+    };
+    let path = corpus.join("caxif/pdi_0_e5-242.stp");
+    if !path.is_file() {
+        println!("skipped: {} is not in this corpus revision", path.display());
+        return;
+    }
+    let p = part::load(&path, None).unwrap();
+    let before = String::from_utf8_lossy(&p.bytes)
+        .matches("_UUID_ATTRIBUTE(")
+        .count();
+    assert_eq!(before, 31);
+    let analysis = api::analyse(&p).unwrap();
+    let mut answers = Map::new();
+    answers.insert("part.material".into(), json!("6061-T6"));
+    let intent = api::apply(&analysis, &answers, true).unwrap();
+    let written = writer::write_bytes(&p, &intent, Some(&answers)).unwrap().0;
+    assert_eq!(
+        String::from_utf8_lossy(&written)
+            .matches("_UUID_ATTRIBUTE(")
+            .count(),
+        31
+    );
+}

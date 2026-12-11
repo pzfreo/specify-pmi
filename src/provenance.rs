@@ -223,6 +223,35 @@ pub fn all(p: &PartPmi, prov: &PartProvenance, doc: &Document) -> bool {
         && p.decimal_places.is_none()
 }
 
+/// Whether `name` is an identifier or description record whose described items
+/// (`item`, its second attribute) are all in `seeds`. An `ID_ATTRIBUTE` or
+/// `DESCRIPTION_ATTRIBUTE` names one item. A UUID record is a concrete subtype of the abstract
+/// `uuid_attribute` (`V4_UUID_ATTRIBUTE`, `V5_UUID_ATTRIBUTE`) naming a typed set of items,
+/// `UUID_SET_ITEM((#727))` (#413).
+fn describes_only(name: &str, item: Option<&Attribute>, seeds: &BTreeSet<u64>) -> bool {
+    match name {
+        "ID_ATTRIBUTE" | "DESCRIPTION_ATTRIBUTE" => {
+            matches!(item, Some(Attribute::EntityRef(target)) if seeds.contains(target))
+        }
+        _ if haecceity::express::is_a(&name.to_ascii_lowercase(), "uuid_attribute") => {
+            fn refs(a: &Attribute, out: &mut Vec<u64>) {
+                match a {
+                    Attribute::EntityRef(id) => out.push(*id),
+                    Attribute::List(items) => items.iter().for_each(|i| refs(i, out)),
+                    Attribute::Typed { value, .. } => refs(value, out),
+                    _ => {}
+                }
+            }
+            let mut targets = Vec::new();
+            if let Some(item) = item {
+                refs(item, &mut targets);
+            }
+            !targets.is_empty() && targets.iter().all(|t| seeds.contains(t))
+        }
+        _ => false,
+    }
+}
+
 /// `doc` with Specify's marked items of `parts` removed, but those `keep` names for each part
 /// (by haecceity collection and index), and with the items `give_way` names removed whether
 /// marked or not. Unmarked requirements and their complete forward dependencies are
@@ -363,11 +392,7 @@ pub(crate) fn without_owned_except(
             } = e
                 // Any description of a removed record goes with it, whatever it says (another
                 // tool's marker on Specify's number record included).
-                && matches!(
-                    name.as_str(),
-                    "ID_ATTRIBUTE" | "UUID_ATTRIBUTE" | "DESCRIPTION_ATTRIBUTE"
-                )
-                && matches!(attributes.get(1), Some(Attribute::EntityRef(target)) if seeds.contains(target))
+                && describes_only(name, attributes.get(1), &seeds)
                 && !seeds.contains(&id)
                 && !protected.contains(&id)
             {
@@ -429,6 +454,36 @@ mod tests {
             .into_bytes(),
         )
         .unwrap()
+    }
+
+    /// #413: a UUID record describes its items as a concrete subtype naming a typed set
+    /// (`V5_UUID_ATTRIBUTE('…',UUID_SET_ITEM((#2)))`, as the CAx-IF trace sample writes them):
+    /// it goes with its items when all of them go, and not otherwise. A plain identifier
+    /// still names one item.
+    #[test]
+    fn a_uuid_record_goes_with_the_items_its_set_names() {
+        let d = doc(
+            "#2=PROPERTY_DEFINITION('','',#1);\n#3=PROPERTY_DEFINITION('','',#1);\n\
+                     #4=V5_UUID_ATTRIBUTE('a3076b1a-df43-589e-b963-0739ecd4be59',UUID_SET_ITEM((#2)));\n\
+                     #5=V4_UUID_ATTRIBUTE('7db84e42-9794-4f2e-b587-568483dab2c5',UUID_SET_ITEM((#2,#3)));\n\
+                     #6=ID_ATTRIBUTE('40',#2);\n",
+        );
+        let attribute = |id: u64| match d.get(id) {
+            Some(RawEntity::Simple {
+                name, attributes, ..
+            }) => (name.clone(), attributes.get(1).cloned()),
+            other => panic!("#{id}: {other:?}"),
+        };
+        let goes = |id: u64, seeds: &[u64]| {
+            let (name, item) = attribute(id);
+            describes_only(&name, item.as_ref(), &seeds.iter().copied().collect())
+        };
+        assert!(goes(4, &[2]));
+        assert!(!goes(4, &[3]));
+        assert!(!goes(5, &[2]), "one of its two items stays");
+        assert!(goes(5, &[2, 3]));
+        assert!(goes(6, &[2]));
+        assert!(!goes(6, &[3]));
     }
 
     /// A datum feature of size (CAx-IF PMI RP 4.1) written as one complex instance: its
