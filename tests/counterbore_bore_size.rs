@@ -80,3 +80,161 @@ fn a_counterbored_holes_bore_size_is_on_its_bore_alone() {
         "the ⌀{cbore_d} counterbore size is on its own cylinder {counterbore:?}: {diameters:?}"
     );
 }
+
+/// The sizes written on the part, `(nominal, tolerated, faces)`, as the saved file reads back,
+/// in face order.
+fn sizes(saved: &specify_pmi::part::LoadedPart) -> Vec<(f64, bool, Vec<u64>)> {
+    let stated = api::analyse(saved).unwrap();
+    let mut out: Vec<(f64, bool, Vec<u64>)> = stated["existing"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["type"] == "Size_Diameter")
+        .map(|e| {
+            (
+                e["value"].as_f64().unwrap(),
+                e["fit"].is_string(),
+                faces(&e["faces"]),
+            )
+        })
+        .collect();
+    out.sort_by(|a, b| a.2.cmp(&b.2));
+    out
+}
+
+/// `fixture` written with an H7 fit added on `named`, every suggestion but the hole locations
+/// accepted: its sizes, with nothing left unwritten.
+fn with_fit(fixture: &str, named: &Value) -> Vec<(f64, bool, Vec<u64>)> {
+    let bare = load(&common::fixtures().join(fixture), None).unwrap();
+    let analysis = api::analyse(&bare).unwrap();
+    let suggested: Vec<&str> = analysis["table"]["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["state"] == "gap" && !r["suggestion"].is_null())
+        .map(|r| r["id"].as_str().unwrap())
+        .filter(|id| !id.starts_with("location:") && !id.starts_with("hole.position:"))
+        .collect();
+    let list = json!({
+        "fill": {
+            "part.material": "Aluminium 6082-T6",
+            "part.locating": "± dimensions",
+            "extra.fit": {"faces": named, "kind": "fit", "value": "H7"},
+        },
+        "accept_suggestions": suggested,
+    });
+    let written = apply(&bare, &edits::parse_value(list).unwrap())
+        .unwrap_or_else(|f| panic!("{fixture} {named}: refused: {f:#?}"));
+    assert!(
+        written.report.not_written.is_empty(),
+        "{fixture} {named}: {:?}",
+        written.report.not_written
+    );
+    sizes(&load_bytes("saved.step", written.bytes).unwrap())
+}
+
+fn assert_sizes(got: &[(f64, bool, Vec<u64>)], expected: &[(f64, bool, Vec<u64>)], what: &str) {
+    assert_eq!(got.len(), expected.len(), "{what}: {got:?}");
+    for (g, e) in got.iter().zip(expected) {
+        assert!(
+            (g.0 - e.0).abs() < 1e-6 && g.1 == e.1 && g.2 == e.2,
+            "{what}: {got:?}, expected {expected:?}"
+        );
+    }
+}
+
+/// A fit answered on a counterbore's faces is that counterbore's size (#168): written on the
+/// faces named, as a ⌀26 H7, never on the bore. The ⌀16 bore keeps its size under the general
+/// tolerance, and no untoleranced ⌀26 is written beside the fitted one. The issue's part: a
+/// ⌀16 through bore (face 10) with a ⌀26 × 7 counterbore at each end (faces 6 and 7), from
+/// build123d (`Box(70, 70, 44)`, `Cylinder(8, 44)` and two `Cylinder(13, 7)` subtracted).
+#[test]
+fn a_fit_on_counterbore_faces_is_written_on_them_and_the_bore_keeps_its_size() {
+    let part = "parts/counterbore_both_ends.step";
+    for (named, expected) in [
+        (
+            json!([6]),
+            vec![
+                (26.0, true, vec![6]),
+                (26.0, false, vec![7]),
+                (16.0, false, vec![10]),
+            ],
+        ),
+        (
+            json!([6, 7]),
+            vec![
+                (26.0, true, vec![6]),
+                (26.0, true, vec![7]),
+                (16.0, false, vec![10]),
+            ],
+        ),
+        (
+            json!([10]),
+            vec![
+                (26.0, false, vec![6]),
+                (26.0, false, vec![7]),
+                (16.0, true, vec![10]),
+            ],
+        ),
+    ] {
+        assert_sizes(
+            &with_fit(part, &named),
+            &expected,
+            &format!("fit on {named}"),
+        );
+    }
+}
+
+/// One fit on the counterbores of two holes of different bores (⌀8, face 8; ⌀6, face 9; each
+/// counterbored ⌀14, faces 6 and 7) is each counterbore's size, and both bores keep theirs.
+#[test]
+fn a_fit_on_two_holes_counterbores_keeps_both_bores() {
+    let got = with_fit("parts/counterbore_two_holes.step", &json!([6, 7]));
+    let expected = [
+        (14.0, true, vec![6, 7]),
+        (8.0, false, vec![8]),
+        (6.0, false, vec![9]),
+    ];
+    assert_sizes(&got, &expected, "fit on [6, 7]");
+}
+
+/// One fit across a counterbore (⌀14, face 6, over a ⌀8 bore on face 8) and another hole's plain
+/// ⌀14 bore (face 7) is not a stage answer: the counterbore's own ⌀14 is never dropped as
+/// replaced by it (the review of #168).
+#[test]
+fn a_fit_across_a_counterbore_and_a_plain_bore_keeps_the_counterbore_size() {
+    let got = with_fit("parts/counterbore_and_plain_hole.step", &json!([6, 7]));
+    assert!(
+        got.iter()
+            .any(|(d, _, f)| (d - 14.0).abs() < 1e-6 && f.contains(&6)),
+        "the counterbore's ⌀14 on face 6: {got:?}"
+    );
+}
+
+/// One fit naming two holes' stages of different roles (⌀26 counterbore and far step on hole A,
+/// faces 6 and 8, over a ⌀16 bore on face 13; ⌀26 counterbore on hole B, face 7, over a ⌀10
+/// bore on face 9) is each stage's size: the H7 on every face named, never on a bore, and no
+/// stage size dropped (the review of #168).
+#[test]
+fn a_fit_on_stages_of_two_roles_is_on_each_stage() {
+    let got = with_fit("parts/counterbore_two_roles.step", &json!([6, 7, 8]));
+    for face in [6, 7, 8] {
+        assert!(
+            got.iter()
+                .any(|(d, fit, f)| (d - 26.0).abs() < 1e-6 && *fit && f.contains(&face)),
+            "⌀26 H7 on face {face}: {got:?}"
+        );
+    }
+    for (d, face) in [(16.0, 13), (10.0, 9)] {
+        assert!(
+            got.iter()
+                .any(|(v, _, f)| (v - d).abs() < 1e-6 && f == &vec![face]),
+            "the ⌀{d} bore on face {face}: {got:?}"
+        );
+    }
+    assert!(
+        !got.iter()
+            .any(|(d, fit, _)| (d - 26.0).abs() < 1e-6 && !fit),
+        "no untoleranced ⌀26 beside the fitted ones: {got:?}"
+    );
+}
