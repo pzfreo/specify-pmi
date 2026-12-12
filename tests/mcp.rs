@@ -3105,7 +3105,7 @@ fn a_datum_rolled_back_keeps_its_face_from_a_later_datum() {
     };
     assert!(reason("datum.B").contains("9999"), "{partial}");
     assert!(
-        reason("datum.A").contains("datum.B"),
+        reason("datum.A").contains("takes datum.B's face"),
         "A's rollback: {partial}"
     );
     assert!(!reason("datum.C").is_empty(), "C wants A's face: {partial}");
@@ -3116,6 +3116,32 @@ fn a_datum_rolled_back_keeps_its_face_from_a_later_datum() {
             .iter()
             .all(|e| !e["id"].as_str().unwrap_or("").starts_with("datum.")),
         "no datum reported set: {partial}"
+    );
+    assert_eq!(stored(&mut server), given);
+    // Chained: C first takes A's face, A takes B's, and B is refused; A goes back to [2], which
+    // takes C back to [3]. `json!` keeps this order (serde_json's preserve_order).
+    let chained = call(
+        &mut server,
+        "answer",
+        json!({"doc": doc, "partial": true,
+            "set": {"datum.C": [2], "datum.A": [1], "datum.B": [9999]}}),
+    );
+    assert_eq!(chained["isError"], false, "{chained}");
+    let outcomes = &chained["structuredContent"]["outcomes"];
+    let reason = |id: &str| {
+        outcomes[id]["refused"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string()
+    };
+    assert!(reason("datum.B").contains("9999"), "{chained}");
+    assert!(
+        reason("datum.A").contains("takes datum.B's face"),
+        "{chained}"
+    );
+    assert!(
+        reason("datum.C").contains("takes datum.A's face"),
+        "{chained}"
     );
     assert_eq!(stored(&mut server), given);
     drop(server);
