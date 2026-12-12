@@ -1556,3 +1556,33 @@ fn a_requirement_both_changed_and_renumbered_is_one_changed_row() {
     let ids: std::collections::BTreeSet<_> = report.pmi.items.iter().map(|c| &c.id).collect();
     assert_eq!(ids.len(), report.pmi.items.len(), "{:?}", report.pmi.items);
 }
+
+/// `diff` reads both files the same whoever wrote them (#310 review): the same notes in a
+/// Specify-written file and in one whose marker is gone pair, and are not reported.
+#[test]
+fn a_file_that_lost_specifys_marker_diffs_as_the_same_notes() {
+    let bare = load("parts/plate.step");
+    let fill = json!({"fill": {
+        "part.material": "6061-T6",
+        "part.general_tolerance": "ISO 2768-m",
+        "part.notes": ["Keep dry", "Do not stack"],
+    }});
+    let old = part::load_bytes("before.step", common::apply_edits(&bare, fill).bytes).unwrap();
+    let text = String::from_utf8(old.bytes.to_vec()).unwrap();
+    assert!(text.contains("specify-core:written:v1"));
+    let unmarked = text.replace("specify-core:written:v1", "another tool");
+    let new = part::load_bytes("after.step", unmarked.into_bytes()).unwrap();
+    for (a, b) in [(&old, &new), (&new, &old)] {
+        let report = revision::diff(a, b).unwrap();
+        assert!(
+            !report
+                .pmi
+                .items
+                .iter()
+                .any(|c| format!("{c:?}").contains("Keep dry")
+                    || format!("{c:?}").contains("Do not stack")),
+            "{:?}",
+            report.pmi.items
+        );
+    }
+}

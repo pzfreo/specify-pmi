@@ -2109,7 +2109,15 @@ fn every_item_with_a_status_names_its_question_in_a_written_files_scene() {
                     }
                 }
             }
-            assert!(statused > 0, "{list}\n{name}: no item with a status");
+            let least = if list.get("accept_suggestions").is_some() {
+                10
+            } else {
+                0
+            };
+            assert!(
+                statused > least,
+                "{list}\n{name}: {statused} items with a status"
+            );
         }
     }
 }

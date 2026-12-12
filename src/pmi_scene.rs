@@ -1376,7 +1376,8 @@ impl Scene {
         // and notes by their question whether or not it stores answers: a file written by `fill`
         // alone keeps none that writes PMI (ADR P11, #310).
         let specify_written = crate::provenance::any(doc);
-        if stored.is_some() || (source.is_none() && specify_written) {
+        // `of_file` (diff) reads every file the same whoever wrote it: not by the marker.
+        if stored.is_some() || (source.is_none() && !self.of_file && specify_written) {
             part_metadata(&mut semantic, &mut metadata, None)?;
             attribute_ids(&mut semantic, &mut metadata)?;
             // Drop obsolete content ids after renaming the part settings.
