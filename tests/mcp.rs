@@ -2935,3 +2935,44 @@ fn a_requirement_listed_before_the_datum_it_cites_is_kept() {
     drop(server);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Two datums exchanging faces in one `answer` are checked as the final state (#177): A and
+/// B are never both on one face along the way, so neither is refused nor lost.
+#[test]
+fn datums_exchanging_faces_in_one_answer_are_both_kept() {
+    let dir = scratch("datum-swap");
+    let path = dir.join("plate.step");
+    std::fs::copy(part("plate"), &path).unwrap();
+    let mut server = Server::new(std::slice::from_ref(&dir)).unwrap();
+    let opened = call(&mut server, "open", json!({"path": path}));
+    assert_eq!(opened["isError"], false, "{opened}");
+    let doc = opened["structuredContent"]["doc"].clone();
+    let first = call(
+        &mut server,
+        "answer",
+        json!({"doc": doc, "set": {"part.material": "6061-T6", "datum.A": [2], "datum.B": [1]}}),
+    );
+    assert_eq!(first["isError"], false, "{first}");
+    let swapped = call(
+        &mut server,
+        "answer",
+        json!({"doc": doc, "set": {"datum.A": [1], "datum.B": [2]}}),
+    );
+    assert_eq!(swapped["isError"], false, "{swapped}");
+    let set = swapped["structuredContent"]["set"].as_array().unwrap();
+    for (id, faces) in [("datum.A", json!([1])), ("datum.B", json!([2]))] {
+        assert!(
+            set.iter().any(|e| e["id"] == id && e["value"] == faces),
+            "{id}: {swapped}"
+        );
+    }
+    // Still one datum per face: both on face 1 is refused, and the swap is kept.
+    let both = call(
+        &mut server,
+        "answer",
+        json!({"doc": doc, "set": {"datum.B": [1]}}),
+    );
+    assert_eq!(both["isError"], true, "{both}");
+    drop(server);
+    let _ = std::fs::remove_dir_all(&dir);
+}
