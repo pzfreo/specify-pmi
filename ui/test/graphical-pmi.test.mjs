@@ -454,7 +454,7 @@ test('the notes the panel says are not drawn too: the generated block, and the o
   assert.deepEqual(kept(pmi({ 'part.edges': [g('generated:general-notes', 'General notes', 'generated')] })).items, { 'part.edges': [] });
 });
 
-test('a real saved file\'s General notes block (owned by general:<hash>, attributes:<hash>, part.*) is dropped while non-note graphics stay', () => {
+test('a real saved file\'s General notes block (owned by part.*) is dropped while non-note graphics stay', () => {
   const shaft = gunzipSync(readFileSync('test/fixtures/gramil_shaft_before.step.gz'));
   const writeAndScene = (edits) => {
     const engine = new IntentEngine('gramil_shaft_before.step', shaft);
@@ -466,16 +466,17 @@ test('a real saved file\'s General notes block (owned by general:<hash>, attribu
       return read.value;
     } finally { engine.free(); }
   };
-  // Saved with ISO 2768-m alone: General notes is owned by general:<hash>, not part.*.
+  // Saved with ISO 2768-m alone: General notes is owned by its question, part.general_tolerance, as in a
+  // file that stores answers (#310; it was general:<hash>).
   const onlyGeneral = writeAndScene({ fill: { 'part.general_tolerance': 'ISO 2768-m' } });
   const owners = Object.entries(onlyGeneral.presentation.items)
     .filter(([, gs]) => gs.some((g) => g.source === 'file' && g.name === 'General notes'))
     .map(([id]) => id);
-  assert.ok(owners.some((id) => id.startsWith('general:')), `expected general:<hash> owner, got ${JSON.stringify(owners)}`);
+  assert.ok(owners.includes('part.general_tolerance'), `expected part.general_tolerance owner, got ${JSON.stringify(owners)}`);
   const stripped = withoutNotesBlock(onlyGeneral);
   assert.equal(hasGraphics(stripped), false, 'General notes graphic is dropped');
   assert.deepEqual(stripped.presentation.views, [], 'notes-only views are dropped');
-  // Saved with several part notes plus a datum: General notes (owned by general:<hash>, attributes:<hash>, part.material)
+  // Saved with several part notes plus a datum: General notes (owned by the part settings it draws, part.*)
   // is dropped, while Datum A and its non-notes view stay.
   const withDatum = writeAndScene({
     fill: { 'part.general_tolerance': 'ISO 2768-m', 'part.edges': 'Break sharp edges 0.5 max', 'part.material': 'Steel', 'datum.A': [10] },
