@@ -100,6 +100,9 @@ pub(super) fn specified_rows(
                         && same(s)
                 })
                 .cloned();
+                // A stage named alone keeps its role where no planner requirement covers just
+                // these holes (one member of a pattern): it is that stage's size, not the bore's.
+                let stage = (roles.len() == 1).then(|| roles[0].clone());
                 let size = whole.or_else(|| {
                     let feature = if selected.len() == 1 {
                         selected.first()?.clone()
@@ -112,9 +115,11 @@ pub(super) fn specified_rows(
                     let mut required = Required::new(
                         format!(
                             "dim:{feature}/{}",
-                            r.get("size_kind")
-                                .and_then(Value::as_str)
-                                .unwrap_or("bore.diameter")
+                            stage.as_deref().unwrap_or(
+                                r.get("size_kind")
+                                    .and_then(Value::as_str)
+                                    .unwrap_or("bore.diameter")
+                            )
                         ),
                         Kind::Size {
                             feature,
@@ -125,7 +130,7 @@ pub(super) fn specified_rows(
                             {
                                 "stored.length".into()
                             } else {
-                                "bore.diameter".into()
+                                stage.clone().unwrap_or_else(|| "bore.diameter".into())
                             },
                             kind: r
                                 .get("size_kind")

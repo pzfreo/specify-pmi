@@ -81,7 +81,8 @@ fn a_counterbored_holes_bore_size_is_on_its_bore_alone() {
     );
 }
 
-/// The sizes written on the part, `(nominal, tolerated, faces)`, as the saved file reads back.
+/// The sizes written on the part, `(nominal, tolerated, faces)`, as the saved file reads back,
+/// in face order.
 fn sizes(saved: &specify_pmi::part::LoadedPart) -> Vec<(f64, bool, Vec<u64>)> {
     let stated = api::analyse(saved).unwrap();
     let mut out: Vec<(f64, bool, Vec<u64>)> = stated["existing"]
@@ -101,18 +102,10 @@ fn sizes(saved: &specify_pmi::part::LoadedPart) -> Vec<(f64, bool, Vec<u64>)> {
     out
 }
 
-/// A fit answered on a counterbore's faces is that counterbore's size (#168): written on the
-/// faces named, as a ⌀26 H7, never on the bore. The ⌀16 bore keeps its size under the general
-/// tolerance, and no untoleranced ⌀26 is written beside the fitted one. The issue's part: a
-/// ⌀16 through bore (face 10) with a ⌀26 × 7 counterbore at each end (faces 6 and 7), from
-/// build123d (`Box(70, 70, 44)`, `Cylinder(8, 44)` and two `Cylinder(13, 7)` subtracted).
-#[test]
-fn a_fit_on_counterbore_faces_is_written_on_them_and_the_bore_keeps_its_size() {
-    let bare = load(
-        &common::fixtures().join("parts/counterbore_both_ends.step"),
-        None,
-    )
-    .unwrap();
+/// `fixture` written with an H7 fit added on `named`, every suggestion but the hole locations
+/// accepted: its sizes, with nothing left unwritten.
+fn with_fit(fixture: &str, named: &Value) -> Vec<(f64, bool, Vec<u64>)> {
+    let bare = load(&common::fixtures().join(fixture), None).unwrap();
     let analysis = api::analyse(&bare).unwrap();
     let suggested: Vec<&str> = analysis["table"]["rows"]
         .as_array()
@@ -122,6 +115,42 @@ fn a_fit_on_counterbore_faces_is_written_on_them_and_the_bore_keeps_its_size() {
         .filter(|r| !r["id"].as_str().unwrap().starts_with("location:"))
         .map(|r| r["id"].as_str().unwrap())
         .collect();
+    let list = json!({
+        "fill": {
+            "part.material": "Aluminium 6082-T6",
+            "part.locating": "± dimensions",
+            "extra.fit": {"faces": named, "kind": "fit", "value": "H7"},
+        },
+        "accept_suggestions": suggested,
+    });
+    let written = apply(&bare, &edits::parse_value(list).unwrap())
+        .unwrap_or_else(|f| panic!("{fixture} {named}: refused: {f:#?}"));
+    assert!(
+        written.report.not_written.is_empty(),
+        "{fixture} {named}: {:?}",
+        written.report.not_written
+    );
+    sizes(&load_bytes("saved.step", written.bytes).unwrap())
+}
+
+fn assert_sizes(got: &[(f64, bool, Vec<u64>)], expected: &[(f64, bool, Vec<u64>)], what: &str) {
+    assert_eq!(got.len(), expected.len(), "{what}: {got:?}");
+    for (g, e) in got.iter().zip(expected) {
+        assert!(
+            (g.0 - e.0).abs() < 1e-6 && g.1 == e.1 && g.2 == e.2,
+            "{what}: {got:?}, expected {expected:?}"
+        );
+    }
+}
+
+/// A fit answered on a counterbore's faces is that counterbore's size (#168): written on the
+/// faces named, as a ⌀26 H7, never on the bore. The ⌀16 bore keeps its size under the general
+/// tolerance, and no untoleranced ⌀26 is written beside the fitted one. The issue's part: a
+/// ⌀16 through bore (face 10) with a ⌀26 × 7 counterbore at each end (faces 6 and 7), from
+/// build123d (`Box(70, 70, 44)`, `Cylinder(8, 44)` and two `Cylinder(13, 7)` subtracted).
+#[test]
+fn a_fit_on_counterbore_faces_is_written_on_them_and_the_bore_keeps_its_size() {
+    let part = "parts/counterbore_both_ends.step";
     for (named, expected) in [
         (
             json!([6]),
@@ -148,22 +177,23 @@ fn a_fit_on_counterbore_faces_is_written_on_them_and_the_bore_keeps_its_size() {
             ],
         ),
     ] {
-        let list = json!({
-            "fill": {
-                "part.material": "Aluminium 6082-T6",
-                "part.locating": "± dimensions",
-                "extra.fit": {"faces": named, "kind": "fit", "value": "H7"},
-            },
-            "accept_suggestions": suggested,
-        });
-        let written = apply(&bare, &edits::parse_value(list).unwrap())
-            .unwrap_or_else(|f| panic!("{named}: refused: {f:#?}"));
-        assert!(
-            written.report.not_written.is_empty(),
-            "{named}: {:?}",
-            written.report.not_written
+        assert_sizes(
+            &with_fit(part, &named),
+            &expected,
+            &format!("fit on {named}"),
         );
-        let saved = load_bytes("saved.step", written.bytes).unwrap();
-        assert_eq!(sizes(&saved), expected, "fit on faces {named}");
     }
+}
+
+/// One fit on the counterbores of two holes of different bores (⌀8, face 8; ⌀6, face 9; each
+/// counterbored ⌀14, faces 6 and 7) is each counterbore's size, and both bores keep theirs.
+#[test]
+fn a_fit_on_two_holes_counterbores_keeps_both_bores() {
+    let got = with_fit("parts/counterbore_two_holes.step", &json!([6, 7]));
+    let expected = [
+        (14.0, true, vec![6, 7]),
+        (8.0, false, vec![8]),
+        (6.0, false, vec![9]),
+    ];
+    assert_sizes(&got, &expected, "fit on [6, 7]");
 }

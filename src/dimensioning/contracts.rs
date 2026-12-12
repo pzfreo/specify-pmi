@@ -178,6 +178,43 @@ pub(super) fn drop_general_conflicts(
     group_supports: &[Support],
     unresolved: &mut Vec<Map<String, Value>>,
 ) {
+    // A General stage diameter whose every stage face an answered size names is that answer's
+    // (#168): replaced by it, as specified-wins replaces one covering the same holes.
+    required.retain(|r| {
+        let Kind::Size { role, .. } = &r.kind else {
+            return true;
+        };
+        if r.tolerance != Tolerance::General
+            || role == "bore.diameter"
+            || !role.ends_with(".diameter")
+        {
+            return true;
+        }
+        let stage: Vec<usize> = input
+            .holes
+            .iter()
+            .filter(|h| r.covers.contains(&h.support.feature))
+            .flat_map(|h| &h.details)
+            .filter(|d| &d.role == role)
+            .flat_map(|d| d.stage.iter().copied())
+            .collect();
+        stage.is_empty()
+            || !intent.requirements.iter().any(|row| {
+                row.get("kind").and_then(Value::as_str) == Some("size")
+                    && row.get("general") != Some(&json!(true))
+                    && row.get("stored") != Some(&json!(true))
+                    && {
+                        let faces = on_covered(input, &r.covers, &ids(row, "faces"));
+                        stage.iter().all(|f| faces.contains(f))
+                            && super::specified::answered_roles(
+                                input,
+                                &r.covers.iter().cloned().collect(),
+                                &faces,
+                            )
+                            .contains(role)
+                    }
+            })
+    });
     required.retain(|r| {
         if r.tolerance != Tolerance::General { return true; }
         let requested = match &r.kind {
@@ -198,7 +235,7 @@ pub(super) fn drop_general_conflicts(
             // A size on a counterbore's or step's faces only is that stage's, not the bore's
             // (#168): the bore keeps its General diameter.
             if requested == "size" && !super::specified::answered_roles(
-                input, &r.covers.iter().cloned().collect(), &ids(row, "faces")).is_empty() {
+                input, &r.covers.iter().cloned().collect(), &on_covered(input, &r.covers, &ids(row, "faces"))).is_empty() {
                 return false;
             }
             if let Kind::Location { direction,.. } = &r.kind
@@ -226,4 +263,15 @@ pub(super) fn drop_general_conflicts(
         }
         !conflict
     });
+}
+
+/// `faces` that lie on the holes `covers` names: an answer across several holes, read for one.
+fn on_covered(input: &Input, covers: &[String], faces: &[usize]) -> Vec<usize> {
+    let mine: Vec<usize> = input
+        .holes
+        .iter()
+        .filter(|h| covers.contains(&h.support.feature))
+        .flat_map(|h| h.support.faces.iter().copied())
+        .collect();
+    faces.iter().copied().filter(|f| mine.contains(f)).collect()
 }
