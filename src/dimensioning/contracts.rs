@@ -178,6 +178,38 @@ pub(super) fn drop_general_conflicts(
     group_supports: &[Support],
     unresolved: &mut Vec<Map<String, Value>>,
 ) {
+    // A General stage diameter whose every stage face an answered size names is that answer's
+    // (#168): replaced by it, as specified-wins replaces one covering the same holes.
+    required.retain(|r| {
+        let Kind::Size { role, .. } = &r.kind else {
+            return true;
+        };
+        if r.tolerance != Tolerance::General
+            || role == "bore.diameter"
+            || !role.ends_with(".diameter")
+        {
+            return true;
+        }
+        let stage: Vec<usize> = input
+            .holes
+            .iter()
+            .filter(|h| r.covers.contains(&h.support.feature))
+            .flat_map(|h| &h.details)
+            .filter(|d| &d.role == role)
+            .flat_map(|d| d.stage.iter().copied())
+            .collect();
+        stage.is_empty()
+            || !intent.requirements.iter().any(|row| {
+                row.get("kind").and_then(Value::as_str) == Some("size")
+                    && row.get("general") != Some(&json!(true))
+                    && row.get("stored") != Some(&json!(true))
+                    && {
+                        let faces = ids(row, "faces");
+                        stage.iter().all(|f| faces.contains(f))
+                            && stage_roles(input, &faces).contains(role)
+                    }
+            })
+    });
     required.retain(|r| {
         if r.tolerance != Tolerance::General { return true; }
         let requested = match &r.kind {
@@ -195,6 +227,11 @@ pub(super) fn drop_general_conflicts(
                 || row.get("general") == Some(&json!(true)) { return false; }
             if requested == "size" && row.get("size_kind").and_then(Value::as_str)
                 .is_some_and(|kind| kind != "diameter") { return false; }
+            // A size on a counterbore's or step's faces only is that stage's, not the bore's
+            // (#168): the bore keeps its General diameter.
+            if requested == "size" && !stage_roles(input, &ids(row, "faces")).is_empty() {
+                return false;
+            }
             if let Kind::Location { direction,.. } = &r.kind
                 && let Some(reference) = support(input,&ids(row,"reference"),group_supports)
                 && let Some(plane) = input.planes.iter().find(|p| p.support == reference)
@@ -220,4 +257,16 @@ pub(super) fn drop_general_conflicts(
         }
         !conflict
     });
+}
+
+/// The stage diameters an answered size on `faces` is, read as `specified_rows` reads it: over
+/// every hole its faces touch, and empty unless all its faces are stage faces.
+fn stage_roles(input: &Input, faces: &[usize]) -> Vec<String> {
+    let holes: BTreeSet<String> = input
+        .holes
+        .iter()
+        .filter(|h| overlaps(faces, &h.support.faces))
+        .map(|h| h.support.feature.clone())
+        .collect();
+    super::specified::answered_roles(input, &holes, faces)
 }
