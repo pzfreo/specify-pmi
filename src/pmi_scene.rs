@@ -1856,6 +1856,11 @@ fn manufacturing_notation(
         let Some(meta) = metadata.get_mut(id) else {
             continue;
         };
+        // The part's process is answered by its own question (#310), as the other part
+        // settings are (`part_metadata`); its id stays the attribute's.
+        if attribute.name == crate::process::PROPERTY && attribute.on.is_none() {
+            meta["question"] = json!(crate::process::QUESTION);
+        }
         let thread = (attribute.name == "thread manufacturing")
             .then(|| semantic.pmi.threads.iter().find(|thread| {
                 matches!(attribute.on, Some(NoteOwner::Feature(feature)) if semantic.pmi.same_target(
