@@ -985,6 +985,18 @@ pub(crate) fn chosen_datums(
             },
         ));
     }
+    // One datum per face (AP242's datum_feature.WR1): two letters on one face are refused here,
+    // by name, rather than by the writer's rule check.
+    for (i, (x, d)) in out.iter().enumerate() {
+        for (y, e) in &out[i + 1..] {
+            if let Some(f) = d.faces.iter().find(|f| e.faces.contains(f)) {
+                return invalid(format!(
+                    "datum.{x} and datum.{y} are both on face {f}: a face can carry only one \
+                     datum; choose another face for one of them"
+                ));
+            }
+        }
+    }
     Ok(Datums(out))
 }
 

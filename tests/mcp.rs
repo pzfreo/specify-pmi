@@ -2935,3 +2935,116 @@ fn a_requirement_listed_before_the_datum_it_cites_is_kept() {
     drop(server);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Two datums exchanging faces in one `answer` are checked as the final state (#177): A and
+/// B are never both on one face along the way, so neither is refused nor lost.
+#[test]
+fn datums_exchanging_faces_in_one_answer_are_both_kept() {
+    let dir = scratch("datum-swap");
+    let path = dir.join("plate.step");
+    std::fs::copy(part("plate"), &path).unwrap();
+    let mut server = Server::new(std::slice::from_ref(&dir)).unwrap();
+    let opened = call(&mut server, "open", json!({"path": path}));
+    assert_eq!(opened["isError"], false, "{opened}");
+    let doc = opened["structuredContent"]["doc"].clone();
+    let first = call(
+        &mut server,
+        "answer",
+        json!({"doc": doc, "set": {"part.material": "6061-T6", "datum.A": [2], "datum.B": [1]}}),
+    );
+    assert_eq!(first["isError"], false, "{first}");
+    let swapped = call(
+        &mut server,
+        "answer",
+        json!({"doc": doc, "set": {"datum.A": [1], "datum.B": [2]}}),
+    );
+    assert_eq!(swapped["isError"], false, "{swapped}");
+    let set = swapped["structuredContent"]["set"].as_array().unwrap();
+    for (id, faces) in [("datum.A", json!([1])), ("datum.B", json!([2]))] {
+        assert!(
+            set.iter().any(|e| e["id"] == id && e["value"] == faces),
+            "{id}: {swapped}"
+        );
+    }
+    // Still one datum per face: both on face 1 is refused, and the swap is kept.
+    let both = call(
+        &mut server,
+        "answer",
+        json!({"doc": doc, "set": {"datum.B": [1]}}),
+    );
+    assert_eq!(both["isError"], true, "{both}");
+    drop(server);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Two datums given one face in one `answer` are refused, never one of them dropped (#177
+/// review); with `partial`, each id has its outcome, and a datum whose swap partner is refused
+/// goes back to its answer rather than share a face with it.
+#[test]
+fn datums_given_one_face_in_one_answer_are_refused_not_dropped() {
+    let dir = scratch("datum-one-face");
+    let path = dir.join("plate.step");
+    std::fs::copy(part("plate"), &path).unwrap();
+    let mut server = Server::new(std::slice::from_ref(&dir)).unwrap();
+    let opened = call(&mut server, "open", json!({"path": path}));
+    let doc = opened["structuredContent"]["doc"].clone();
+    let first = call(
+        &mut server,
+        "answer",
+        json!({"doc": doc, "set": {"part.material": "6061-T6", "datum.A": [2], "datum.B": [1]}}),
+    );
+    assert_eq!(first["isError"], false, "{first}");
+    // Both on face 3: refused, and A and B stay as they were.
+    let both = call(
+        &mut server,
+        "answer",
+        json!({"doc": doc, "set": {"datum.A": [3], "datum.B": [3]}}),
+    );
+    assert_eq!(both["isError"], true, "{both}");
+    let kept = |server: &mut Server| {
+        let same = call(
+            server,
+            "answer",
+            json!({"doc": doc, "partial": true, "set": {}}),
+        );
+        assert_eq!(same["isError"], false, "{same}");
+    };
+    kept(&mut server);
+    // Partial: A takes face 3, B is refused for sharing it.
+    let partial = call(
+        &mut server,
+        "answer",
+        json!({"doc": doc, "partial": true, "set": {"datum.A": [3], "datum.B": [3]}}),
+    );
+    assert_eq!(partial["isError"], false, "{partial}");
+    let outcomes = &partial["structuredContent"]["outcomes"];
+    assert_eq!(outcomes["datum.A"]["stored"], json!([3]), "{partial}");
+    assert!(outcomes["datum.B"]["refused"].is_string(), "{partial}");
+    // Partial swap whose B is refused: B keeps face 1, so A does not take it.
+    let swap = call(
+        &mut server,
+        "answer",
+        json!({"doc": doc, "partial": true, "set": {"datum.A": [1], "datum.B": [9999]}}),
+    );
+    assert_eq!(swap["isError"], false, "{swap}");
+    let outcomes = &swap["structuredContent"]["outcomes"];
+    let b = outcomes["datum.B"]["refused"].as_str().unwrap_or_default();
+    assert!(b.contains("9999"), "B's own reason: {swap}");
+    assert!(outcomes["datum.A"]["refused"].is_string(), "{swap}");
+    // A datum refused first keeps its answer when a later one takes its face (partial): it is
+    // never set aside once tried. A=[3], B=[1] here; C, given A's face, is refused for it.
+    let later = call(
+        &mut server,
+        "answer",
+        json!({"doc": doc, "partial": true, "set": {"datum.A": [9999], "datum.C": [3]}}),
+    );
+    assert_eq!(later["isError"], false, "{later}");
+    let outcomes = &later["structuredContent"]["outcomes"];
+    assert!(outcomes["datum.A"]["refused"].is_string(), "{later}");
+    assert!(
+        outcomes["datum.C"]["refused"].is_string(),
+        "A keeps face 2: {later}"
+    );
+    drop(server);
+    let _ = std::fs::remove_dir_all(&dir);
+}
