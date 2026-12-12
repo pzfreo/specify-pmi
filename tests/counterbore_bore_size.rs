@@ -238,3 +238,52 @@ fn a_fit_on_stages_of_two_roles_is_on_each_stage() {
         "no untoleranced ⌀26 beside the fitted ones: {got:?}"
     );
 }
+
+/// A fit on part of a counterbore whose cylinder is two faces (6 and 7, over a ⌀16 bore on face
+/// 8) is the whole counterbore's size (#441): one ⌀26 H7 on both faces, with no General ⌀26
+/// beside it. Built with build123d as `Box(70, 70, 30)` less `Cylinder(8, 30)`, less a ⌀26 × 7
+/// counterbore cut as two halves by OpenCascade's `BRepAlgoAPI_Cut`, unmerged.
+#[test]
+fn a_fit_on_part_of_a_split_counterbore_is_on_the_whole_stage() {
+    let fixture = "parts/counterbore_split_stage.step";
+    let expected = [(26.0, true, vec![6, 7]), (16.0, false, vec![8])];
+    assert_sizes(&with_fit(fixture, &json!([6])), &expected, "fit on [6]");
+    assert_sizes(
+        &with_fit(fixture, &json!([6, 7])),
+        &expected,
+        "fit on [6, 7]",
+    );
+}
+
+/// A fit written on two stages of one hole is reported once per stage, each with the faces it
+/// is on, not as the whole hole twice (#441). A bore's size keeps the hole's name.
+#[test]
+fn a_stage_fit_is_reported_on_its_own_faces() {
+    let bare = load(
+        &common::fixtures().join("parts/counterbore_both_ends.step"),
+        None,
+    )
+    .unwrap();
+    let list = json!({"fill": {
+        "part.material": "Aluminium 6082-T6",
+        "extra.stages": {"faces": [6, 7], "kind": "fit", "value": "H7"},
+        "extra.bore": {"faces": [10], "kind": "fit", "value": "H7"},
+    }});
+    let written = apply(&bare, &edits::parse_value(list).unwrap()).unwrap();
+    let sizes: Vec<&String> = written
+        .report
+        .written
+        .iter()
+        .filter(|w| w.starts_with('Ø'))
+        .collect();
+    assert_eq!(
+        sizes,
+        [
+            "Ø16 H7 on holes:6.7.10",
+            "Ø26 H7 on holes:6.7.10 faces [6]",
+            "Ø26 H7 on holes:6.7.10 faces [7]",
+        ],
+        "{:?}",
+        written.report.written
+    );
+}

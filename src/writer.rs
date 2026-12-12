@@ -4144,10 +4144,28 @@ fn part_pmi_observed(
             if under_general {
                 general += 1;
             } else if kind == "size" {
-                lines.written.push(format!(
-                    "{} on {}",
-                    size_label(req, planned.required.nominal)?,
+                // A stage's size (a counterbore's, a far step's) is on that stage's faces, not
+                // the whole hole the answer names: say which, so one answer written on two
+                // stages reads as two lines, not one repeated (#441).
+                let stage = matches!(&planned.required.kind,
+                    quiddity::dimensioning::Kind::Size { role, .. }
+                        if role != "bore.diameter" && role.ends_with(".diameter"));
+                let on = if stage {
+                    let mut faces: Vec<usize> = planned
+                        .supports
+                        .iter()
+                        .filter(|s| planned.required.covers.contains(&s.feature))
+                        .flat_map(|s| s.faces.iter().copied())
+                        .collect();
+                    faces.sort_unstable();
+                    faces.dedup();
+                    format!("{} faces {faces:?}", feature_name())
+                } else {
                     feature_name()
+                };
+                lines.written.push(format!(
+                    "{} on {on}",
+                    size_label(req, planned.required.nominal)?,
                 ));
             } else {
                 let how = if req.contains_key("limits") {
