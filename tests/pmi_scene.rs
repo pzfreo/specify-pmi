@@ -1946,10 +1946,14 @@ fn a_change_of_a_stated_fit_draws_the_new_fit_unsaved() {
         .scene(&loaded, Some(&analysis), Some(&answers))
         .unwrap();
     validate(&changed);
-    let fits: Vec<_> = changed["specify"]
-        .as_object()
+    // The fit is drawn once. Its bookkeeping attributes (`specify pmi origin`, `specify
+    // dimension plan`) carry its question too, as in a file that stores answers (#310), but
+    // they are no fit.
+    let fits: Vec<_> = changed["pmi"]["pmi"]["dimensions"]
+        .as_array()
         .unwrap()
-        .values()
+        .iter()
+        .map(|row| &changed["specify"][row["id"].as_str().unwrap()])
         .filter(|m| m["question"] == function)
         .collect();
     assert_eq!(fits.len(), 1, "{fits:?}");
@@ -2018,5 +2022,102 @@ fn ctc02_datum_targets_show_with_their_datum_on_their_faces() {
                 "C1 [18]", "K1 [635]"
             ]
         );
+    }
+}
+
+/// Every item of a Specify-written file's scene that has an interview status names its question
+/// (#310), from the file and live: the fit's bore diameter, the positions and the part's process
+/// with every suggestion accepted (answers stored), and part notes, the general tolerance and
+/// added tolerances written by `fill` alone (no answer stored that writes PMI, ADR P11), so a
+/// host can link each back to its row or `file_pmi` entry.
+#[test]
+fn every_item_with_a_status_names_its_question_in_a_written_files_scene() {
+    use specify_pmi::{edits, writer::apply::apply};
+    let bare = plate();
+    let analysis = api::analyse(&bare).unwrap();
+    let pattern = analysis["features"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["family"] == "hole_patterns")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let position = format!("hole.position:{pattern}");
+    let filled = ["hole.function:holes:9", position.as_str(), "part.locating"];
+    let suggested: Vec<&str> = analysis["table"]["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["state"] == "gap" && !r["suggestion"].is_null())
+        .map(|r| r["id"].as_str().unwrap())
+        .filter(|id| !id.starts_with("location:") && !filled.contains(id))
+        .collect();
+    let lists = [
+        json!({
+            "fill": {
+                "part.material": "6061-T6",
+                "part.locating": "position tolerances",
+                "hole.function:holes:9": "fit:H7",
+                position.clone(): "0.05",
+            },
+            "accept_suggestions": suggested,
+        }),
+        json!({"fill": {"part.notes": ["DEBURR ALL EDGES"]}}),
+        json!({"fill": {
+            "part.material": "6061-T6",
+            "part.general_tolerance": "ISO 2768-m",
+            "part.notes": ["DEBURR ALL EDGES"],
+        }}),
+        json!({"fill": {"extra.1": {"kind": "flatness", "faces": [1], "value": "0.02"}}}),
+        json!({"fill": {
+            "part.material": "6061-T6",
+            "part.general_tolerance": "ISO 2768-m",
+            "datum.A": [0],
+            "extra.3": {"kind": "parallelism", "faces": [1], "datums": ["A"], "value": "0.05"},
+            "hole.function:holes:9": "fit:H7",
+        }}),
+    ];
+    for list in lists {
+        let written = apply(&bare, &edits::parse_value(list.clone()).unwrap())
+            .unwrap_or_else(|f| panic!("{list}: {f:#?}"));
+        let saved = part::load_bytes("saved.step", written.bytes).unwrap();
+        let reopened = api::analyse(&saved).unwrap();
+        let scene = Scene::new(&saved).unwrap();
+        let resumed = api::with_stored(&reopened, &Map::new());
+        for (name, shown) in [
+            ("file", scene.scene(&saved, Some(&reopened), None).unwrap()),
+            (
+                "live",
+                scene
+                    .scene(&saved, Some(&reopened), Some(&resumed))
+                    .unwrap(),
+            ),
+        ] {
+            let mut statused = 0;
+            for rows in shown["pmi"]["pmi"].as_object().unwrap().values() {
+                for row in rows.as_array().into_iter().flatten() {
+                    let id = row["id"].as_str().unwrap();
+                    let meta = &shown["specify"][id];
+                    if meta.get("status").is_some() {
+                        statused += 1;
+                        assert!(
+                            meta["question"].is_string(),
+                            "{list}\n{name}: {id} has a status but no question: {meta}"
+                        );
+                    }
+                }
+            }
+            let least = if list.get("accept_suggestions").is_some() {
+                10
+            } else {
+                0
+            };
+            assert!(
+                statused > least,
+                "{list}\n{name}: {statused} items with a status"
+            );
+        }
     }
 }

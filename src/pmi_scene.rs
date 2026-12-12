@@ -1372,7 +1372,12 @@ impl Scene {
                 metadata.insert(id.clone(), meta);
             }
         }
-        if stored.is_some() {
+        // A Specify-written file (its requirements marked written by it) names its part settings
+        // and notes by their question whether or not it stores answers: a file written by `fill`
+        // alone keeps none that writes PMI (ADR P11, #310).
+        let specify_written = crate::provenance::any(doc);
+        // `of_file` (diff) reads every file the same whoever wrote it: not by the marker.
+        if stored.is_some() || (source.is_none() && !self.of_file && specify_written) {
             part_metadata(&mut semantic, &mut metadata, None)?;
             attribute_ids(&mut semantic, &mut metadata)?;
             // Drop obsolete content ids after renaming the part settings.
@@ -1470,7 +1475,22 @@ impl Scene {
 /// The feature table's question of each numbered requirement the plan does not name: the file
 /// states it, under the table's row that matches it (ADR P11, D3). Its id stays the file's.
 fn table_questions(planned: &mut Map<String, Value>, analysis: &Value) {
-    for row in analysis["table"]["rows"].as_array().into_iter().flatten() {
+    // The file's requirements on no row are named by their own table id (`file_pmi:#…`, which
+    // an edit list removes them by), so each still links back to the table (#310).
+    let table = &analysis["table"];
+    let other = table["file_pmi"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|e| json!({"id": e["id"], "requirements": [{"number": e["number"]}]}));
+    let rows: Vec<Value> = table["rows"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .cloned()
+        .chain(other)
+        .collect();
+    for row in &rows {
         for req in row["requirements"].as_array().into_iter().flatten() {
             let Some(n) = req["number"]
                 .as_str()
@@ -1856,6 +1876,11 @@ fn manufacturing_notation(
         let Some(meta) = metadata.get_mut(id) else {
             continue;
         };
+        // The part's process is answered by its own question (#310), as the other part
+        // settings are (`part_metadata`); its id stays the attribute's.
+        if attribute.name == crate::process::PROPERTY && attribute.on.is_none() {
+            meta["question"] = json!(crate::process::QUESTION);
+        }
         let thread = (attribute.name == "thread manufacturing")
             .then(|| semantic.pmi.threads.iter().find(|thread| {
                 matches!(attribute.on, Some(NoteOwner::Feature(feature)) if semantic.pmi.same_target(
