@@ -272,4 +272,23 @@ fn a_fit_on_one_counterbore_of_a_pattern_leaves_the_pattern_size_on_the_rest() {
         &expected,
         "fit on [7] of three",
     );
+    // Two holes whose ⌀26 counterbores are each two faces ([6, 7] and [8, 9], over ⌀16 bores on
+    // 10 and 11), from build123d with each counterbore cut as two unmerged half cylinders: a fit
+    // on one face of one is on that whole counterbore, and the General stays on the other.
+    let fixture = "parts/counterbore_pattern_split.step";
+    let expected = [
+        (26.0, true, vec![6, 7]),
+        (26.0, false, vec![8, 9]),
+        (16.0, false, vec![10, 11]),
+    ];
+    assert_sizes(
+        &with_fit(fixture, &json!([6])),
+        &expected,
+        "fit on [6] of a split",
+    );
+    assert_sizes(
+        &with_fit(fixture, &json!([6, 7])),
+        &expected,
+        "fit on [6, 7] of a split",
+    );
 }

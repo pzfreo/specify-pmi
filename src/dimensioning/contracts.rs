@@ -178,8 +178,8 @@ pub(super) fn drop_general_conflicts(
     group_supports: &[Support],
     unresolved: &mut Vec<Map<String, Value>>,
 ) {
-    // A General stage diameter is that of the holes whose stage faces of its role an answered
-    // size names (#168): replaced there by the answer, as specified-wins replaces one covering
+    // A General stage diameter is that of the holes whose stage of its role an answered size
+    // names (#168): replaced there by the answer, as specified-wins replaces one covering
     // the same holes. Over a pattern answered on some members only, it stays on the rest (#440).
     let answered: Vec<Vec<usize>> = intent
         .requirements
@@ -208,8 +208,10 @@ pub(super) fn drop_general_conflicts(
                 .filter(|d| &d.role == role)
                 .flat_map(|d| d.stage.iter().copied())
                 .collect();
+            // Any of them: an answer on part of a stage is written on the whole stage
+            // (`answered_roles`, `step_stages`), so it is that hole's (#441's split stages).
             !stage.is_empty()
-                && stage.iter().all(|f| {
+                && stage.iter().any(|f| {
                     answered
                         .iter()
                         .any(|faces| faces.contains(f) && stage_roles(input, faces).contains(role))
