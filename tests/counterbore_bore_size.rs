@@ -341,3 +341,34 @@ fn a_stage_fit_is_reported_on_its_own_faces() {
         written.report.written
     );
 }
+
+/// A fit on one bore of a counterbored hole pattern is that bore's alone (#443): the pattern's
+/// General bore size stays on the other members, never dropped with nothing reported, and the
+/// counterbores keep theirs.
+#[test]
+fn a_fit_on_one_bore_of_a_pattern_leaves_the_pattern_bore_size_on_the_rest() {
+    // Two holes: ⌀8 bores on faces 8 and 9, ⌀14 counterbores on 6 and 7.
+    let expected = [
+        (14.0, false, vec![6, 7]),
+        (8.0, true, vec![8]),
+        (8.0, false, vec![9]),
+    ];
+    let got = with_fit("parts/counterbore_pattern.step", &json!([8]));
+    assert_sizes(&got, &expected, "fit on [8]");
+    // Three: ⌀8 bores on 9 to 11, ⌀14 counterbores on 6 to 8; the middle bore answered.
+    let expected = [
+        (14.0, false, vec![6, 7, 8]),
+        (8.0, false, vec![9, 11]),
+        (8.0, true, vec![10]),
+    ];
+    let got = with_fit("parts/counterbore_pattern_three.step", &json!([10]));
+    assert_sizes(&got, &expected, "fit on [10] of three");
+    // Split counterbores ([6, 7] and [8, 9]) over ⌀16 bores on 10 and 11.
+    let expected = [
+        (26.0, false, vec![6, 7, 8, 9]),
+        (16.0, true, vec![10]),
+        (16.0, false, vec![11]),
+    ];
+    let got = with_fit("parts/counterbore_pattern_split.step", &json!([10]));
+    assert_sizes(&got, &expected, "fit on [10] of a split");
+}
