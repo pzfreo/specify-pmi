@@ -195,6 +195,12 @@ pub(super) fn drop_general_conflicts(
                 || row.get("general") == Some(&json!(true)) { return false; }
             if requested == "size" && row.get("size_kind").and_then(Value::as_str)
                 .is_some_and(|kind| kind != "diameter") { return false; }
+            // A size on a counterbore's or step's faces only is that stage's, not the bore's
+            // (#168): the bore keeps its General diameter.
+            if requested == "size" && !super::specified::answered_roles(
+                input, &r.covers.iter().cloned().collect(), &ids(row, "faces")).is_empty() {
+                return false;
+            }
             if let Kind::Location { direction,.. } = &r.kind
                 && let Some(reference) = support(input,&ids(row,"reference"),group_supports)
                 && let Some(plane) = input.planes.iter().find(|p| p.support == reference)

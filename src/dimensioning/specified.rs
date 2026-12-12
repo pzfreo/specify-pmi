@@ -67,57 +67,81 @@ pub(super) fn specified_rows(
                 .filter(|h| overlaps(&faces, &h.support.faces))
                 .map(|h| h.support.feature.clone())
                 .collect();
-            let whole = hole_requirements
+            let stored = r.get("stored") == Some(&json!(true));
+            let roles = if stored {
+                Vec::new()
+            } else {
+                answered_roles(input, &selected, &faces)
+            };
+            let same = |s: &Required| s.covers.iter().cloned().collect::<BTreeSet<_>>() == selected;
+            // An answer on a counterbore's or step's faces only is that stage's diameter
+            // (#168), one per stage named; any other is the bore's.
+            let staged: Vec<Required> = roles
+                .iter()
+                .filter_map(|want| {
+                    hole_requirements
+                        .iter()
+                        .find(|s| {
+                            matches!(&s.kind, Kind::Size { role, .. } if role == want) && same(s)
+                        })
+                        .cloned()
+                })
+                .collect();
+            if !staged.is_empty() && staged.len() == roles.len() {
+                staged
+            } else {
+                let whole = hole_requirements
                 .iter()
                 .find(|s| {
                     matches!(&s.kind, Kind::Size {role,kind,..} if
-                        if r.get("stored")==Some(&json!(true)) {
+                        if stored {
                             serde_json::to_value(kind).ok().as_ref()==r.get("size_kind") && r.get("nominal").and_then(Value::as_f64).is_some_and(|n|(n-s.nominal).abs()<1e-4)
                         } else {role=="bore.diameter"})
-                        && s.covers.iter().cloned().collect::<BTreeSet<_>>() == selected
+                        && same(s)
                 })
                 .cloned();
-            let size = whole.or_else(|| {
-                let feature = if selected.len() == 1 {
-                    selected.first()?.clone()
-                } else {
-                    format!(
-                        "multiple[{}]",
-                        selected.iter().cloned().collect::<Vec<_>>().join(",")
-                    )
-                };
-                let mut required = Required::new(
-                    format!(
-                        "dim:{feature}/{}",
-                        r.get("size_kind")
-                            .and_then(Value::as_str)
-                            .unwrap_or("bore.diameter")
-                    ),
-                    Kind::Size {
-                        feature,
-                        role: if r
-                            .get("size_kind")
-                            .and_then(Value::as_str)
-                            .is_some_and(|k| k != "diameter")
-                        {
-                            "stored.length".into()
-                        } else {
-                            "bore.diameter".into()
+                let size = whole.or_else(|| {
+                    let feature = if selected.len() == 1 {
+                        selected.first()?.clone()
+                    } else {
+                        format!(
+                            "multiple[{}]",
+                            selected.iter().cloned().collect::<Vec<_>>().join(",")
+                        )
+                    };
+                    let mut required = Required::new(
+                        format!(
+                            "dim:{feature}/{}",
+                            r.get("size_kind")
+                                .and_then(Value::as_str)
+                                .unwrap_or("bore.diameter")
+                        ),
+                        Kind::Size {
+                            feature,
+                            role: if r
+                                .get("size_kind")
+                                .and_then(Value::as_str)
+                                .is_some_and(|k| k != "diameter")
+                            {
+                                "stored.length".into()
+                            } else {
+                                "bore.diameter".into()
+                            },
+                            kind: r
+                                .get("size_kind")
+                                .cloned()
+                                .and_then(|v| serde_json::from_value(v).ok())
+                                .unwrap_or(shared::SizeKind::Diameter),
                         },
-                        kind: r
-                            .get("size_kind")
-                            .cloned()
-                            .and_then(|v| serde_json::from_value(v).ok())
-                            .unwrap_or(shared::SizeKind::Diameter),
-                    },
-                    r.get("nominal")?.as_f64()?,
-                    selected.len(),
-                    contract(r),
-                );
-                required.covers = selected.into_iter().collect();
-                Some(required)
-            });
-            size.into_iter().collect()
+                        r.get("nominal")?.as_f64()?,
+                        selected.len(),
+                        contract(r),
+                    );
+                    required.covers = selected.into_iter().collect();
+                    Some(required)
+                });
+                size.into_iter().collect()
+            }
         } else {
             // One location per planner support its faces lie on: a file location to a group
             // of separately recognised planes locates each of them (D8).
@@ -197,6 +221,39 @@ pub(super) fn specified_rows(
         }
     }
     undirected
+}
+
+/// The stage diameters (a counterbore's, a far step's) an answered size on `faces` of the
+/// `selected` holes measures, in the holes' order: empty unless every face is on one of them,
+/// so an answer touching the bore stays the bore's.
+pub(super) fn answered_roles(
+    input: &Input,
+    selected: &BTreeSet<String>,
+    faces: &[usize],
+) -> Vec<String> {
+    let stages: Vec<(&String, &Vec<usize>)> = input
+        .holes
+        .iter()
+        .filter(|h| selected.contains(&h.support.feature))
+        .flat_map(|h| &h.details)
+        .filter(|d| d.role.ends_with(".diameter") && d.role != "bore.diameter")
+        .filter(|d| !d.stage.is_empty())
+        .map(|d| (&d.role, &d.stage))
+        .collect();
+    if faces.is_empty()
+        || !faces
+            .iter()
+            .all(|f| stages.iter().any(|(_, s)| s.contains(f)))
+    {
+        return Vec::new();
+    }
+    let mut roles: Vec<String> = Vec::new();
+    for (role, stage) in stages {
+        if overlaps(faces, stage) && !roles.contains(role) {
+            roles.push(role.clone());
+        }
+    }
+    roles
 }
 
 /// The recognised feature size (a turned or envelope diameter) a diameter row `r` states: the

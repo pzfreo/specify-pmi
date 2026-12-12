@@ -80,3 +80,90 @@ fn a_counterbored_holes_bore_size_is_on_its_bore_alone() {
         "the ⌀{cbore_d} counterbore size is on its own cylinder {counterbore:?}: {diameters:?}"
     );
 }
+
+/// The sizes written on the part, `(nominal, tolerated, faces)`, as the saved file reads back.
+fn sizes(saved: &specify_pmi::part::LoadedPart) -> Vec<(f64, bool, Vec<u64>)> {
+    let stated = api::analyse(saved).unwrap();
+    let mut out: Vec<(f64, bool, Vec<u64>)> = stated["existing"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["type"] == "Size_Diameter")
+        .map(|e| {
+            (
+                e["value"].as_f64().unwrap(),
+                e["fit"].is_string(),
+                faces(&e["faces"]),
+            )
+        })
+        .collect();
+    out.sort_by(|a, b| a.2.cmp(&b.2));
+    out
+}
+
+/// A fit answered on a counterbore's faces is that counterbore's size (#168): written on the
+/// faces named, as a ⌀26 H7, never on the bore. The ⌀16 bore keeps its size under the general
+/// tolerance, and no untoleranced ⌀26 is written beside the fitted one. The issue's part: a
+/// ⌀16 through bore (face 10) with a ⌀26 × 7 counterbore at each end (faces 6 and 7), from
+/// build123d (`Box(70, 70, 44)`, `Cylinder(8, 44)` and two `Cylinder(13, 7)` subtracted).
+#[test]
+fn a_fit_on_counterbore_faces_is_written_on_them_and_the_bore_keeps_its_size() {
+    let bare = load(
+        &common::fixtures().join("parts/counterbore_both_ends.step"),
+        None,
+    )
+    .unwrap();
+    let analysis = api::analyse(&bare).unwrap();
+    let suggested: Vec<&str> = analysis["table"]["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["state"] == "gap" && !r["suggestion"].is_null())
+        .filter(|r| !r["id"].as_str().unwrap().starts_with("location:"))
+        .map(|r| r["id"].as_str().unwrap())
+        .collect();
+    for (named, expected) in [
+        (
+            json!([6]),
+            vec![
+                (26.0, true, vec![6]),
+                (26.0, false, vec![7]),
+                (16.0, false, vec![10]),
+            ],
+        ),
+        (
+            json!([6, 7]),
+            vec![
+                (26.0, true, vec![6]),
+                (26.0, true, vec![7]),
+                (16.0, false, vec![10]),
+            ],
+        ),
+        (
+            json!([10]),
+            vec![
+                (26.0, false, vec![6]),
+                (26.0, false, vec![7]),
+                (16.0, true, vec![10]),
+            ],
+        ),
+    ] {
+        let list = json!({
+            "fill": {
+                "part.material": "Aluminium 6082-T6",
+                "part.locating": "± dimensions",
+                "extra.fit": {"faces": named, "kind": "fit", "value": "H7"},
+            },
+            "accept_suggestions": suggested,
+        });
+        let written = apply(&bare, &edits::parse_value(list).unwrap())
+            .unwrap_or_else(|f| panic!("{named}: refused: {f:#?}"));
+        assert!(
+            written.report.not_written.is_empty(),
+            "{named}: {:?}",
+            written.report.not_written
+        );
+        let saved = load_bytes("saved.step", written.bytes).unwrap();
+        assert_eq!(sizes(&saved), expected, "fit on faces {named}");
+    }
+}
