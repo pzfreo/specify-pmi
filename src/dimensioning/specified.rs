@@ -74,21 +74,55 @@ pub(super) fn specified_rows(
                 answered_roles(input, &selected, &faces)
             };
             let same = |s: &Required| s.covers.iter().cloned().collect::<BTreeSet<_>>() == selected;
-            // An answer on a counterbore's or step's faces only is that stage's diameter
-            // (#168), one per stage named; any other is the bore's.
-            let staged: Vec<Required> = roles
-                .iter()
-                .filter_map(|want| {
-                    hole_requirements
-                        .iter()
-                        .find(|s| {
-                            matches!(&s.kind, Kind::Size { role, .. } if role == want) && same(s)
-                        })
-                        .cloned()
-                })
-                .collect();
-            if !staged.is_empty() && staged.len() == roles.len() {
-                staged
+            // An answer on a counterbore's or step's faces only is each named stage's diameter
+            // (#168), one per stage role over the holes whose stage of that role it names: the
+            // planner's own where it covers just those holes, else one stated for them, which
+            // the writer puts on each hole's stage faces. Any other answer is the bore's.
+            if !roles.is_empty() {
+                roles
+                    .iter()
+                    .filter_map(|want| {
+                        let holes: BTreeSet<String> = input
+                            .holes
+                            .iter()
+                            .filter(|h| selected.contains(&h.support.feature))
+                            .filter(|h| {
+                                h.details
+                                    .iter()
+                                    .any(|d| &d.role == want && overlaps(&faces, &d.stage))
+                            })
+                            .map(|h| h.support.feature.clone())
+                            .collect();
+                        let planned = hole_requirements.iter().find(|s| {
+                            matches!(&s.kind, Kind::Size { role, .. } if role == want)
+                                && s.covers.iter().cloned().collect::<BTreeSet<_>>() == holes
+                        });
+                        if let Some(s) = planned {
+                            return Some(s.clone());
+                        }
+                        let feature = if holes.len() == 1 {
+                            holes.first()?.clone()
+                        } else {
+                            format!(
+                                "multiple[{}]",
+                                holes.iter().cloned().collect::<Vec<_>>().join(",")
+                            )
+                        };
+                        let mut required = Required::new(
+                            format!("dim:{feature}/{want}"),
+                            Kind::Size {
+                                feature,
+                                role: want.clone(),
+                                kind: shared::SizeKind::Diameter,
+                            },
+                            r.get("nominal")?.as_f64()?,
+                            holes.len(),
+                            contract(r),
+                        );
+                        required.covers = holes.into_iter().collect();
+                        Some(required)
+                    })
+                    .collect()
             } else {
                 let whole = hole_requirements
                 .iter()
@@ -100,9 +134,6 @@ pub(super) fn specified_rows(
                         && same(s)
                 })
                 .cloned();
-                // A stage named alone keeps its role where no planner requirement covers just
-                // these holes (one member of a pattern): it is that stage's size, not the bore's.
-                let stage = (roles.len() == 1).then(|| roles[0].clone());
                 let size = whole.or_else(|| {
                     let feature = if selected.len() == 1 {
                         selected.first()?.clone()
@@ -115,11 +146,9 @@ pub(super) fn specified_rows(
                     let mut required = Required::new(
                         format!(
                             "dim:{feature}/{}",
-                            stage.as_deref().unwrap_or(
-                                r.get("size_kind")
-                                    .and_then(Value::as_str)
-                                    .unwrap_or("bore.diameter")
-                            )
+                            r.get("size_kind")
+                                .and_then(Value::as_str)
+                                .unwrap_or("bore.diameter")
                         ),
                         Kind::Size {
                             feature,
@@ -130,7 +159,7 @@ pub(super) fn specified_rows(
                             {
                                 "stored.length".into()
                             } else {
-                                stage.clone().unwrap_or_else(|| "bore.diameter".into())
+                                "bore.diameter".into()
                             },
                             kind: r
                                 .get("size_kind")

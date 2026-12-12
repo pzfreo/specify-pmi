@@ -210,3 +210,31 @@ fn a_fit_across_a_counterbore_and_a_plain_bore_keeps_the_counterbore_size() {
         "the counterbore's ⌀14 on face 6: {got:?}"
     );
 }
+
+/// One fit naming two holes' stages of different roles (⌀26 counterbore and far step on hole A,
+/// faces 6 and 8, over a ⌀16 bore on face 13; ⌀26 counterbore on hole B, face 7, over a ⌀10
+/// bore on face 9) is each stage's size: the H7 on every face named, never on a bore, and no
+/// stage size dropped (the review of #168).
+#[test]
+fn a_fit_on_stages_of_two_roles_is_on_each_stage() {
+    let got = with_fit("parts/counterbore_two_roles.step", &json!([6, 7, 8]));
+    for face in [6, 7, 8] {
+        assert!(
+            got.iter()
+                .any(|(d, fit, f)| (d - 26.0).abs() < 1e-6 && *fit && f.contains(&face)),
+            "⌀26 H7 on face {face}: {got:?}"
+        );
+    }
+    for (d, face) in [(16.0, 13), (10.0, 9)] {
+        assert!(
+            got.iter()
+                .any(|(v, _, f)| (v - d).abs() < 1e-6 && f == &vec![face]),
+            "the ⌀{d} bore on face {face}: {got:?}"
+        );
+    }
+    assert!(
+        !got.iter()
+            .any(|(d, fit, _)| (d - 26.0).abs() < 1e-6 && !fit),
+        "no untoleranced ⌀26 beside the fitted ones: {got:?}"
+    );
+}
