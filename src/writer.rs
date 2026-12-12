@@ -2074,8 +2074,9 @@ fn python_answers(doc: &Document, part: &PartDefinition) -> Vec<u64> {
 /// check of a deriving cylinder (its radius) and haecceity's cross-check of derived geometry.
 const DERIVED_POINT_NEAR: f64 = 1e-7;
 
-/// `written` with each derived geometry's point as `read` states it, where `read` has the same
-/// derived geometry (kind, deriving faces, direction) at a point within [`DERIVED_POINT_NEAR`]:
+/// `written` with each derived geometry's point and direction as `read` states them, where `read`
+/// has the same derived geometry (kind, deriving faces, the same direction) at a point within
+/// [`DERIVED_POINT_NEAR`]:
 /// the reader recomputes that point from the cylinder, so it is compared as a number, never as
 /// the reader happens to spell it (#308). Anything else is left to be reported.
 fn with_read_points(written: &PartPmi, read: &PartPmi) -> PartPmi {
@@ -2084,7 +2085,12 @@ fn with_read_points(written: &PartPmi, read: &PartPmi) -> PartPmi {
         let near = read.derived_geometry.iter().find(|r| {
             r.kind == d.kind
                 && r.deriving_faces == d.deriving_faces
-                && r.direction == d.direction
+                // A unit vector, read back as the reader spells it ("0" for "0."): as numbers.
+                && r.direction
+                    .0
+                    .iter()
+                    .zip(&d.direction.0)
+                    .all(|(a, b)| (a.to_f64() - b.to_f64()).abs() <= 1e-12)
                 && r.point
                     .iter()
                     .zip(&d.point)
@@ -2092,6 +2098,7 @@ fn with_read_points(written: &PartPmi, read: &PartPmi) -> PartPmi {
         });
         if let Some(r) = near {
             d.point = r.point.clone();
+            d.direction = r.direction.clone();
         }
     }
     out
