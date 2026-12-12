@@ -1108,10 +1108,76 @@ impl Server {
         let mut changed = Vec::new();
         let mut refused = Map::new();
         let mut refused_drafts = BTreeMap::new();
+        // A datum this call moves is set aside while another datum of the call takes its face,
+        // so a swap (A and B exchanging faces) is checked as the final state, not refused
+        // halfway as two datums on one face (#177). A refused datum gets its earlier answer back.
+        let mut earlier: Map<String, Value> = Map::new();
+        // The datums this call has taken, which a refused one's rollback may move back.
+        let mut taken: Vec<String> = Vec::new();
+        let before = trial.clone();
+        // The datums this call has tried (taken, refused or rolled back): only one not yet
+        // tried is set aside, so none loses its answer to a later one.
+        let mut tried: Vec<String> = Vec::new();
         for (id, given) in datums_first(&set) {
+            if is_datum(id) {
+                for other in set
+                    .keys()
+                    .filter(|o| *o != id && is_datum(o) && !tried.contains(o))
+                {
+                    // A stored decision is still cleared before it is replaced (`try_answer`).
+                    if stored_decision(&analysis, other).is_none()
+                        && trial.get(other).is_some_and(|v| shares_face(v, given))
+                        && let Some(value) = trial.remove(other)
+                    {
+                        earlier.insert(other.clone(), value);
+                    }
+                }
+            }
+            if is_datum(id) {
+                tried.push(id.clone());
+            }
             match try_answer(&analysis, &mut trial, id, given) {
-                Ok(entry) => changed.push(entry),
+                Ok(entry) => {
+                    if is_datum(id) {
+                        taken.push(id.clone());
+                    }
+                    changed.push(entry);
+                }
                 Err(e) => {
+                    if let Some(value) = earlier.get(id) {
+                        trial.insert(id.clone(), value.clone());
+                        // A datum this call moved onto the face it keeps goes back too.
+                        let mut back = vec![(id.clone(), value.clone())];
+                        while let Some((kept, faces)) = back.pop() {
+                            let moved: Vec<String> = taken
+                                .iter()
+                                .filter(|t| {
+                                    **t != kept
+                                        && trial.get(*t).is_some_and(|v| shares_face(v, &faces))
+                                })
+                                .cloned()
+                                .collect();
+                            for t in moved {
+                                taken.retain(|x| *x != t);
+                                changed.retain(|c| c["id"].as_str() != Some(t.as_str()));
+                                refused.insert(
+                                    t.clone(),
+                                    json!({"refused": format!(
+                                        "{t} takes {kept}'s face, and {kept}'s new answer was refused"
+                                    )}),
+                                );
+                                match before.get(&t) {
+                                    Some(v) => {
+                                        trial.insert(t.clone(), v.clone());
+                                        back.push((t.clone(), v.clone()));
+                                    }
+                                    None => {
+                                        trial.remove(&t);
+                                    }
+                                }
+                            }
+                        }
+                    }
                     if session::stated_row(&analysis, id).is_some()
                         || stored_decision(&analysis, id).is_some()
                     {
@@ -1785,6 +1851,21 @@ fn stored_decision<'a>(analysis: &'a Value, id: &str) -> Option<(&'a Value, &'st
     } else {
         None
     }
+}
+
+fn is_datum(id: &str) -> bool {
+    id.len() == "datum.A".len() && id.starts_with("datum.")
+}
+
+/// Whether two datum answers (lists of faces) have a face in common.
+fn shares_face(a: &Value, b: &Value) -> bool {
+    let faces = |v: &Value| -> Vec<i64> {
+        v.as_array()
+            .map(|items| items.iter().filter_map(Value::as_i64).collect())
+            .unwrap_or_default()
+    };
+    let b = faces(b);
+    faces(a).iter().any(|f| b.contains(f))
 }
 
 /// `answers` in their order, datums first: a requirement is checked with the datums the same
