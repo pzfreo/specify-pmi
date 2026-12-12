@@ -1112,9 +1112,15 @@ impl Server {
         // so a swap (A and B exchanging faces) is checked as the final state, not refused
         // halfway as two datums on one face (#177). A refused datum gets its earlier answer back.
         let mut earlier: Map<String, Value> = Map::new();
+        // The datums this call has already taken: never set aside again.
+        let mut taken: Vec<String> = Vec::new();
+        let before = trial.clone();
         for (id, given) in datums_first(&set) {
             if is_datum(id) {
-                for other in set.keys().filter(|o| *o != id && is_datum(o)) {
+                for other in set
+                    .keys()
+                    .filter(|o| *o != id && is_datum(o) && !taken.contains(o))
+                {
                     // A stored decision is still cleared before it is replaced (`try_answer`).
                     if stored_decision(&analysis, other).is_none()
                         && trial.get(other).is_some_and(|v| shares_face(v, given))
@@ -1125,10 +1131,46 @@ impl Server {
                 }
             }
             match try_answer(&analysis, &mut trial, id, given) {
-                Ok(entry) => changed.push(entry),
+                Ok(entry) => {
+                    if is_datum(id) {
+                        taken.push(id.clone());
+                    }
+                    changed.push(entry);
+                }
                 Err(e) => {
                     if let Some(value) = earlier.get(id) {
                         trial.insert(id.clone(), value.clone());
+                        // A datum this call moved onto the face it keeps goes back too.
+                        let mut back = vec![(id.clone(), value.clone())];
+                        while let Some((kept, faces)) = back.pop() {
+                            let moved: Vec<String> = taken
+                                .iter()
+                                .filter(|t| {
+                                    **t != kept
+                                        && trial.get(*t).is_some_and(|v| shares_face(v, &faces))
+                                })
+                                .cloned()
+                                .collect();
+                            for t in moved {
+                                taken.retain(|x| *x != t);
+                                changed.retain(|c| c["id"].as_str() != Some(t.as_str()));
+                                refused.insert(
+                                    t.clone(),
+                                    json!({"refused": format!(
+                                        "{t} takes {kept}'s face, and {kept}'s new answer was refused"
+                                    )}),
+                                );
+                                match before.get(&t) {
+                                    Some(v) => {
+                                        trial.insert(t.clone(), v.clone());
+                                        back.push((t.clone(), v.clone()));
+                                    }
+                                    None => {
+                                        trial.remove(&t);
+                                    }
+                                }
+                            }
+                        }
                     }
                     if session::stated_row(&analysis, id).is_some()
                         || stored_decision(&analysis, id).is_some()
