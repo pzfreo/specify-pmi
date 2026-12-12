@@ -211,10 +211,12 @@ try {
     await check(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
     await check(page.getByRole('button', { name: 'Answers (JSON)', exact: true })).toHaveCount(0);
     await check(page.locator('.pmi-lab-panel')).toContainText('6061-T6');
+    onlyLocal(requests, shown.url);
+    // Closed first (#367): the page goes on asking the stopped command until it is closed, and a
+    // refusal logged while it closes is the stop's too.
+    await context.close();
     problems.splice(beforeStop, problems.length - beforeStop,
       ...problems.slice(beforeStop).filter(p => !/^console: .*net::ERR_CONNECTION_REFUSED$/.test(p)));
-    onlyLocal(requests, shown.url);
-    await context.close();
   }
 
   // Agent edits on two parts are pending in the same bar. The page can save, undo and discard them.
