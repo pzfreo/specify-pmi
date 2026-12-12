@@ -238,3 +238,38 @@ fn a_fit_on_stages_of_two_roles_is_on_each_stage() {
         "no untoleranced ⌀26 beside the fitted ones: {got:?}"
     );
 }
+
+/// A fit on one counterbore of a hole pattern is that counterbore's alone (#440): the pattern's
+/// General counterbore size stays on the other members only, never on the face answered beside
+/// the fit, and every bore keeps its size. Two holes (⌀8 bores, faces 8 and 9, counterbored ⌀14,
+/// faces 6 and 7, at x = ±30), recognised as one pattern.
+#[test]
+fn a_fit_on_one_counterbore_of_a_pattern_leaves_the_pattern_size_on_the_rest() {
+    let fixture = "parts/counterbore_pattern.step";
+    let expected = [
+        (14.0, true, vec![6]),
+        (14.0, false, vec![7]),
+        (8.0, false, vec![8, 9]),
+    ];
+    assert_sizes(&with_fit(fixture, &json!([6])), &expected, "fit on [6]");
+    let expected = [(14.0, true, vec![6, 7]), (8.0, false, vec![8, 9])];
+    assert_sizes(
+        &with_fit(fixture, &json!([6, 7])),
+        &expected,
+        "fit on [6, 7]",
+    );
+    // Three holes (⌀8 bores, faces 9 to 11, counterbored ⌀14, faces 6 to 8, from build123d:
+    // `Box(120, 40, 12)` less `Cylinder(4, 12)` and a 4 deep `Cylinder(7, 4)` at x = -40, 0, 40):
+    // the General stays on the two counterbores not answered.
+    let fixture = "parts/counterbore_pattern_three.step";
+    let expected = [
+        (14.0, false, vec![6, 8]),
+        (14.0, true, vec![7]),
+        (8.0, false, vec![9, 10, 11]),
+    ];
+    assert_sizes(
+        &with_fit(fixture, &json!([7])),
+        &expected,
+        "fit on [7] of three",
+    );
+}
