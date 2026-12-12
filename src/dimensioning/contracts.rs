@@ -178,9 +178,20 @@ pub(super) fn drop_general_conflicts(
     group_supports: &[Support],
     unresolved: &mut Vec<Map<String, Value>>,
 ) {
-    // A General stage diameter whose every stage face an answered size names is that answer's
-    // (#168): replaced by it, as specified-wins replaces one covering the same holes.
-    required.retain(|r| {
+    // A General stage diameter is that of the holes whose stage faces of its role an answered
+    // size names (#168): replaced there by the answer, as specified-wins replaces one covering
+    // the same holes. Over a pattern answered on some members only, it stays on the rest (#440).
+    let answered: Vec<Vec<usize>> = intent
+        .requirements
+        .iter()
+        .filter(|row| {
+            row.get("kind").and_then(Value::as_str) == Some("size")
+                && row.get("general") != Some(&json!(true))
+                && row.get("stored") != Some(&json!(true))
+        })
+        .map(|row| ids(row, "faces"))
+        .collect();
+    required.retain_mut(|r| {
         let Kind::Size { role, .. } = &r.kind else {
             return true;
         };
@@ -190,25 +201,48 @@ pub(super) fn drop_general_conflicts(
         {
             return true;
         }
-        let stage: Vec<usize> = input
+        let named = |hole: &&shared::Hole| {
+            let stage: Vec<usize> = hole
+                .details
+                .iter()
+                .filter(|d| &d.role == role)
+                .flat_map(|d| d.stage.iter().copied())
+                .collect();
+            !stage.is_empty()
+                && stage.iter().all(|f| {
+                    answered
+                        .iter()
+                        .any(|faces| faces.contains(f) && stage_roles(input, faces).contains(role))
+                })
+        };
+        let covered: Vec<&shared::Hole> = input
             .holes
             .iter()
             .filter(|h| r.covers.contains(&h.support.feature))
-            .flat_map(|h| &h.details)
-            .filter(|d| &d.role == role)
-            .flat_map(|d| d.stage.iter().copied())
             .collect();
-        stage.is_empty()
-            || !intent.requirements.iter().any(|row| {
-                row.get("kind").and_then(Value::as_str) == Some("size")
-                    && row.get("general") != Some(&json!(true))
-                    && row.get("stored") != Some(&json!(true))
-                    && {
-                        let faces = ids(row, "faces");
-                        stage.iter().all(|f| faces.contains(f))
-                            && stage_roles(input, &faces).contains(role)
-                    }
-            })
+        let rest: Vec<String> = covered
+            .iter()
+            .filter(|h| !named(h))
+            .map(|h| h.support.feature.clone())
+            .collect();
+        if rest.is_empty() {
+            return false;
+        }
+        if rest.len() < covered.len() {
+            // Its own group, as `specified_rows` names one: the pattern's (shared with the
+            // pattern's other sizes) would carry the narrowed members for them all.
+            let narrowed = if rest.len() == 1 {
+                rest[0].clone()
+            } else {
+                format!("multiple[{}]", rest.join(","))
+            };
+            if let Kind::Size { feature, .. } = &mut r.kind {
+                *feature = narrowed;
+            }
+            r.count = rest.len();
+            r.covers = rest;
+        }
+        true
     });
     required.retain(|r| {
         if r.tolerance != Tolerance::General { return true; }
