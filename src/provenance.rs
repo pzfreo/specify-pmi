@@ -29,6 +29,12 @@ fn description_target(entity: &RawEntity) -> Option<u64> {
         .or_else(|| description_target_with(entity, CALLER_ATTRIBUTE))
 }
 
+/// Whether Specify wrote anything in `doc`: any item carries its marker.
+pub(crate) fn any(doc: &Document) -> bool {
+    doc.iter()
+        .any(|(_, e)| description_target_with(e, MARKER).is_some())
+}
+
 pub(crate) fn caller_attribute(doc: &Document, ids: &[u64]) -> bool {
     ids.iter().any(|&id| {
         doc.referrers(id).iter().any(|r| {
