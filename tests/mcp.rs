@@ -3031,6 +3031,20 @@ fn datums_given_one_face_in_one_answer_are_refused_not_dropped() {
     let b = outcomes["datum.B"]["refused"].as_str().unwrap_or_default();
     assert!(b.contains("9999"), "B's own reason: {swap}");
     assert!(outcomes["datum.A"]["refused"].is_string(), "{swap}");
+    // A datum refused first keeps its answer when a later one takes its face (partial): it is
+    // never set aside once tried. A=[3], B=[1] here; C, given A's face, is refused for it.
+    let later = call(
+        &mut server,
+        "answer",
+        json!({"doc": doc, "partial": true, "set": {"datum.A": [9999], "datum.C": [3]}}),
+    );
+    assert_eq!(later["isError"], false, "{later}");
+    let outcomes = &later["structuredContent"]["outcomes"];
+    assert!(outcomes["datum.A"]["refused"].is_string(), "{later}");
+    assert!(
+        outcomes["datum.C"]["refused"].is_string(),
+        "A keeps face 2: {later}"
+    );
     drop(server);
     let _ = std::fs::remove_dir_all(&dir);
 }

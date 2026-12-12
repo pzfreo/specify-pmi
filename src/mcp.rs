@@ -1112,14 +1112,17 @@ impl Server {
         // so a swap (A and B exchanging faces) is checked as the final state, not refused
         // halfway as two datums on one face (#177). A refused datum gets its earlier answer back.
         let mut earlier: Map<String, Value> = Map::new();
-        // The datums this call has already taken: never set aside again.
+        // The datums this call has taken, which a refused one's rollback may move back.
         let mut taken: Vec<String> = Vec::new();
         let before = trial.clone();
+        // The datums this call has tried (taken, refused or rolled back): only one not yet
+        // tried is set aside, so none loses its answer to a later one.
+        let mut tried: Vec<String> = Vec::new();
         for (id, given) in datums_first(&set) {
             if is_datum(id) {
                 for other in set
                     .keys()
-                    .filter(|o| *o != id && is_datum(o) && !taken.contains(o))
+                    .filter(|o| *o != id && is_datum(o) && !tried.contains(o))
                 {
                     // A stored decision is still cleared before it is replaced (`try_answer`).
                     if stored_decision(&analysis, other).is_none()
@@ -1129,6 +1132,9 @@ impl Server {
                         earlier.insert(other.clone(), value);
                     }
                 }
+            }
+            if is_datum(id) {
+                tried.push(id.clone());
             }
             match try_answer(&analysis, &mut trial, id, given) {
                 Ok(entry) => {
