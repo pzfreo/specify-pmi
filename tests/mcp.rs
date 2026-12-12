@@ -3048,3 +3048,76 @@ fn datums_given_one_face_in_one_answer_are_refused_not_dropped() {
     drop(server);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A datum rolled back in `answer` goes back to its earlier face, and a later datum of the same
+/// call that wants that face is refused for it, so no two datums end on one face and none is
+/// lost (#442; the rollback is #177's). A=[2], B=[1], C=[3]: A takes B's face, setting B aside;
+/// B's new answer is refused, so B gets [1] back and A goes back to [2]; C, given [2], is refused.
+#[test]
+fn a_datum_rolled_back_keeps_its_face_from_a_later_datum() {
+    let dir = scratch("datum-rollback-later");
+    let path = dir.join("plate.step");
+    std::fs::copy(part("plate"), &path).unwrap();
+    let mut server = Server::new(std::slice::from_ref(&dir)).unwrap();
+    let opened = call(&mut server, "open", json!({"path": path}));
+    let doc = opened["structuredContent"]["doc"].clone();
+    let first = call(
+        &mut server,
+        "answer",
+        json!({"doc": doc, "set": {"part.material": "6061-T6",
+            "datum.A": [2], "datum.B": [1], "datum.C": [3]}}),
+    );
+    assert_eq!(first["isError"], false, "{first}");
+    // The datums stored, from every change since the session opened.
+    let stored = |server: &mut Server| {
+        let changes = call(server, "changes", json!({"doc": doc, "since": 0}));
+        let mut answers = Map::new();
+        for c in changes["structuredContent"]["changes"].as_array().unwrap() {
+            for id in c["cleared"].as_array().into_iter().flatten() {
+                answers.remove(id.as_str().unwrap());
+            }
+            for (id, value) in c["set"].as_object().into_iter().flatten() {
+                answers.insert(id.clone(), value.clone());
+            }
+        }
+        ["datum.A", "datum.B", "datum.C"].map(|id| answers.get(id).cloned())
+    };
+    let given = [Some(json!([2])), Some(json!([1])), Some(json!([3]))];
+    assert_eq!(stored(&mut server), given);
+    let set = json!({"datum.A": [1], "datum.B": [9999], "datum.C": [2]});
+    // Whole: refused, nothing changes.
+    let whole = call(&mut server, "answer", json!({"doc": doc, "set": set}));
+    assert_eq!(whole["isError"], true, "{whole}");
+    assert_eq!(stored(&mut server), given);
+    // Partial: each is refused with its own reason, and every datum keeps its face.
+    let partial = call(
+        &mut server,
+        "answer",
+        json!({"doc": doc, "partial": true, "set": set}),
+    );
+    assert_eq!(partial["isError"], false, "{partial}");
+    let outcomes = &partial["structuredContent"]["outcomes"];
+    let reason = |id: &str| {
+        outcomes[id]["refused"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string()
+    };
+    assert!(reason("datum.B").contains("9999"), "{partial}");
+    assert!(
+        reason("datum.A").contains("datum.B"),
+        "A's rollback: {partial}"
+    );
+    assert!(!reason("datum.C").is_empty(), "C wants A's face: {partial}");
+    assert!(
+        partial["structuredContent"]["set"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|e| !e["id"].as_str().unwrap_or("").starts_with("datum.")),
+        "no datum reported set: {partial}"
+    );
+    assert_eq!(stored(&mut server), given);
+    drop(server);
+    let _ = std::fs::remove_dir_all(&dir);
+}
