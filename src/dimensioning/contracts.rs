@@ -204,14 +204,9 @@ pub(super) fn drop_general_conflicts(
                     && row.get("general") != Some(&json!(true))
                     && row.get("stored") != Some(&json!(true))
                     && {
-                        let faces = on_covered(input, &r.covers, &ids(row, "faces"));
+                        let faces = ids(row, "faces");
                         stage.iter().all(|f| faces.contains(f))
-                            && super::specified::answered_roles(
-                                input,
-                                &r.covers.iter().cloned().collect(),
-                                &faces,
-                            )
-                            .contains(role)
+                            && stage_roles(input, &faces).contains(role)
                     }
             })
     });
@@ -234,8 +229,7 @@ pub(super) fn drop_general_conflicts(
                 .is_some_and(|kind| kind != "diameter") { return false; }
             // A size on a counterbore's or step's faces only is that stage's, not the bore's
             // (#168): the bore keeps its General diameter.
-            if requested == "size" && !super::specified::answered_roles(
-                input, &r.covers.iter().cloned().collect(), &on_covered(input, &r.covers, &ids(row, "faces"))).is_empty() {
+            if requested == "size" && !stage_roles(input, &ids(row, "faces")).is_empty() {
                 return false;
             }
             if let Kind::Location { direction,.. } = &r.kind
@@ -265,13 +259,14 @@ pub(super) fn drop_general_conflicts(
     });
 }
 
-/// `faces` that lie on the holes `covers` names: an answer across several holes, read for one.
-fn on_covered(input: &Input, covers: &[String], faces: &[usize]) -> Vec<usize> {
-    let mine: Vec<usize> = input
+/// The stage diameters an answered size on `faces` is, read as `specified_rows` reads it: over
+/// every hole its faces touch, and empty unless all its faces are stage faces.
+fn stage_roles(input: &Input, faces: &[usize]) -> Vec<String> {
+    let holes: BTreeSet<String> = input
         .holes
         .iter()
-        .filter(|h| covers.contains(&h.support.feature))
-        .flat_map(|h| h.support.faces.iter().copied())
+        .filter(|h| overlaps(faces, &h.support.faces))
+        .map(|h| h.support.feature.clone())
         .collect();
-    faces.iter().copied().filter(|f| mine.contains(f)).collect()
+    super::specified::answered_roles(input, &holes, faces)
 }

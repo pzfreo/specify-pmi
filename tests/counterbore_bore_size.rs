@@ -112,8 +112,8 @@ fn with_fit(fixture: &str, named: &Value) -> Vec<(f64, bool, Vec<u64>)> {
         .unwrap()
         .iter()
         .filter(|r| r["state"] == "gap" && !r["suggestion"].is_null())
-        .filter(|r| !r["id"].as_str().unwrap().starts_with("location:"))
         .map(|r| r["id"].as_str().unwrap())
+        .filter(|id| !id.starts_with("location:") && !id.starts_with("hole.position:"))
         .collect();
     let list = json!({
         "fill": {
@@ -196,4 +196,17 @@ fn a_fit_on_two_holes_counterbores_keeps_both_bores() {
         (6.0, false, vec![9]),
     ];
     assert_sizes(&got, &expected, "fit on [6, 7]");
+}
+
+/// One fit across a counterbore (⌀14, face 6, over a ⌀8 bore on face 8) and another hole's plain
+/// ⌀14 bore (face 7) is not a stage answer: the counterbore's own ⌀14 is never dropped as
+/// replaced by it (the review of #168).
+#[test]
+fn a_fit_across_a_counterbore_and_a_plain_bore_keeps_the_counterbore_size() {
+    let got = with_fit("parts/counterbore_and_plain_hole.step", &json!([6, 7]));
+    assert!(
+        got.iter()
+            .any(|(d, _, f)| (d - 14.0).abs() < 1e-6 && f.contains(&6)),
+        "the counterbore's ⌀14 on face 6: {got:?}"
+    );
 }
