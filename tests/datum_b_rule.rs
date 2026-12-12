@@ -409,8 +409,9 @@ fn saved_with_a_on_a_flat_face_refuses_a_requirement_citing_b() {
 
 #[test]
 fn bare_face_the_primary_on_its_toleranced_face_stays_and_is_warned() {
-    // A is not asked empty for it (every frame would go with it): A stays on the plate's face 2,
-    // and the requirement on A's own face is warned as measured from itself.
+    // A is not asked empty for it (every frame would go with it): the plan keeps A on the plate's
+    // face 2 and warns of the requirement on A's own face. The panel (api::questions) and Save
+    // refuse it (the_panel_refuses_a_default_on_the_face_toleranced_as_save_does, #381).
     let a = api::analyse(&fixture("parts/plate.step")).unwrap();
     let given = map(json!({"part.material": "Steel",
         "extra.p": {"faces": [2], "kind": "parallelism", "value": "0.05", "datums": ["A"]}}));
@@ -655,4 +656,52 @@ fn problems_say_save_brings_b_on_a_file_with_pmi_in_either_answer_form() {
         "measured from datum B, which has no faces yet"
     ));
     assert!(!warned(&back, &alone, "Save will add datum B"));
+}
+
+/// The panel refuses what Save refuses (#381), with Save's reason: a requirement citing a datum
+/// whose default is the face it tolerances, A (kept by the plan) and C (asked empty) alike.
+#[test]
+fn the_panel_refuses_a_default_on_the_face_toleranced_as_save_does() {
+    let a = api::analyse(&fixture("parts/plate.step")).unwrap();
+    for (extra, letter) in [
+        (
+            json!({"faces": [2], "kind": "parallelism", "value": "0.05", "datums": ["A"]}),
+            "A",
+        ),
+        (
+            json!({"faces": [0], "kind": "perpendicularity", "value": "0.05", "datums": ["C"]}),
+            "C",
+        ),
+    ] {
+        let given = map(json!({"part.material": "Steel", "extra.p": extra}));
+        let reason = format!(
+            "extra.p: datum {letter}'s default face is the face being toleranced; choose datum.{letter}"
+        );
+        for refusal in [
+            api::questions(&a, &given).map(|_| ()),
+            api::review(&a, &given).map(|_| ()),
+        ] {
+            match refusal {
+                Err(api::Error::Rules(specify_pmi::rules::Error::Invalid(message))) => {
+                    assert_eq!(message, reason)
+                }
+                other => panic!("{letter}: not refused: {other:?}"),
+            }
+        }
+    }
+}
+
+/// A datum the person gives is their choice: the panel accepts the requirement on it and warns,
+/// as Save writes it.
+#[test]
+fn the_panel_accepts_a_given_datum_on_the_face_toleranced_and_warns() {
+    let a = api::analyse(&fixture("parts/plate.step")).unwrap();
+    let given = map(json!({"part.material": "Steel", "datum.A": [2],
+        "extra.p": {"faces": [2], "kind": "parallelism", "value": "0.05", "datums": ["A"]}}));
+    assert!(api::review(&a, &given).is_ok());
+    assert!(warned(
+        &a,
+        &given,
+        "on datum A's own faces, so it is measured from itself"
+    ));
 }

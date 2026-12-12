@@ -661,8 +661,13 @@ fn unresolved_datums(reading: &existing::Reading) -> impl Iterator<Item = String
 }
 
 /// Every question the part needs, given the answers so far.
+///
+/// A requirement Save would refuse as measured from itself (its datum's default is the face it
+/// tolerances) is refused here too, with Save's reason, so it is never offered (#381).
 pub fn questions(analysis: &Value, answers: &Map<String, Value>) -> Result<Vec<Question>> {
-    Ok(rules::questions(analysis, answers)?)
+    let questions = rules::questions(analysis, answers)?;
+    rules::datums::refuse_on_toleranced(&questions, answers)?;
+    Ok(questions)
 }
 
 /// The front end's review: presented questions (including diameter and depth), open

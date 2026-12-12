@@ -2894,3 +2894,44 @@ fn reopening_an_original_with_a_saved_copy_refuses_an_unchanged_save() {
         "steel"
     );
 }
+
+/// A requirement listed before the datum it cites (#381): the datum is given in the same call, so
+/// the requirement is not refused as measured from that datum's default face, and is kept,
+/// whether it comes from an answers file or from `answer`'s `set`.
+#[test]
+fn a_requirement_listed_before_the_datum_it_cites_is_kept() {
+    let dir = scratch("extra-before-datum");
+    let path = dir.join("plate.step");
+    std::fs::copy(part("plate"), &path).unwrap();
+    let extra = json!({"faces": [2], "kind": "parallelism", "value": "0.05", "datums": ["A"]});
+    // serde_json keeps the order given (preserve_order): the requirement first.
+    let answers = dir.join("answers.json");
+    std::fs::write(
+        &answers,
+        r#"{"part.material": "Steel", "extra.p": {"faces": [2], "kind": "parallelism", "value": "0.05", "datums": ["A"]}, "datum.A": [2]}"#,
+    )
+    .unwrap();
+    let mut server = Server::new(std::slice::from_ref(&dir)).unwrap();
+    let opened = call(
+        &mut server,
+        "open",
+        json!({"path": path, "answers_file": answers}),
+    );
+    assert_eq!(opened["isError"], false, "{opened}");
+    let opened = &opened["structuredContent"];
+    assert!(
+        opened
+            .get("refused")
+            .is_none_or(|r| r.get("extra.p").is_none()),
+        "{opened}"
+    );
+    assert_eq!(opened["answered"], 3, "{opened}");
+    let doc = &opened["doc"];
+    let mut set = Map::new();
+    set.insert("extra.r".into(), extra);
+    set.insert("datum.A".into(), json!([2]));
+    let answered = call(&mut server, "answer", json!({"doc": doc, "set": set}));
+    assert_eq!(answered["isError"], false, "{answered}");
+    drop(server);
+    let _ = std::fs::remove_dir_all(&dir);
+}
