@@ -2477,3 +2477,45 @@ fn part_at(part: &LoadedPart, dir: &Path) -> LoadedPart {
     std::fs::write(&path, part.bytes.as_slice()).unwrap();
     load(&path, None).unwrap()
 }
+
+/// Two datums answered on one face are refused by name before anything is written (#177): the
+/// writer's own refusal named an entity number and an EXPRESS rule. Datum A given on B's
+/// default face moves B, so the defaults never put two letters on one face.
+#[test]
+fn two_datums_on_one_face_are_refused_by_name() {
+    let part = plate();
+    let analysis = api::analyse(&part).unwrap();
+    let material = map(json!({"part.material": "6061-T6"}));
+    let base = specify_pmi::rules::with_all_defaults(&analysis, &material).unwrap();
+    let (a, b) = (base["datum.A"].clone(), base["datum.B"].clone());
+    let both = map(json!({"part.material": "6061-T6", "datum.A": a, "datum.B": a}));
+    let face = a[0].as_i64().unwrap();
+    for refused in [
+        api::questions(&analysis, &both).map(|_| ()),
+        api::review(&analysis, &both).map(|_| ()),
+        api::apply(&analysis, &both, true).map(|_| ()),
+    ] {
+        let message = refused.unwrap_err().to_string();
+        assert!(
+            message.contains(&format!("datum.A and datum.B are both on face {face}")),
+            "{message}"
+        );
+    }
+    let answers = map(json!({"part.material": "6061-T6", "datum.A": b}));
+    let all = specify_pmi::rules::with_all_defaults(&analysis, &answers).unwrap();
+    let bytes = write(&part, &all, true);
+    let (t, _) = table(&load_bytes("plate.step", bytes).unwrap());
+    let faces: Vec<&Value> = ["A", "B", "C"]
+        .iter()
+        .map(|x| {
+            let r = row(&t, &format!("datum.{x}"));
+            assert_eq!(r["state"], "stated", "datum.{x}: {r}");
+            &r["faces"]
+        })
+        .collect();
+    assert_eq!(faces[0], &b, "A as given: {all:?}");
+    assert!(
+        faces[1] != faces[0] && faces[2] != faces[0] && faces[1] != faces[2],
+        "{faces:?}"
+    );
+}
