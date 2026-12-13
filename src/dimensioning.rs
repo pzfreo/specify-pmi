@@ -406,6 +406,7 @@ pub(crate) fn apply(
         .retain(|p| !p.support.feature.starts_with("plane:"));
     // Sizes stated to the planner only to retire its General size there; not written from
     // the plan (the answer row, or the thread or knurl, states them).
+    specified::narrow_to_fits(&input, intent);
     let mut told = BTreeSet::new();
     let undirected = specified::specified_rows(
         &mut input,
