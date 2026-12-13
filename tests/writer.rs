@@ -1025,6 +1025,10 @@ fn a_nist_part_keeps_all_its_pmi() {
         "datum.C.control",
         // The rectangle of four Ø25 holes has no position in NIST's PMI (as main's table asks).
         "hole.position",
+        // NIST sizes one of its four Ø25 holes (⌀25 ±0.15 on 91 and 92): that hole's alone
+        // (#449, Paul), so the rectangle's function is asked for the other three. Before #449
+        // the one callout stated it for all four and this was not asked.
+        "hole.function",
         // NIST's PMI states no process. Drawing choices are optional settings.
         "part.process",
         "part.units",
@@ -1051,9 +1055,12 @@ fn a_nist_part_keeps_all_its_pmi() {
             // plan's 31 general rows, the same rows main's table offered (by located faces;
             // 13-17, 105-108 and 106-109 now from the other end). P11 keeps the 12 imported
             // dimensions.
-            "position 1 on hole_patterns.rectangle:0.1.91.92.93.94.95.96",
+            // The rectangle's function, asked for the three holes NIST does not size (#449),
+            // takes its clearance suggestion: ⌀25 H11 there, and the position at MMC.
+            "position 1 MMC on hole_patterns.rectangle:0.1.91.92.93.94.95.96",
             "location 320 basic to holes:91.92 from faces [0, 1]",
             "location 90 basic to holes:0.1 from faces [93, 94]",
+            "Ø25 H11 on hole_patterns.rectangle:0.1.91.92.93.94.95.96",
             "31 dimensions under the general tolerance",
             "material CZ121",
             "general tolerance ISO 2768-m",
@@ -1069,14 +1076,22 @@ fn a_nist_part_keeps_all_its_pmi() {
     let added: Vec<_> = new.iter().filter(|n| !old.contains(n)).collect();
     assert_eq!(
         added.iter().map(|n| n.text.as_str()).collect::<Vec<_>>(),
-        ["320 (basic)", "90 (basic)", "⌖ ⌀1 A B C"]
+        ["320 (basic)", "90 (basic)", "⌀25 H11", "⌖ ⌀1Ⓜ A B C"]
+    );
+    // The H11 is on the three holes NIST does not size; its own ⌀25 ±0.15 stays alone on 91
+    // and 92 (#449).
+    let h11: Vec<_> = added.iter().filter(|n| n.text == "⌀25 H11").collect();
+    assert_eq!(h11.len(), 1);
+    assert_eq!(
+        h11[0].faces.iter().copied().collect::<BTreeSet<_>>(),
+        BTreeSet::from([0, 1, 93, 94, 95, 96])
     );
     assert!(
         added
             .iter()
             .all(|n| n.provenance.as_deref() == Some("specify-core:written:v1"))
     );
-    assert_eq!(pmi_of(&out, 0).dimensions.len(), 45); // 12 original, 2 basics, 31 general.
+    assert_eq!(pmi_of(&out, 0).dimensions.len(), 46); // 12 original, 2 basics, ⌀25 H11, 31 general.
     // The new per-dimension diagnostics must identify rows of this legacy intent.
     let read = specify_pmi::api::analyse_file(&out, None).unwrap();
     let general = check_general_rows(&intent, &read, &report, &input);

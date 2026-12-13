@@ -1900,10 +1900,11 @@ fn ctc02_datums_set_up_by_targets_are_the_files_on_their_faces_across_save() {
     let output = scratch.join("saved.step");
     let report = cli_write(&part, &analysis, &answers, &output, true);
     // Listed, not dropped unsaid (#450): the General sizes of holes whose function the file
-    // states by a size (the two stepped holes and their twins: stages and depths the file
-    // gives no size for; the ⌀12 pair's depth), and the General bore size of a group the
-    // file sizes on some members only (#447). Nothing the file states (its ⌀100 and ⌀40
-    // where it gives them) and nothing else.
+    // states by a size on every hole (the ⌀100/⌀52 stepped pair: stages and depths the file
+    // gives no size for; the ⌀12 pair's depth). Nothing the file states and nothing else. A
+    // group the file sizes on some holes only is asked for the rest (#449, Paul): the ⌀40
+    // stepped pair (NIST sizes one of the two) and the ⌀22 set (two of six) take their
+    // suggestions on the holes NIST does not size, checked below.
     let not_written: BTreeSet<String> = report["not_written"]
         .as_array()
         .unwrap()
@@ -1935,10 +1936,8 @@ fn ctc02_datums_set_up_by_targets_are_the_files_on_their_faces_across_save() {
             .collect()
     };
     let mut expected: BTreeSet<String> = [
-        stepped(
-            "holes:103.104.205.206.301.302.443.444",
-            &["40", "8", "120", "19.9133", "115", "27.9133", "75"],
-        ),
+        // NIST sizes the second of the ⌀40 pair only ([231, 232]): its stages are the file's
+        // hole's, listed; the first hole is asked and written (#449).
         stepped(
             "holes:231.232.299.300.360.361.506.507",
             &["8", "120", "19.9133", "115", "27.9133", "75"],
@@ -1950,8 +1949,49 @@ fn ctc02_datums_set_up_by_targets_are_the_files_on_their_faces_across_save() {
     .into_iter()
     .collect();
     expected.insert("general size 25 faces [0, 97, 448, 620, 621, 632, 633, 634]".into());
-    expected.insert("shared planner dim:multiple[hole:136.388.493.494,hole:55.56.80.474,hole:65.66.389.390,hole:67.68.90.458,hole:86.464.503.504,hole:88.461.495.496]/bore.diameter".into());
     assert_eq!(not_written, expected, "{report}");
+    // The written sizes on those groups leave NIST's holes to NIST: ⌀22 H11 on the four ⌀22
+    // holes NIST does not size, and the first stepped hole's stages; nothing on NIST's holes.
+    let saved = api::analyse(&load(&output, None).unwrap()).unwrap();
+    let ours: BTreeSet<(String, Vec<u64>)> = saved["existing"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["type"] == "Size_Diameter" && !e["provenance"].is_null())
+        .map(|e| {
+            let mut faces: Vec<u64> = e["faces"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|f| f.as_u64().unwrap())
+                .collect();
+            faces.sort_unstable();
+            (e["text"].as_str().unwrap().to_string(), faces)
+        })
+        .collect();
+    for (text, faces) in [
+        (
+            "⌀22 H11",
+            vec![
+                55, 56, 65, 66, 80, 86, 88, 389, 390, 461, 464, 474, 495, 496, 503, 504,
+            ],
+        ),
+        ("⌀40", vec![301, 302]),
+        ("⌀120", vec![205, 206]),
+        ("⌀115", vec![103, 104]),
+        ("⌀75", vec![443, 444]),
+    ] {
+        assert!(
+            ours.contains(&(text.to_string(), faces.clone())),
+            "{text} on {faces:?}: {ours:?}"
+        );
+    }
+    assert!(
+        !ours
+            .iter()
+            .any(|(_, f)| [67, 493, 231, 299, 360, 506].iter().any(|n| f.contains(n))),
+        "{ours:?}"
+    );
     assert_eq!(report["warnings"], json!([]), "{report}");
     let entities = |bytes: &str| -> Vec<usize> {
         [

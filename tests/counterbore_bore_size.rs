@@ -421,13 +421,11 @@ fn a_fit_on_one_hole_of_a_general_grid_leaves_the_grid_size_on_the_rest() {
     assert_sizes(&got, &expected, "fit on [6] of the grid");
 }
 
-/// A re-write of a file that states a size on one member of a pattern lists the pattern's
-/// general sizes it cannot write (#450): the file's own ⌀8 H7 on bore 8 states the pattern's
-/// hole function, so no answer approves the ⌀14 counterbore, its depth or the ⌀8 elsewhere;
-/// they were dropped with nothing said. And that ⌀8 does not narrow the General ⌀8 to bore 9
-/// (#447): a pattern callout is often on one hole (NIST CTC-01's ⌀25 on faces 91 and 92).
-/// The file is `counterbore_pattern.step` written with the H7 alone and no general tolerance,
-/// its provenance renamed so the ⌀8 reads as the file's own.
+/// A re-write of a file that states a size on every member of a pattern lists the pattern's
+/// general sizes it cannot write (#450): the file's own ⌀8 H7 on bores 8 and 9 states the
+/// pattern's hole function, so no answer approves the ⌀14 counterbore or its depth; they were
+/// dropped with nothing said. The file is `counterbore_pattern.step` written with the H7 alone
+/// and no general tolerance, its provenance renamed so the ⌀8 reads as the file's own.
 #[test]
 fn a_rewrite_lists_the_general_sizes_a_files_own_size_leaves_unapproved() {
     let bare = load(
@@ -437,14 +435,18 @@ fn a_rewrite_lists_the_general_sizes_a_files_own_size_leaves_unapproved() {
     .unwrap();
     let list = json!({"fill": {
         "part.material": "Aluminium 6082-T6",
-        "extra.fit": {"faces": [8], "kind": "fit", "value": "H7"},
+        "extra.fit": {"faces": [8, 9], "kind": "fit", "value": "H7"},
     }});
     let first = apply(&bare, &edits::parse_value(list).unwrap()).unwrap();
     let text = String::from_utf8(first.bytes)
         .unwrap()
         .replace("specify-core:written:v1", "another-tool:v1");
     let own = load_bytes("own.step", text.into_bytes()).unwrap();
-    assert_sizes(&sizes(&own), &[(8.0, true, vec![8])], "the file's own size");
+    assert_sizes(
+        &sizes(&own),
+        &[(8.0, true, vec![8, 9])],
+        "the file's own size",
+    );
     let analysis = api::analyse(&own).unwrap();
     let suggested: Vec<&str> = analysis["table"]["rows"]
         .as_array()
@@ -468,19 +470,92 @@ fn a_rewrite_lists_the_general_sizes_a_files_own_size_leaves_unapproved() {
                 && l.ends_with("the file states this hole's function (⌀8 H7), so no answer approves its general size")
         })
     };
+    // The General ⌀8 is the file's own size on both bores: nothing to list.
     assert!(unapproved("14") && unapproved("6"), "{not:?}");
-    assert!(
-        not.iter().any(|l| l.starts_with(
-            "shared planner dim:multiple[hole:6.8,hole:7.9]/bore.diameter: General contract conflicts"
-        )),
-        "{not:?}"
-    );
-    assert_eq!(not.len(), 3, "{not:?}");
+    assert_eq!(not.len(), 2, "{not:?}");
     let got: Vec<_> = sizes(&load_bytes("saved.step", written.bytes).unwrap())
         .into_iter()
         .filter(|s| (s.0 - 8.0).abs() < 1e-6)
         .collect();
-    assert_sizes(&got, &[(8.0, true, vec![8])], "after the general tolerance");
+    assert_sizes(
+        &got,
+        &[(8.0, true, vec![8, 9])],
+        "after the general tolerance",
+    );
+}
+
+/// A file's own size on one hole of a group is that hole's alone (#449, Paul): with ⌀8 H7 on
+/// bore 9 of `counterbore_pattern_three.step` (the file's, its provenance renamed) and an added
+/// H8 on bore 10, the group's function is still asked, and its General ⌀8 is written on bore
+/// 11, the only hole nothing else answers. Before #449 the H7 stated the function for all three
+/// and bore 11 had no size. Bore 9's own counterbore and depth are the file's hole's: listed.
+#[test]
+fn a_files_own_size_on_one_hole_leaves_the_others_to_the_groups_answer() {
+    let bare = load(
+        &common::fixtures().join("parts/counterbore_pattern_three.step"),
+        None,
+    )
+    .unwrap();
+    let list = json!({"fill": {
+        "part.material": "Aluminium 6082-T6",
+        "extra.fit": {"faces": [9], "kind": "fit", "value": "H7"},
+    }});
+    let first = apply(&bare, &edits::parse_value(list).unwrap()).unwrap();
+    let text = String::from_utf8(first.bytes)
+        .unwrap()
+        .replace("specify-core:written:v1", "another-tool:v1");
+    let own = load_bytes("own.step", text.into_bytes()).unwrap();
+    let analysis = api::analyse(&own).unwrap();
+    let rows = analysis["table"]["rows"].as_array().unwrap();
+    let function = rows
+        .iter()
+        .find(|r| r["id"].as_str().unwrap().starts_with("hole.function:"))
+        .unwrap();
+    assert_eq!(function["state"], "gap", "{function}");
+    let suggested: Vec<&str> = rows
+        .iter()
+        .filter(|r| r["state"] == "gap" && !r["suggestion"].is_null())
+        .map(|r| r["id"].as_str().unwrap())
+        .filter(|id| !id.starts_with("location:") && !id.starts_with("hole.position:"))
+        .collect();
+    let list = json!({"fill": {
+        "part.locating": "± dimensions",
+        "extra.fit": {"faces": [10], "kind": "fit", "value": "H8"},
+    }, "accept_suggestions": suggested});
+    let written = apply(&own, &edits::parse_value(list).unwrap())
+        .unwrap_or_else(|f| panic!("refused: {f:#?}"));
+    // Bore 9's hole (counterbore 6) is the file's: its counterbore size and depth are listed,
+    // not approved by the group's answer (#451 offers them).
+    let reason = ": the file sizes this hole itself, so no answer approves its general size";
+    assert_eq!(
+        written.report.not_written,
+        [
+            format!("general size 4 on hole:6.9 faces [6]{reason}"),
+            format!("general size 14 on hole:6.9 faces [6]{reason}"),
+        ],
+    );
+    let saved = sizes(&load_bytes("saved.step", written.bytes).unwrap());
+    let of = |nominal: f64| -> Vec<_> {
+        saved
+            .iter()
+            .filter(|s| (s.0 - nominal).abs() < 1e-6)
+            .cloned()
+            .collect()
+    };
+    assert_sizes(
+        &of(8.0),
+        &[
+            (8.0, true, vec![9]),
+            (8.0, true, vec![10]),
+            (8.0, false, vec![11]),
+        ],
+        "the file's H7, the added H8, the group's General",
+    );
+    assert_sizes(
+        &of(14.0),
+        &[(14.0, false, vec![7, 8])],
+        "the other two counterbores",
+    );
 }
 
 /// A fit on one hole of a grid whose function is answered (clearance, ⌀6.6 H11 on all six of
@@ -597,8 +672,9 @@ fn added_fits_on_every_hole_replace_the_groups_fit_and_say_so() {
         "{got:?}"
     );
     assert!(
-        not.iter()
-            .any(|l| l.ends_with("an added fit states the size on every hole this answer covers")),
+        not.iter().any(|l| l.ends_with(
+            "an added fit or the file states the size on every hole this answer covers"
+        )),
         "{not:?}"
     );
     let (got, not) = fits(
@@ -613,4 +689,55 @@ fn added_fits_on_every_hole_replace_the_groups_fit_and_say_so() {
         "{got:?}"
     );
     assert!(not.is_empty(), "{not:?}");
+}
+
+/// An added fit on the counterbore of the hole the file sizes is written there, and that hole's
+/// counterbore is not listed as unwritten (#449 review): the file's ⌀8 H8 on bore 9 of
+/// `counterbore_pattern_three.step`, plus an added H7 on counterbore 6 of the same hole.
+#[test]
+fn an_added_fit_on_a_file_sized_holes_stage_is_not_listed_as_unwritten() {
+    let bare = load(
+        &common::fixtures().join("parts/counterbore_pattern_three.step"),
+        None,
+    )
+    .unwrap();
+    let list = json!({"fill": {
+        "part.material": "Aluminium 6082-T6",
+        "extra.fit": {"faces": [9], "kind": "fit", "value": "H8"},
+    }});
+    let first = apply(&bare, &edits::parse_value(list).unwrap()).unwrap();
+    let text = String::from_utf8(first.bytes)
+        .unwrap()
+        .replace("specify-core:written:v1", "another-tool:v1");
+    let own = load_bytes("own.step", text.into_bytes()).unwrap();
+    let analysis = api::analyse(&own).unwrap();
+    let suggested: Vec<&str> = analysis["table"]["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["state"] == "gap" && !r["suggestion"].is_null())
+        .map(|r| r["id"].as_str().unwrap())
+        .filter(|id| !id.starts_with("location:") && !id.starts_with("hole.position:"))
+        .collect();
+    let list = json!({"fill": {
+        "part.locating": "± dimensions",
+        "extra.fit": {"faces": [6], "kind": "fit", "value": "H7"},
+    }, "accept_suggestions": suggested});
+    let written = apply(&own, &edits::parse_value(list).unwrap())
+        .unwrap_or_else(|f| panic!("refused: {f:#?}"));
+    let not = &written.report.not_written;
+    assert!(
+        !not.iter().any(|l| l.starts_with("general size 14 ")),
+        "{not:?}"
+    );
+    let saved = sizes(&load_bytes("saved.step", written.bytes).unwrap());
+    let fourteen: Vec<_> = saved
+        .into_iter()
+        .filter(|s| (s.0 - 14.0).abs() < 1e-6)
+        .collect();
+    assert_sizes(
+        &fourteen,
+        &[(14.0, true, vec![6]), (14.0, false, vec![7, 8])],
+        "the added H7 and the group's General",
+    );
 }

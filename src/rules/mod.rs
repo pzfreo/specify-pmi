@@ -1608,7 +1608,20 @@ fn intent(
     // approved gap also works during a partial save, before the rest of its scheme is given.
     let mut select = |row: &mut Map<String, Value>| {
         // A row reported not written is asked nothing and stays, so the report says which and why.
-        if approved(row) || row.contains_key("not_written_reason") {
+        if row.contains_key("not_written_reason") {
+            return true;
+        }
+        // A general size on a hole whose function the file states: no answer is asked that
+        // could approve it, so it is listed rather than dropped unsaid (#450). Nor does a
+        // group's answer approve it on a hole the file sizes (#449).
+        if row.get("general") == Some(&Value::Bool(true))
+            && row.get("kind").and_then(Value::as_str) == Some("size")
+            && let Some(reason) = ctx.unapproved_general(row)
+        {
+            row.insert("not_written_reason".into(), Value::from(reason));
+            return true;
+        }
+        if approved(row) {
             return true;
         }
         if !accepted.is_empty()
@@ -1616,15 +1629,6 @@ fn intent(
             && let Some(accepted) = accepted.remove(&id)
         {
             *row = accepted;
-            return true;
-        }
-        // A general size on a hole whose function the file states: no answer is asked that
-        // could approve it, so it is listed rather than dropped unsaid (#450).
-        if row.get("general") == Some(&Value::Bool(true))
-            && row.get("kind").and_then(Value::as_str) == Some("size")
-            && let Some(reason) = ctx.unapproved_general(row)
-        {
-            row.insert("not_written_reason".into(), Value::from(reason));
             return true;
         }
         false

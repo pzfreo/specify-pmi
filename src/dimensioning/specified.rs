@@ -259,8 +259,9 @@ pub(super) fn specified_rows(
     undirected
 }
 
-/// An added fit (`extra.*`) on a bore wins over an answer on a wider group there: the wider
-/// answer keeps the other holes' faces (#448, as #440 and #443 narrow a General).
+/// An added fit (`extra.*`) on a bore, or the file's own size there, wins over an answer on a
+/// wider group: the wider answer keeps the other holes' faces (#448, #449; as #440 and #443
+/// narrow a General).
 pub(super) fn narrow_to_fits(input: &Input, intent: &mut Intent) {
     // The holes an added fit (`extra.*`) names as a bore's size: it wins there over an answer
     // on a wider group, which keeps the rest (#448, as #440 and #443 narrow a General).
@@ -286,11 +287,32 @@ pub(super) fn narrow_to_fits(input: &Input, intent: &mut Intent) {
             .and_then(Value::as_str)
             .is_some_and(|q| q.starts_with("extra."))
     };
+    // And the holes the file sizes itself: its size on a hole is that hole's alone (#449,
+    // Paul), so a group's answer leaves it to the file.
+    let file_sized = |r: &Map<String, Value>| -> Option<BTreeSet<String>> {
+        if r.get("kind").and_then(Value::as_str) != Some("size")
+            || r.get("stored") != Some(&json!(true))
+            || r.get("specify_written") == Some(&json!(true))
+            || r.get("size_kind").and_then(Value::as_str) != Some("diameter")
+        {
+            return None;
+        }
+        let faces = ids(r, "faces");
+        let selected: BTreeSet<String> = input
+            .holes
+            .iter()
+            .filter(|h| overlaps(&faces, &h.support.faces))
+            .map(|h| h.support.feature.clone())
+            .collect();
+        (!selected.is_empty() && answered_roles(input, &selected, &faces).is_empty())
+            .then_some(selected)
+    };
     let fitted: BTreeSet<String> = intent
         .requirements
         .iter()
         .filter(|r| extra(r))
         .filter_map(bore_answer)
+        .chain(intent.requirements.iter().filter_map(file_sized))
         .flatten()
         .collect();
     let narrowed: Vec<Map<String, Value>> = intent
@@ -322,7 +344,7 @@ pub(super) fn narrow_to_fits(input: &Input, intent: &mut Intent) {
                 r.insert(
                     "not_written_reason".into(),
                     json!(format!(
-                        "{answer}: an added fit states the size on every hole this answer covers"
+                        "{answer}: an added fit or the file states the size on every hole this answer covers"
                     )),
                 );
                 return r;

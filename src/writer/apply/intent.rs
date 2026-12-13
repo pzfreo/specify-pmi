@@ -78,11 +78,11 @@ pub(crate) fn planned_intent(
             .and_then(Json::as_str)
             .is_some_and(|q| given.contains_key(q) || follows.contains_key(q))
     };
-    // A General size the planner drops over holes no answer is on is listed whoever asked: it
-    // names no question of its own (#450). Its other conflicts are answers replacing it.
+    // A General size the planner leaves off a hole the file sizes is listed whoever asked: it
+    // names no question of its own (#449).
     intent
         .requirements
-        .retain(|r| addressed(r) || r.get("unanswered") == Some(&Json::Bool(true)));
+        .retain(|r| addressed(r) || r.get("listed") == Some(&Json::Bool(true)));
     intent
         .datums
         .retain(|d| d.get("existing") == Some(&Json::Bool(true)) || addressed(d));
@@ -96,10 +96,21 @@ pub(crate) fn planned_intent(
         .filter(|(id, _)| id.starts_with("hole.function:") || id.starts_with("diameter.fit:"))
         .filter_map(|(id, value)| {
             let row = table.row(id)?;
+            // Not a hole the file sizes: its function is the file's, and its General sizes are
+            // listed, not approved by the group's answer (#449, Paul; #451 offers them).
+            let sized: BTreeSet<usize> =
+                crate::feature_table::sized_holes(analysis, &row.requirements)
+                    .into_iter()
+                    .flatten()
+                    .collect();
             Some((
                 id,
                 value,
-                row.faces.iter().copied().collect::<BTreeSet<_>>(),
+                row.faces
+                    .iter()
+                    .copied()
+                    .filter(|f| !sized.contains(f))
+                    .collect::<BTreeSet<_>>(),
             ))
         })
         .collect();

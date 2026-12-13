@@ -6,6 +6,7 @@
 //! tolerates it, and a key the rules need but cannot find is an [`Error::Invalid`] naming the
 //! face or feature and the key, never a panic.
 
+use std::borrow::Cow;
 use std::cell::OnceCell;
 use std::collections::BTreeSet;
 use std::collections::{HashMap, HashSet};
@@ -727,7 +728,7 @@ impl<'a> Ctx<'a> {
         }
         // Each stated function row by all the faces it names: its feature's, its own and its
         // requirements' (a twin hole's faces are on the row, not in its id).
-        let functions: Vec<(BTreeSet<usize>, &str)> = self
+        let functions: Vec<(BTreeSet<usize>, Cow<str>)> = self
             .analysis
             .get("table")
             .and_then(|t| t.get("rows"))
@@ -735,7 +736,7 @@ impl<'a> Ctx<'a> {
             .into_iter()
             .flatten()
             .filter(|r| {
-                r["state"] == "stated"
+                r["state"] != "na"
                     && r["id"]
                         .as_str()
                         .is_some_and(|id| id.starts_with("hole.function:"))
@@ -745,7 +746,31 @@ impl<'a> Ctx<'a> {
                         .flatten()
                         .any(|q| q["type"].as_str().is_some_and(|t| t.contains("thread")))
             })
-            .map(|r| {
+            .filter_map(|r| {
+                let sizes = r["requirements"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|q| q["type"].as_str().is_some_and(|t| t.starts_with("Size_")));
+                if r["state"] != "stated" {
+                    // A group the file sizes on some holes only is asked for the rest (#449):
+                    // the holes it sizes are the file's, by the sizes on them.
+                    let sized: BTreeSet<usize> =
+                        sizes.clone().flat_map(|q| ids(&q["faces"])).collect();
+                    let on: BTreeSet<usize> = self
+                        .analysis
+                        .get("dimensioning")
+                        .and_then(|d| d.get("holes"))
+                        .and_then(Value::as_array)
+                        .into_iter()
+                        .flatten()
+                        .map(|h| ids(&h["support"]["faces"]))
+                        .filter(|hole| hole.iter().any(|f| sized.contains(f)))
+                        .flatten()
+                        .collect();
+                    let text = sizes.filter_map(|q| q["text"].as_str()).collect::<Vec<_>>();
+                    return (!on.is_empty()).then(|| (on, Cow::Owned(text.join("; "))));
+                }
                 let mut on: BTreeSet<usize> = numbers(r["id"].as_str().unwrap_or(""))
                     .into_iter()
                     .collect();
@@ -753,7 +778,7 @@ impl<'a> Ctx<'a> {
                 for q in r["requirements"].as_array().into_iter().flatten() {
                     on.extend(ids(&q["faces"]));
                 }
-                (on, r["value"].as_str().unwrap_or("stated"))
+                Some((on, Cow::Borrowed(r["value"].as_str().unwrap_or("stated"))))
             })
             .collect();
         let mut values: Vec<&str> = Vec::new();
@@ -761,7 +786,7 @@ impl<'a> Ctx<'a> {
             let (_, value) = functions
                 .iter()
                 .find(|(on, _)| hole.iter().any(|f| on.contains(f)))?;
-            if !values.contains(value) {
+            if !values.contains(&value.as_ref()) {
                 values.push(value);
             }
         }

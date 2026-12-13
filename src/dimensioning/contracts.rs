@@ -191,14 +191,123 @@ pub(super) fn drop_general_conflicts(
         })
         .map(|row| ids(row, "faces"))
         .collect();
+    // The file's own sizes (not those Specify wrote), by faces and whether a diameter. A hole
+    // with one on any of its faces is the file's (#449, Paul): a group's General sizes are not
+    // its to approve. The file's own size stays alone where it states that role; the hole's
+    // other General sizes are listed, as #450 lists a stated hole's (#451 offers them).
+    let file_sizes: Vec<(Vec<usize>, bool)> = intent
+        .requirements
+        .iter()
+        .filter(|row| {
+            row.get("kind").and_then(Value::as_str) == Some("size")
+                && row.get("stored") == Some(&json!(true))
+                && row.get("specify_written") != Some(&json!(true))
+        })
+        .map(|row| {
+            (
+                ids(row, "faces"),
+                row.get("size_kind").and_then(Value::as_str) == Some("diameter"),
+            )
+        })
+        .collect();
+    let file_sized = |h: &shared::Hole| {
+        file_sizes
+            .iter()
+            .any(|(faces, _)| faces.iter().any(|f| h.support.faces.contains(f)))
+    };
     required.retain_mut(|r| {
         let Kind::Size { role, .. } = &r.kind else {
             return true;
         };
-        if r.tolerance != Tolerance::General
-            || role == "bore.diameter"
-            || !role.ends_with(".diameter")
-        {
+        let role = role.clone();
+        let diameter = role.ends_with(".diameter");
+        if r.tolerance != Tolerance::General || !(diameter || role.ends_with(".depth")) {
+            return true;
+        }
+        // The faces of a hole's `role`: its stage's, or for the bore its faces off its stages.
+        let role_faces = |h: &shared::Hole| -> Vec<usize> {
+            if role.starts_with("bore.") {
+                let stages: BTreeSet<usize> = h
+                    .details
+                    .iter()
+                    .flat_map(|d| d.stage.iter().copied())
+                    .collect();
+                h.support
+                    .faces
+                    .iter()
+                    .copied()
+                    .filter(|f| !stages.contains(f))
+                    .collect()
+            } else {
+                h.details
+                    .iter()
+                    .filter(|d| d.role == role)
+                    .flat_map(|d| d.stage.iter().copied())
+                    .collect()
+            }
+        };
+        let covered: Vec<&shared::Hole> = input
+            .holes
+            .iter()
+            .filter(|h| r.covers.contains(&h.support.feature))
+            .collect();
+        let sized: Vec<&&shared::Hole> = covered.iter().filter(|h| file_sized(h)).collect();
+        // Only past some holes: a row on the file's holes alone is #450's to list, by the
+        // file's own sizes.
+        if !sized.is_empty() && sized.len() < covered.len() {
+            let mut listed: Vec<(String, Vec<usize>)> = Vec::new();
+            for h in &sized {
+                let faces = role_faces(h);
+                // The file's own size there, or an answer (an added fit) written there.
+                let states_it = file_sizes.iter().any(|(on, is_diameter)| {
+                    *is_diameter == diameter && on.iter().any(|f| faces.contains(f))
+                }) || answered
+                    .iter()
+                    .any(|on| on.iter().any(|f| faces.contains(f)));
+                if !states_it {
+                    listed.push((h.support.feature.clone(), faces));
+                }
+            }
+            if !listed.is_empty() {
+                let holes: Vec<&str> = listed.iter().map(|(h, _)| h.as_str()).collect();
+                let faces: Vec<usize> =
+                    listed.iter().flat_map(|(_, f)| f.iter().copied()).collect();
+                let nominal = (r.nominal * 1e4).round() / 1e4;
+                unresolved.push(
+                    json!({"kind": "size", "feature": holes.join(","), "faces": faces,
+                    "nominal": r.nominal, "listed": true,
+                    "not_written_reason": format!(
+                        "general size {nominal} on {} faces {faces:?}: the file sizes this hole \
+                         itself, so no answer approves its general size",
+                        holes.join(",")
+                    )})
+                    .as_object()
+                    .unwrap()
+                    .clone(),
+                );
+            }
+            let rest: Vec<String> = covered
+                .iter()
+                .filter(|h| !file_sized(h))
+                .map(|h| h.support.feature.clone())
+                .collect();
+            let narrowed = if rest.len() == 1 {
+                rest[0].clone()
+            } else {
+                format!("multiple[{}]", rest.join(","))
+            };
+            if let Kind::Size { feature, .. } = &mut r.kind {
+                *feature = narrowed;
+            }
+            r.count = rest.len();
+            r.covers = rest;
+        }
+        let role = &role;
+        if role.starts_with("bore.") {
+            return true;
+        }
+        // An answered stage (#168, #440) is a diameter's.
+        if !role.ends_with(".diameter") {
             return true;
         }
         let named = |hole: &&shared::Hole| {
@@ -255,7 +364,7 @@ pub(super) fn drop_general_conflicts(
         };
         // The faces of each answer this General conflicts with.
         // A location contract's own lines are the planner's (`covered_by_contracts`).
-        let answers: Vec<(Vec<usize>, bool)> = intent.requirements.iter().filter(|row| !answered_location(row)).filter_map(|row| {
+        let answers: Vec<Vec<usize>> = intent.requirements.iter().filter(|row| !answered_location(row)).filter_map(|row| {
             let kind = row.get("kind").and_then(Value::as_str);
             let position = requested == "location" && kind == Some("position")
                 && matches!(&r.kind, Kind::Location { from, to, .. }
@@ -279,7 +388,7 @@ pub(super) fn drop_general_conflicts(
                 faces = feature.rsplit(':').next().unwrap_or("").split('.')
                     .filter_map(|n| n.parse().ok()).collect();
             }
-            Some((faces, row.get("stored") == Some(&json!(true))))
+            Some(faces)
         }).collect();
         // The covered holes an answer is on: for a size, on the hole's bore, not only on its
         // stages (a fit across one hole's counterbore and another's plain bore, #450).
@@ -289,7 +398,7 @@ pub(super) fn drop_general_conflicts(
         };
         let hit: Vec<&String> = r.covers.iter().filter(|id| input.holes.iter().any(|h|
             &h.support.feature == *id
-            && answers.iter().any(|(faces, _)| on_bore(faces, h))
+            && answers.iter().any(|faces| on_bore(faces, h))
             && match &r.kind {
                 Kind::Location { to,.. } => overlaps(&to.faces,&h.support.faces),
                 _ => true,
@@ -298,15 +407,9 @@ pub(super) fn drop_general_conflicts(
             return true;
         }
         // A General bore size over a group answered on some members only stays on the rest
-        // (#443), under a feature of its own as a narrowed stage size is (#440). Not past a
-        // file's own size on one member: a pattern callout is often on one hole (NIST CTC-01).
-        let stored = answers.iter().any(|(faces, stored)| {
-            *stored
-                && input.holes.iter().any(|h| {
-                    r.covers.contains(&h.support.feature) && overlaps(faces, &h.support.faces)
-                })
-        });
-        if requested == "size" && !stored && hit.len() < r.covers.len() {
+        // (#443), under a feature of its own as a narrowed stage size is (#440). A file's own
+        // size on a member is that hole's alone (#449, Paul), as an answer is.
+        if requested == "size" && hit.len() < r.covers.len() {
             let rest: Vec<String> = r.covers.iter().filter(|id| !hit.contains(id)).cloned().collect();
             let narrowed = if rest.len() == 1 {
                 rest[0].clone()
@@ -320,11 +423,8 @@ pub(super) fn drop_general_conflicts(
             r.covers = rest;
             return true;
         }
-        // A size dropped over holes no answer is on (past a file's own size on one member):
-        // listed by the edit-list writer too, which lists no other conflict (#450).
-        let unanswered = requested == "size" && hit.len() < r.covers.len();
         unresolved.push(json!({"kind":requested, "feature":r.covers.join(","),
-            "faces":[], "nominal":r.nominal, "unanswered":unanswered,
+            "faces":[], "nominal":r.nominal,
             "not_written_reason":format!("shared planner {}: General contract conflicts with an answered requirement; retained answered intent instead",r.id)})
             .as_object().unwrap().clone());
         false

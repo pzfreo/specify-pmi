@@ -344,6 +344,28 @@ pub(crate) fn kind_and_feature(id: &str) -> (String, String) {
     (id.to_string(), feature.to_string())
 }
 
+/// A requirement that sizes the hole it is on: a size, or a thread callout (which states its
+/// function, #450).
+fn sizes_hole(r: &Requirement) -> bool {
+    r.r#type.starts_with("Size_") || r.r#type.to_ascii_lowercase().contains("thread")
+}
+
+/// The support faces of each of `analysis`'s planned holes that one of `requirements`' sizes is
+/// on: holes the file sizes itself, whose function is the file's (#449).
+pub(crate) fn sized_holes(analysis: &Value, requirements: &[Requirement]) -> Vec<Vec<usize>> {
+    analysis["dimensioning"]["holes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|h| faces_of(&h["support"], "faces"))
+        .filter(|hole| {
+            requirements
+                .iter()
+                .any(|r| sizes_hole(r) && r.faces.iter().any(|f| hole.contains(f)))
+        })
+        .collect()
+}
+
 pub(crate) fn faces_of(value: &Value, key: &str) -> Vec<usize> {
     value[key]
         .as_array()
@@ -1401,6 +1423,26 @@ pub(crate) fn build_with_depths(
                     requirements.push(requirement(item));
                 }
                 has_requirement |= states_kind;
+            }
+            // A file's size on some holes of a group states those holes alone (#449, Paul): the
+            // group's function stays asked for the others, and its answer leaves the sized holes
+            // to the file.
+            if has_requirement && kind == "hole.function" {
+                let holes: Vec<Vec<usize>> = bare_ctx.analysis["dimensioning"]["holes"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|h| faces_of(&h["support"], "faces"))
+                    .filter(|faces| faces.iter().any(|f| support.contains(f)))
+                    .collect();
+                let stated = |hole: &Vec<usize>| {
+                    requirements
+                        .iter()
+                        .any(|r| sizes_hole(r) && r.faces.iter().any(|f| hole.contains(f)))
+                };
+                if holes.len() > 1 && !holes.iter().all(stated) {
+                    has_requirement = false;
+                }
             }
             if has_requirement {
                 value = Some(Value::String(
