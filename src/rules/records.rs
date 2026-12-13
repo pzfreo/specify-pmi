@@ -694,8 +694,14 @@ impl<'a> Ctx<'a> {
                 row.get("size_kind").and_then(Value::as_str) == Some("diameter"),
                 |k| k == "diameter",
             );
+        let angle = row
+            .get("planner")
+            .and_then(|p| p["required"]["kind"]["size"]["role"].as_str())
+            .is_some_and(|role| role.ends_with(".angle"));
         let alike = |t: &str| {
-            if diameter {
+            if angle {
+                t.contains("Angular")
+            } else if diameter {
                 t.contains("Diameter")
             } else {
                 !(t.contains("Diameter") || t.contains("Radius") || t.contains("Angular"))
