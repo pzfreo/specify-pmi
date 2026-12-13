@@ -281,10 +281,15 @@ pub(super) fn drop_general_conflicts(
             }
             Some((faces, row.get("stored") == Some(&json!(true))))
         }).collect();
-        // The covered holes an answer is on.
+        // The covered holes an answer is on: for a size, on the hole's bore, not only on its
+        // stages (a fit across one hole's counterbore and another's plain bore, #450).
+        let on_bore = |faces: &[usize], h: &shared::Hole| {
+            let on: Vec<usize> = faces.iter().copied().filter(|f| h.support.faces.contains(f)).collect();
+            !on.is_empty() && (requested != "size" || stage_roles(input, &on).is_empty())
+        };
         let hit: Vec<&String> = r.covers.iter().filter(|id| input.holes.iter().any(|h|
             &h.support.feature == *id
-            && answers.iter().any(|(faces, _)| overlaps(faces,&h.support.faces))
+            && answers.iter().any(|(faces, _)| on_bore(faces, h))
             && match &r.kind {
                 Kind::Location { to,.. } => overlaps(&to.faces,&h.support.faces),
                 _ => true,
@@ -315,8 +320,11 @@ pub(super) fn drop_general_conflicts(
             r.covers = rest;
             return true;
         }
+        // A size dropped over holes no answer is on (past a file's own size on one member):
+        // listed by the edit-list writer too, which lists no other conflict (#450).
+        let unanswered = requested == "size" && hit.len() < r.covers.len();
         unresolved.push(json!({"kind":requested, "feature":r.covers.join(","),
-            "faces":[], "nominal":r.nominal,
+            "faces":[], "nominal":r.nominal, "unanswered":unanswered,
             "not_written_reason":format!("shared planner {}: General contract conflicts with an answered requirement; retained answered intent instead",r.id)})
             .as_object().unwrap().clone());
         false

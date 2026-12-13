@@ -1618,6 +1618,28 @@ fn intent(
             *row = accepted;
             return true;
         }
+        // A general size on a hole whose function the file states: no answer is asked that
+        // could approve it, so it is listed rather than dropped unsaid (#450).
+        if row.get("general") == Some(&Value::Bool(true))
+            && row.get("kind").and_then(Value::as_str) == Some("size")
+            && let Some(stated) = ctx.stated_function_on(
+                &row.get("faces")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_u64)
+                    .map(|f| f as usize)
+                    .collect::<Vec<_>>(),
+            )
+        {
+            row.insert(
+                "not_written_reason".into(),
+                Value::from(format!(
+                    "the file states this hole's function ({stated}), so no answer approves its general size"
+                )),
+            );
+            return true;
+        }
         false
     };
     intent

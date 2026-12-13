@@ -644,6 +644,38 @@ impl<'a> Ctx<'a> {
             .and_then(|r| r["value"].as_str())
     }
 
+    /// The value of the stated hole-function row whose hole holds all of `faces`: the file
+    /// states that hole's function, so no answer is asked that could approve its general
+    /// sizes. Not one a thread states: its callout carries the tap drill and its depth.
+    pub(crate) fn stated_function_on(&self, faces: &[usize]) -> Option<String> {
+        if faces.is_empty() {
+            return None;
+        }
+        self.analysis
+            .get("table")
+            .and_then(|t| t.get("rows"))
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .find(|r| {
+                // The hole's faces are its feature id's (`hole_patterns.set:6.7.8.9`).
+                let hole: Vec<usize> = r["id"]
+                    .as_str()
+                    .and_then(|id| id.strip_prefix("hole.function:"))
+                    .and_then(|feature| feature.rsplit(':').next())
+                    .map(|n| n.split('.').filter_map(|f| f.parse().ok()).collect())
+                    .unwrap_or_default();
+                r["state"] == "stated"
+                    && faces.iter().all(|f| hole.contains(f))
+                    && !r["requirements"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .any(|q| q["type"].as_str().is_some_and(|t| t.contains("thread")))
+            })
+            .map(|r| r["value"].as_str().unwrap_or("stated").to_string())
+    }
+
     /// A blind hole's drilling depth as a tapped hole states it: quiddity's planned bore depth
     /// for a threaded hole (`Hole::bore_depth(true)`: from the surface the hole opens on, the
     /// bore's length plus any mouth chamfer, without a recess or countersink), the depth the

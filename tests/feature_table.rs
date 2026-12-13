@@ -1899,7 +1899,37 @@ fn ctc02_datums_set_up_by_targets_are_the_files_on_their_faces_across_save() {
     let scratch = scratch("ctc02-targets");
     let output = scratch.join("saved.step");
     let report = cli_write(&part, &analysis, &answers, &output, true);
-    assert_eq!(report["not_written"], json!([]), "{report}");
+    // Listed, not dropped unsaid (#450): the General sizes of the two stepped holes whose
+    // function the file states (their other stages and depths), and the General bore size of
+    // a group the file sizes on some members only. Nothing else.
+    let not_written: Vec<&str> = report["not_written"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| l.as_str().unwrap())
+        .collect();
+    let unapproved = |l: &&str| {
+        l.starts_with("general size ")
+            && (l.contains(" on holes:98.99.101.102.374.375 ")
+                || l.contains(" on holes:103.104.205.206.301.302.443.444 "))
+            && l.contains(": the file states this hole's function (")
+            && l.ends_with("), so no answer approves its general size")
+    };
+    let unanswered = |l: &&str| {
+        l.starts_with("shared planner dim:multiple[hole:136.388.493.494,")
+            && l.ends_with("/bore.diameter: General contract conflicts with an answered requirement; retained answered intent instead")
+    };
+    assert_eq!(
+        not_written.iter().filter(|l| unapproved(l)).count(),
+        11,
+        "{report}"
+    );
+    assert_eq!(
+        not_written.iter().filter(|l| unanswered(l)).count(),
+        1,
+        "{report}"
+    );
+    assert_eq!(not_written.len(), 12, "{report}");
     assert_eq!(report["warnings"], json!([]), "{report}");
     let entities = |bytes: &str| -> Vec<usize> {
         [

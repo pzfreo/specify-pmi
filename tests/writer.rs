@@ -1082,13 +1082,17 @@ fn a_nist_part_keeps_all_its_pmi() {
     let general = check_general_rows(&intent, &read, &report, &input);
     let already_stated =
         |line: &str| line.ends_with("the file already states it; not written again");
-    // The plan already leaves out what the file states: every general row is written.
-    assert!(general.is_empty(), "{general:?}");
+    // The plan already leaves out what the file states: every general row is written but the
+    // one the file's own ⌀20s leave unapproved, listed (#450; dropped unsaid before). NIST
+    // states the two holes' diameters, not this 45.
+    const UNAPPROVED: &str = "general size 45 faces [50, 51, 52, 53, 56, 57, 58, 59]: the file states this hole's function (⌀20 +0.05/-0.1; ⌀20 +0.1/-0.05), so no answer approves its general size";
+    assert_eq!(general, [UNAPPROVED].into_iter().collect(), "{general:?}");
     assert!(!report.not_written.iter().any(|line| already_stated(line)));
     assert_eq!(report.not_written.iter().map(String::as_str).filter(|line| !already_stated(line)).collect::<BTreeSet<_>>(),[
         "shared planner dim:multiple[hole:50.51.56.57,hole:52.53.58.59]/bore.diameter: General contract conflicts with an answered requirement; retained answered intent instead",
         "shared planner dim:pattern[hole:0.1,hole:91.92,hole:93.94,hole:95.96]/bore.diameter: General contract conflicts with an answered requirement; retained answered intent instead",
         "shared planner dim:pattern[hole:71.72,hole:73.74,hole:75.76,hole:89.90]/bore.diameter: General contract conflicts with an answered requirement; retained answered intent instead",
+        UNAPPROVED,
         // The rectangle's position locates it by basics: its General origin is not written.
     ].into_iter().collect());
     let text = std::fs::read_to_string(&out).unwrap();
