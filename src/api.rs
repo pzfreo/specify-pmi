@@ -427,7 +427,30 @@ fn analyse_with(
         .existing_located(loaded, recognition.unwrap_or_else(|| loaded.recognition()))
         .map_err(|e| refused(&e))?;
     let settings = reading.settings(loaded);
-    let stated = crate::dimensioning::stated(reading.model());
+    let mut stated = crate::dimensioning::stated(reading.model());
+    // A size Specify wrote is an earlier answer restated, not the file's own size on that
+    // hole (#449): a group's answer is not narrowed past it.
+    let faces = |v: Option<&Value>| -> std::collections::BTreeSet<u64> {
+        v.and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_u64)
+            .collect()
+    };
+    for r in &mut stated {
+        let nominal = r.get("nominal").and_then(Value::as_f64);
+        if r.get("kind").and_then(Value::as_str) == Some("size")
+            && let Some(n) = nominal
+            && existing.iter().any(|e| {
+                e["provenance"].as_str() == Some(crate::provenance::MARKER)
+                    && e["type"].as_str().is_some_and(|t| t.starts_with("Size_"))
+                    && e["value"].as_f64().is_some_and(|v| (v - n).abs() < 1e-6)
+                    && faces(e.get("faces")) == faces(r.get("faces"))
+            })
+        {
+            r.insert("specify_written".into(), Value::Bool(true));
+        }
+    }
     if !stated.is_empty() {
         analysis.insert("dimensioning_stated".into(), json!(stated));
     }
