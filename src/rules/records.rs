@@ -683,8 +683,24 @@ impl<'a> Ctx<'a> {
         if holes.iter().any(Vec::is_empty) {
             return None;
         }
-        // The file states this size already (a group the planner did not take as one).
+        // The file states this size already (a group the planner did not take as one): the
+        // same nominal, a diameter as a diameter and a depth as a length (FTC-10's ⌀10 states
+        // no 10 deep).
         let nominal = row.get("nominal").and_then(Value::as_f64)?;
+        let diameter = row
+            .get("planner")
+            .and_then(|p| p["required"]["kind"]["size"]["kind"].as_str())
+            .map_or(
+                row.get("size_kind").and_then(Value::as_str) == Some("diameter"),
+                |k| k == "diameter",
+            );
+        let alike = |t: &str| {
+            if diameter {
+                t.contains("Diameter")
+            } else {
+                !(t.contains("Diameter") || t.contains("Radius") || t.contains("Angular"))
+            }
+        };
         let stated_here = self
             .analysis
             .get("existing")
@@ -692,7 +708,9 @@ impl<'a> Ctx<'a> {
             .into_iter()
             .flatten()
             .any(|e| {
-                e["type"].as_str().is_some_and(|t| t.starts_with("Size_"))
+                e["type"]
+                    .as_str()
+                    .is_some_and(|t| t.starts_with("Size_") && alike(t))
                     && e["value"]
                         .as_f64()
                         .is_some_and(|v| (v - nominal).abs() < 1e-6)
