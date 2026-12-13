@@ -34,8 +34,10 @@ pub(super) fn specified_rows(
             && kind == "location"
             && !sides(input, &ids(r, "faces"), group_supports).is_empty()
             && support(input, &ids(r, "reference"), group_supports).is_some();
-        // Answered hole locations are contracts (`Input::contracts`), not specified rows.
-        if answered_location(r)
+        // Answered hole locations are contracts (`Input::contracts`), not specified rows; a
+        // size replaced by added fits (`narrow_to_fits`) is reported, not planned.
+        if r.contains_key("not_written_reason")
+            || answered_location(r)
             || !matches!(kind, "size" | "location")
             || (deferred(without_levels, r) && !file_location && feature_size(input, r).is_none())
         {
@@ -305,8 +307,18 @@ pub(super) fn narrow_to_fits(input: &Input, intent: &mut Intent) {
                     selected.contains(&h.support.feature) && !fitted.contains(&h.support.feature)
                 })
                 .collect();
-            if rest.is_empty() || rest.len() == selected.len() {
+            if rest.len() == selected.len() {
                 return r.clone();
+            }
+            if rest.is_empty() {
+                // Added fits on every hole: they are the size there, and this answer's is not
+                // written (said so, not dropped).
+                let mut r = r.clone();
+                r.insert(
+                    "not_written_reason".into(),
+                    json!("an added fit states the size on every hole this answer covers"),
+                );
+                return r;
             }
             let keep: BTreeSet<usize> = rest
                 .iter()

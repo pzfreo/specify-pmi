@@ -544,3 +544,73 @@ fn a_fit_on_one_hole_of_an_answered_grid_narrows_the_grids_fit() {
         "{got:?}"
     );
 }
+
+/// The same with the added fit on every hole (#448 review): the fits are the size there, and
+/// the grid's H11 is reported, not written beside them. And on a counterbored pattern whose
+/// group answer is a fit, an added fit on one bore narrows it (H8 on the other).
+#[test]
+fn added_fits_on_every_hole_replace_the_groups_fit_and_say_so() {
+    let fits = |fixture: &str, group: &str, answer: &str, named: Value| {
+        let bare = load(&common::fixtures().join(fixture), None).unwrap();
+        let analysis = api::analyse(&bare).unwrap();
+        let suggested: Vec<&str> = analysis["table"]["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|r| r["state"] == "gap" && !r["suggestion"].is_null())
+            .map(|r| r["id"].as_str().unwrap())
+            .filter(|id| !id.starts_with("location:") && !id.starts_with("hole.position:"))
+            .filter(|id| *id != group)
+            .collect();
+        let mut fill = serde_json::Map::new();
+        fill.insert("part.material".into(), json!("6061-T6"));
+        fill.insert("part.locating".into(), json!("± dimensions"));
+        fill.insert(group.into(), json!(answer));
+        fill.insert(
+            "extra.fit".into(),
+            json!({"faces": named, "kind": "fit", "value": "H7"}),
+        );
+        let list = json!({"fill": fill, "accept_suggestions": suggested});
+        let written = apply(&bare, &edits::parse_value(list).unwrap())
+            .unwrap_or_else(|f| panic!("{fixture}: refused: {f:#?}"));
+        let saved = load_bytes("saved.step", written.bytes).unwrap();
+        let stated = api::analyse(&saved).unwrap();
+        let mut got: Vec<(String, Vec<u64>)> = stated["existing"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| e["type"] == "Size_Diameter" && e["fit"].is_string())
+            .map(|e| (e["fit"].as_str().unwrap().to_string(), faces(&e["faces"])))
+            .collect();
+        got.sort_by(|a, b| a.1.cmp(&b.1));
+        (got, written.report.not_written)
+    };
+    let (got, not) = fits(
+        "parts/plate.step",
+        "hole.function:hole_patterns.grid:6.7.8.10.11.13",
+        "clearance:M6",
+        json!([6, 7, 8, 10, 11, 13]),
+    );
+    assert_eq!(
+        got,
+        [("H7".to_string(), vec![6, 7, 8, 10, 11, 13])],
+        "{got:?}"
+    );
+    assert!(
+        not.iter()
+            .any(|l| l.ends_with("an added fit states the size on every hole this answer covers")),
+        "{not:?}"
+    );
+    let (got, not) = fits(
+        "parts/counterbore_pattern.step",
+        "hole.function:hole_patterns.set:6.7.8.9",
+        "fit:H8",
+        json!([8]),
+    );
+    assert_eq!(
+        got,
+        [("H7".to_string(), vec![8]), ("H8".to_string(), vec![9])],
+        "{got:?}"
+    );
+    assert!(not.is_empty(), "{not:?}");
+}
