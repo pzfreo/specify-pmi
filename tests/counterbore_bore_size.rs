@@ -209,6 +209,13 @@ fn a_fit_across_a_counterbore_and_a_plain_bore_keeps_the_counterbore_size() {
             .any(|(d, _, f)| (d - 14.0).abs() < 1e-6 && f.contains(&6)),
         "the counterbore's ⌀14 on face 6: {got:?}"
     );
+    // Nor is the counterbored hole's ⌀8 bore (face 8) dropped: the fit's only face on that
+    // hole is its counterbore's (#450 review).
+    assert!(
+        got.iter()
+            .any(|(d, fit, f)| (d - 8.0).abs() < 1e-6 && !fit && f == &[8]),
+        "the ⌀8 bore on face 8: {got:?}"
+    );
 }
 
 /// One fit naming two holes' stages of different roles (⌀26 counterbore and far step on hole A,
@@ -412,4 +419,66 @@ fn a_fit_on_one_hole_of_a_general_grid_leaves_the_grid_size_on_the_rest() {
         .collect();
     let expected = [(6.6, true, vec![6]), (6.6, false, vec![7, 8, 10, 11, 13])];
     assert_sizes(&got, &expected, "fit on [6] of the grid");
+}
+
+/// A re-write of a file that states a size on one member of a pattern lists the pattern's
+/// general sizes it cannot write (#450): the file's own ⌀8 H7 on bore 8 states the pattern's
+/// hole function, so no answer approves the ⌀14 counterbore, its depth or the ⌀8 elsewhere;
+/// they were dropped with nothing said. And that ⌀8 does not narrow the General ⌀8 to bore 9
+/// (#447): a pattern callout is often on one hole (NIST CTC-01's ⌀25 on faces 91 and 92).
+/// The file is `counterbore_pattern.step` written with the H7 alone and no general tolerance,
+/// its provenance renamed so the ⌀8 reads as the file's own.
+#[test]
+fn a_rewrite_lists_the_general_sizes_a_files_own_size_leaves_unapproved() {
+    let bare = load(
+        &common::fixtures().join("parts/counterbore_pattern.step"),
+        None,
+    )
+    .unwrap();
+    let list = json!({"fill": {
+        "part.material": "Aluminium 6082-T6",
+        "extra.fit": {"faces": [8], "kind": "fit", "value": "H7"},
+    }});
+    let first = apply(&bare, &edits::parse_value(list).unwrap()).unwrap();
+    let text = String::from_utf8(first.bytes)
+        .unwrap()
+        .replace("specify-core:written:v1", "another-tool:v1");
+    let own = load_bytes("own.step", text.into_bytes()).unwrap();
+    assert_sizes(&sizes(&own), &[(8.0, true, vec![8])], "the file's own size");
+    let analysis = api::analyse(&own).unwrap();
+    let suggested: Vec<&str> = analysis["table"]["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["state"] == "gap" && !r["suggestion"].is_null())
+        .map(|r| r["id"].as_str().unwrap())
+        .filter(|id| !id.starts_with("location:") && !id.starts_with("hole.position:"))
+        .collect();
+    assert!(
+        suggested.contains(&"part.general_tolerance"),
+        "{suggested:?}"
+    );
+    let list = json!({"fill": {"part.locating": "± dimensions"}, "accept_suggestions": suggested});
+    let written = apply(&own, &edits::parse_value(list).unwrap())
+        .unwrap_or_else(|f| panic!("refused: {f:#?}"));
+    let not = &written.report.not_written;
+    let unapproved = |nominal: &str| {
+        not.iter().any(|l| {
+            l.starts_with(&format!("general size {nominal} faces [6, 7, 8, 9]:"))
+                && l.ends_with("the file states this hole's function (⌀8 H7), so no answer approves its general size")
+        })
+    };
+    assert!(unapproved("14") && unapproved("6"), "{not:?}");
+    assert!(
+        not.iter().any(|l| l.starts_with(
+            "shared planner dim:multiple[hole:6.8,hole:7.9]/bore.diameter: General contract conflicts"
+        )),
+        "{not:?}"
+    );
+    assert_eq!(not.len(), 3, "{not:?}");
+    let got: Vec<_> = sizes(&load_bytes("saved.step", written.bytes).unwrap())
+        .into_iter()
+        .filter(|s| (s.0 - 8.0).abs() < 1e-6)
+        .collect();
+    assert_sizes(&got, &[(8.0, true, vec![8])], "after the general tolerance");
 }

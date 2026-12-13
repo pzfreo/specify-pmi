@@ -78,7 +78,11 @@ pub(crate) fn planned_intent(
             .and_then(Json::as_str)
             .is_some_and(|q| given.contains_key(q) || follows.contains_key(q))
     };
-    intent.requirements.retain(addressed);
+    // A General size the planner drops over holes no answer is on is listed whoever asked: it
+    // names no question of its own (#450). Its other conflicts are answers replacing it.
+    intent
+        .requirements
+        .retain(|r| addressed(r) || r.get("unanswered") == Some(&Json::Bool(true)));
     intent
         .datums
         .retain(|d| d.get("existing") == Some(&Json::Bool(true)) || addressed(d));
@@ -169,7 +173,8 @@ pub(crate) fn planned_intent(
         let owners = dimension_owners(r).unwrap_or_default();
         if !addressed(r) {
             let Some(id) = owners.first() else {
-                return false;
+                // A row the rules report is listed, not dropped unsaid (#450).
+                return r.contains_key("not_written_reason");
             };
             r.insert("question".into(), Json::from(id.as_str()));
         }

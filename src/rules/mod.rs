@@ -1618,6 +1618,15 @@ fn intent(
             *row = accepted;
             return true;
         }
+        // A general size on a hole whose function the file states: no answer is asked that
+        // could approve it, so it is listed rather than dropped unsaid (#450).
+        if row.get("general") == Some(&Value::Bool(true))
+            && row.get("kind").and_then(Value::as_str) == Some("size")
+            && let Some(reason) = ctx.unapproved_general(row)
+        {
+            row.insert("not_written_reason".into(), Value::from(reason));
+            return true;
+        }
         false
     };
     intent

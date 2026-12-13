@@ -1899,7 +1899,59 @@ fn ctc02_datums_set_up_by_targets_are_the_files_on_their_faces_across_save() {
     let scratch = scratch("ctc02-targets");
     let output = scratch.join("saved.step");
     let report = cli_write(&part, &analysis, &answers, &output, true);
-    assert_eq!(report["not_written"], json!([]), "{report}");
+    // Listed, not dropped unsaid (#450): the General sizes of holes whose function the file
+    // states by a size (the two stepped holes and their twins: stages and depths the file
+    // gives no size for; the ⌀12 pair's depth), and the General bore size of a group the
+    // file sizes on some members only (#447). Nothing the file states (its ⌀100 and ⌀40
+    // where it gives them) and nothing else.
+    let not_written: BTreeSet<String> = report["not_written"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| {
+            let l = l.as_str().unwrap();
+            // Each listed size by what it is; its reason, checked below, by its stated value.
+            match l.split_once(": the file states this hole's function (") {
+                Some((what, why)) => {
+                    assert!(
+                        why.ends_with("), so no answer approves its general size"),
+                        "{l}"
+                    );
+                    what.to_string()
+                }
+                None => l.split(": ").next().unwrap().to_string(),
+            }
+        })
+        .collect();
+    let stepped = |hole: &str, sizes: &[&str]| -> Vec<String> {
+        sizes
+            .iter()
+            .map(|n| {
+                format!(
+                    "general size {n} on {hole} faces [{}]",
+                    hole[6..].replace('.', ", ")
+                )
+            })
+            .collect()
+    };
+    let mut expected: BTreeSet<String> = [
+        stepped(
+            "holes:103.104.205.206.301.302.443.444",
+            &["40", "8", "120", "19.9133", "115", "27.9133", "75"],
+        ),
+        stepped(
+            "holes:231.232.299.300.360.361.506.507",
+            &["8", "120", "19.9133", "115", "27.9133", "75"],
+        ),
+        stepped("holes:295.296.303.304.445.446", &["21.4847", "115", "8"]),
+        stepped("holes:98.99.101.102.374.375", &["21.4847", "115", "8"]),
+    ]
+    .concat()
+    .into_iter()
+    .collect();
+    expected.insert("general size 25 faces [0, 97, 448, 620, 621, 632, 633, 634]".into());
+    expected.insert("shared planner dim:multiple[hole:136.388.493.494,hole:55.56.80.474,hole:65.66.389.390,hole:67.68.90.458,hole:86.464.503.504,hole:88.461.495.496]/bore.diameter".into());
+    assert_eq!(not_written, expected, "{report}");
     assert_eq!(report["warnings"], json!([]), "{report}");
     let entities = |bytes: &str| -> Vec<usize> {
         [
