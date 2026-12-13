@@ -255,7 +255,7 @@ pub(super) fn drop_general_conflicts(
         };
         // The faces of each answer this General conflicts with.
         // A location contract's own lines are the planner's (`covered_by_contracts`).
-        let answers: Vec<Vec<usize>> = intent.requirements.iter().filter(|row| !answered_location(row)).filter_map(|row| {
+        let answers: Vec<(Vec<usize>, bool)> = intent.requirements.iter().filter(|row| !answered_location(row)).filter_map(|row| {
             let kind = row.get("kind").and_then(Value::as_str);
             let position = requested == "location" && kind == Some("position")
                 && matches!(&r.kind, Kind::Location { from, to, .. }
@@ -279,12 +279,12 @@ pub(super) fn drop_general_conflicts(
                 faces = feature.rsplit(':').next().unwrap_or("").split('.')
                     .filter_map(|n| n.parse().ok()).collect();
             }
-            Some(faces)
+            Some((faces, row.get("stored") == Some(&json!(true))))
         }).collect();
         // The covered holes an answer is on.
         let hit: Vec<&String> = r.covers.iter().filter(|id| input.holes.iter().any(|h|
             &h.support.feature == *id
-            && answers.iter().any(|faces| overlaps(faces,&h.support.faces))
+            && answers.iter().any(|(faces, _)| overlaps(faces,&h.support.faces))
             && match &r.kind {
                 Kind::Location { to,.. } => overlaps(&to.faces,&h.support.faces),
                 _ => true,
@@ -293,8 +293,15 @@ pub(super) fn drop_general_conflicts(
             return true;
         }
         // A General bore size over a group answered on some members only stays on the rest
-        // (#443), under a feature of its own as a narrowed stage size is (#440).
-        if requested == "size" && hit.len() < r.covers.len() {
+        // (#443), under a feature of its own as a narrowed stage size is (#440). Not past a
+        // file's own size on one member: a pattern callout is often on one hole (NIST CTC-01).
+        let stored = answers.iter().any(|(faces, stored)| {
+            *stored
+                && input.holes.iter().any(|h| {
+                    r.covers.contains(&h.support.feature) && overlaps(faces, &h.support.faces)
+                })
+        });
+        if requested == "size" && !stored && hit.len() < r.covers.len() {
             let rest: Vec<String> = r.covers.iter().filter(|id| !hit.contains(id)).cloned().collect();
             let narrowed = if rest.len() == 1 {
                 rest[0].clone()
