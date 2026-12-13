@@ -482,3 +482,65 @@ fn a_rewrite_lists_the_general_sizes_a_files_own_size_leaves_unapproved() {
         .collect();
     assert_sizes(&got, &[(8.0, true, vec![8])], "after the general tolerance");
 }
+
+/// A fit on one hole of a grid whose function is answered (clearance, ⌀6.6 H11 on all six of
+/// `plate.step`'s holes) wins on that hole (#448, Paul): face 6 is ⌀6.6 H7 alone, and the
+/// grid's H11 is on the other five, as #440 and #443 narrow a General.
+#[test]
+fn a_fit_on_one_hole_of_an_answered_grid_narrows_the_grids_fit() {
+    let bare = load(&common::fixtures().join("parts/plate.step"), None).unwrap();
+    let analysis = api::analyse(&bare).unwrap();
+    let grid = "hole.function:hole_patterns.grid:6.7.8.10.11.13";
+    let row = analysis["table"]["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == grid)
+        .unwrap();
+    assert_eq!(row["suggestion"], "clearance:M6", "{row}");
+    let suggested: Vec<&str> = analysis["table"]["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["state"] == "gap" && !r["suggestion"].is_null())
+        .map(|r| r["id"].as_str().unwrap())
+        .filter(|id| !id.starts_with("location:") && !id.starts_with("hole.position:"))
+        .collect();
+    let list = json!({"fill": {
+        "part.material": "6061-T6",
+        "part.locating": "± dimensions",
+        "extra.fit": {"faces": [6], "kind": "fit", "value": "H7"},
+    }, "accept_suggestions": suggested});
+    let written = apply(&bare, &edits::parse_value(list).unwrap())
+        .unwrap_or_else(|f| panic!("refused: {f:#?}"));
+    assert!(
+        written.report.not_written.is_empty(),
+        "{:?}",
+        written.report.not_written
+    );
+    let saved = load_bytes("saved.step", written.bytes).unwrap();
+    let stated = api::analyse(&saved).unwrap();
+    let mut got: Vec<(f64, String, Vec<u64>)> = stated["existing"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| {
+            e["type"] == "Size_Diameter" && (e["value"].as_f64().unwrap() - 6.6).abs() < 1e-6
+        })
+        .map(|e| {
+            (
+                6.6,
+                e["fit"].as_str().unwrap_or("").to_string(),
+                faces(&e["faces"]),
+            )
+        })
+        .collect();
+    got.sort_by(|a, b| a.2.cmp(&b.2));
+    assert_eq!(
+        got.iter()
+            .map(|g| (g.1.as_str(), g.2.clone()))
+            .collect::<Vec<_>>(),
+        [("H7", vec![6]), ("H11", vec![7, 8, 10, 11, 13])],
+        "{got:?}"
+    );
+}

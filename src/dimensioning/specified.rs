@@ -257,6 +257,73 @@ pub(super) fn specified_rows(
     undirected
 }
 
+/// An added fit (`extra.*`) on a bore wins over an answer on a wider group there: the wider
+/// answer keeps the other holes' faces (#448, as #440 and #443 narrow a General).
+pub(super) fn narrow_to_fits(input: &Input, intent: &mut Intent) {
+    // The holes an added fit (`extra.*`) names as a bore's size: it wins there over an answer
+    // on a wider group, which keeps the rest (#448, as #440 and #443 narrow a General).
+    let bore_answer = |r: &Map<String, Value>| -> Option<BTreeSet<String>> {
+        if r.get("kind").and_then(Value::as_str) != Some("size")
+            || r.get("stored") == Some(&json!(true))
+            || feature_size(input, r).is_some()
+        {
+            return None;
+        }
+        let faces = ids(r, "faces");
+        let selected: BTreeSet<String> = input
+            .holes
+            .iter()
+            .filter(|h| overlaps(&faces, &h.support.faces))
+            .map(|h| h.support.feature.clone())
+            .collect();
+        (!selected.is_empty() && answered_roles(input, &selected, &faces).is_empty())
+            .then_some(selected)
+    };
+    let extra = |r: &Map<String, Value>| {
+        r.get("question")
+            .and_then(Value::as_str)
+            .is_some_and(|q| q.starts_with("extra."))
+    };
+    let fitted: BTreeSet<String> = intent
+        .requirements
+        .iter()
+        .filter(|r| extra(r))
+        .filter_map(|r| bore_answer(r))
+        .flatten()
+        .collect();
+    let narrowed: Vec<Map<String, Value>> = intent
+        .requirements
+        .iter()
+        .map(|r| {
+            let Some(selected) = bore_answer(r).filter(|_| !extra(r)) else {
+                return r.clone();
+            };
+            let rest: Vec<&shared::Hole> = input
+                .holes
+                .iter()
+                .filter(|h| {
+                    selected.contains(&h.support.feature) && !fitted.contains(&h.support.feature)
+                })
+                .collect();
+            if rest.is_empty() || rest.len() == selected.len() {
+                return r.clone();
+            }
+            let keep: BTreeSet<usize> = rest
+                .iter()
+                .flat_map(|h| h.support.faces.iter().copied())
+                .collect();
+            let mut r = r.clone();
+            let faces: Vec<usize> = ids(&r, "faces")
+                .into_iter()
+                .filter(|f| keep.contains(f))
+                .collect();
+            r.insert("faces".into(), json!(faces));
+            r
+        })
+        .collect();
+    intent.requirements = narrowed;
+}
+
 /// The stage diameters (a counterbore's, a far step's) an answered size on `faces` of the
 /// `selected` holes measures, in the holes' order: empty unless every face is on one of them,
 /// so an answer touching the bore stays the bore's.
