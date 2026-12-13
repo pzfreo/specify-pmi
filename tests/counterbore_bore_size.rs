@@ -209,6 +209,13 @@ fn a_fit_across_a_counterbore_and_a_plain_bore_keeps_the_counterbore_size() {
             .any(|(d, _, f)| (d - 14.0).abs() < 1e-6 && f.contains(&6)),
         "the counterbore's ⌀14 on face 6: {got:?}"
     );
+    // Nor is the counterbored hole's ⌀8 bore (face 8) dropped: the fit's only face on that
+    // hole is its counterbore's (#450 review).
+    assert!(
+        got.iter()
+            .any(|(d, fit, f)| (d - 8.0).abs() < 1e-6 && !fit && f == &[8]),
+        "the ⌀8 bore on face 8: {got:?}"
+    );
 }
 
 /// One fit naming two holes' stages of different roles (⌀26 counterbore and far step on hole A,

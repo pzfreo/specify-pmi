@@ -1622,22 +1622,9 @@ fn intent(
         // could approve it, so it is listed rather than dropped unsaid (#450).
         if row.get("general") == Some(&Value::Bool(true))
             && row.get("kind").and_then(Value::as_str) == Some("size")
-            && let Some(stated) = ctx.stated_function_on(
-                &row.get("faces")
-                    .and_then(Value::as_array)
-                    .into_iter()
-                    .flatten()
-                    .filter_map(Value::as_u64)
-                    .map(|f| f as usize)
-                    .collect::<Vec<_>>(),
-            )
+            && let Some(reason) = ctx.unapproved_general(row)
         {
-            row.insert(
-                "not_written_reason".into(),
-                Value::from(format!(
-                    "the file states this hole's function ({stated}), so no answer approves its general size"
-                )),
-            );
+            row.insert("not_written_reason".into(), Value::from(reason));
             return true;
         }
         false
