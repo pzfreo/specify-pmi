@@ -246,52 +246,80 @@ pub(super) fn drop_general_conflicts(
         }
         true
     });
-    required.retain(|r| {
+    required.retain_mut(|r| {
         if r.tolerance != Tolerance::General { return true; }
         let requested = match &r.kind {
             Kind::Size { role,.. } if role == "bore.diameter" => "size",
             Kind::Location { to,.. } if !to.plane => "location",
             _ => return true,
         };
+        // The faces of each answer this General conflicts with.
         // A location contract's own lines are the planner's (`covered_by_contracts`).
-        let conflict = intent.requirements.iter().filter(|row| !answered_location(row)).any(|row| {
+        let answers: Vec<(Vec<usize>, bool)> = intent.requirements.iter().filter(|row| !answered_location(row)).filter_map(|row| {
             let kind = row.get("kind").and_then(Value::as_str);
             let position = requested == "location" && kind == Some("position")
                 && matches!(&r.kind, Kind::Location { from, to, .. }
                     if !from.faces.is_empty() && !to.faces.is_empty());
             if (kind != Some(requested) && !position)
-                || row.get("general") == Some(&json!(true)) { return false; }
+                || row.get("general") == Some(&json!(true)) { return None; }
             if requested == "size" && row.get("size_kind").and_then(Value::as_str)
-                .is_some_and(|kind| kind != "diameter") { return false; }
+                .is_some_and(|kind| kind != "diameter") { return None; }
             // A size on a counterbore's or step's faces only is that stage's, not the bore's
             // (#168): the bore keeps its General diameter.
             if requested == "size" && !stage_roles(input, &ids(row, "faces")).is_empty() {
-                return false;
+                return None;
             }
             if let Kind::Location { direction,.. } = &r.kind
                 && let Some(reference) = support(input,&ids(row,"reference"),group_supports)
                 && let Some(plane) = input.planes.iter().find(|p| p.support == reference)
-                && shared::axis_direction(plane.axis) != *direction { return false; }
+                && shared::axis_direction(plane.axis) != *direction { return None; }
             let mut faces = ids(row,"faces");
             if faces.is_empty() && let Some(feature) = row.get("feature").and_then(Value::as_str)
                 && (feature.starts_with("holes:") || feature.starts_with("hole_patterns.")) {
                 faces = feature.rsplit(':').next().unwrap_or("").split('.')
                     .filter_map(|n| n.parse().ok()).collect();
             }
-            r.covers.iter().any(|id| input.holes.iter().any(|h|
-                &h.support.feature == id && overlaps(&faces,&h.support.faces)
-                && match &r.kind {
-                    Kind::Location { to,.. } => overlaps(&to.faces,&h.support.faces),
-                    _ => true,
-                }))
-        });
-        if conflict {
-            unresolved.push(json!({"kind":requested, "feature":r.covers.join(","),
-                "faces":[], "nominal":r.nominal,
-                "not_written_reason":format!("shared planner {}: General contract conflicts with an answered requirement; retained answered intent instead",r.id)})
-                .as_object().unwrap().clone());
+            Some((faces, row.get("stored") == Some(&json!(true))))
+        }).collect();
+        // The covered holes an answer is on.
+        let hit: Vec<&String> = r.covers.iter().filter(|id| input.holes.iter().any(|h|
+            &h.support.feature == *id
+            && answers.iter().any(|(faces, _)| overlaps(faces,&h.support.faces))
+            && match &r.kind {
+                Kind::Location { to,.. } => overlaps(&to.faces,&h.support.faces),
+                _ => true,
+            })).collect();
+        if hit.is_empty() {
+            return true;
         }
-        !conflict
+        // A General bore size over a group answered on some members only stays on the rest
+        // (#443), under a feature of its own as a narrowed stage size is (#440). Not past a
+        // file's own size on one member: a pattern callout is often on one hole (NIST CTC-01).
+        let stored = answers.iter().any(|(faces, stored)| {
+            *stored
+                && input.holes.iter().any(|h| {
+                    r.covers.contains(&h.support.feature) && overlaps(faces, &h.support.faces)
+                })
+        });
+        if requested == "size" && !stored && hit.len() < r.covers.len() {
+            let rest: Vec<String> = r.covers.iter().filter(|id| !hit.contains(id)).cloned().collect();
+            let narrowed = if rest.len() == 1 {
+                rest[0].clone()
+            } else {
+                format!("multiple[{}]", rest.join(","))
+            };
+            if let Kind::Size { feature, .. } = &mut r.kind {
+                *feature = narrowed;
+            }
+            r.count = rest.len();
+            r.covers = rest;
+            return true;
+        }
+        unresolved.push(json!({"kind":requested, "feature":r.covers.join(","),
+            "faces":[], "nominal":r.nominal,
+            "not_written_reason":format!("shared planner {}: General contract conflicts with an answered requirement; retained answered intent instead",r.id)})
+            .as_object().unwrap().clone());
+        false
     });
 }
 

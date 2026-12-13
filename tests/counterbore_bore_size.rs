@@ -341,3 +341,75 @@ fn a_stage_fit_is_reported_on_its_own_faces() {
         written.report.written
     );
 }
+
+/// A fit on one bore of a counterbored hole pattern is that bore's alone (#443): the pattern's
+/// General bore size stays on the other members, never dropped with nothing reported, and the
+/// counterbores keep theirs.
+#[test]
+fn a_fit_on_one_bore_of_a_pattern_leaves_the_pattern_bore_size_on_the_rest() {
+    // Two holes: ⌀8 bores on faces 8 and 9, ⌀14 counterbores on 6 and 7.
+    let expected = [
+        (14.0, false, vec![6, 7]),
+        (8.0, true, vec![8]),
+        (8.0, false, vec![9]),
+    ];
+    let got = with_fit("parts/counterbore_pattern.step", &json!([8]));
+    assert_sizes(&got, &expected, "fit on [8]");
+    // Three: ⌀8 bores on 9 to 11, ⌀14 counterbores on 6 to 8; the middle bore answered.
+    let expected = [
+        (14.0, false, vec![6, 7, 8]),
+        (8.0, false, vec![9, 11]),
+        (8.0, true, vec![10]),
+    ];
+    let got = with_fit("parts/counterbore_pattern_three.step", &json!([10]));
+    assert_sizes(&got, &expected, "fit on [10] of three");
+    // Split counterbores ([6, 7] and [8, 9]) over ⌀16 bores on 10 and 11.
+    let expected = [
+        (26.0, false, vec![6, 7, 8, 9]),
+        (16.0, true, vec![10]),
+        (16.0, false, vec![11]),
+    ];
+    let got = with_fit("parts/counterbore_pattern_split.step", &json!([10]));
+    assert_sizes(&got, &expected, "fit on [10] of a split");
+}
+
+/// The same on a plain grid (#443 review): `plate.step`'s six ⌀6.6 holes (faces 6, 7, 8, 10,
+/// 11, 13) under the general tolerance, one of them fitted. The edit list was refused on main,
+/// the grid's General dropped for the fit leaving its "general" answer writing nothing.
+#[test]
+fn a_fit_on_one_hole_of_a_general_grid_leaves_the_grid_size_on_the_rest() {
+    let bare = load(&common::fixtures().join("parts/plate.step"), None).unwrap();
+    let analysis = api::analyse(&bare).unwrap();
+    let grid = "hole.function:hole_patterns.grid:6.7.8.10.11.13";
+    let suggested: Vec<&str> = analysis["table"]["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["state"] == "gap" && !r["suggestion"].is_null())
+        .map(|r| r["id"].as_str().unwrap())
+        .filter(|id| !id.starts_with("location:") && !id.starts_with("hole.position:"))
+        .filter(|id| *id != grid)
+        .collect();
+    let mut fill = serde_json::Map::new();
+    fill.insert("part.material".into(), json!("6061-T6"));
+    fill.insert("part.locating".into(), json!("± dimensions"));
+    fill.insert(grid.into(), json!("general"));
+    fill.insert(
+        "extra.fit".into(),
+        json!({"faces": [6], "kind": "fit", "value": "H7"}),
+    );
+    let list = json!({"fill": fill, "accept_suggestions": suggested});
+    let written = apply(&bare, &edits::parse_value(list).unwrap())
+        .unwrap_or_else(|f| panic!("refused: {f:#?}"));
+    assert!(
+        written.report.not_written.is_empty(),
+        "{:?}",
+        written.report.not_written
+    );
+    let got: Vec<_> = sizes(&load_bytes("saved.step", written.bytes).unwrap())
+        .into_iter()
+        .filter(|s| (s.0 - 6.6).abs() < 1e-6)
+        .collect();
+    let expected = [(6.6, true, vec![6]), (6.6, false, vec![7, 8, 10, 11, 13])];
+    assert_sizes(&got, &expected, "fit on [6] of the grid");
+}
