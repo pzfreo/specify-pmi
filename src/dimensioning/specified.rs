@@ -290,7 +290,7 @@ pub(super) fn narrow_to_fits(input: &Input, intent: &mut Intent) {
         .requirements
         .iter()
         .filter(|r| extra(r))
-        .filter_map(|r| bore_answer(r))
+        .filter_map(bore_answer)
         .flatten()
         .collect();
     let narrowed: Vec<Map<String, Value>> = intent
