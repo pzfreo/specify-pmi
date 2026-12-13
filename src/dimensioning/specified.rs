@@ -314,9 +314,16 @@ pub(super) fn narrow_to_fits(input: &Input, intent: &mut Intent) {
                 // Added fits on every hole: they are the size there, and this answer's is not
                 // written (said so, not dropped).
                 let mut r = r.clone();
+                let answer = r
+                    .get("question")
+                    .and_then(Value::as_str)
+                    .unwrap_or("an answer")
+                    .to_string();
                 r.insert(
                     "not_written_reason".into(),
-                    json!("an added fit states the size on every hole this answer covers"),
+                    json!(format!(
+                        "{answer}: an added fit states the size on every hole this answer covers"
+                    )),
                 );
                 return r;
             }
