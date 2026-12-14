@@ -756,9 +756,11 @@ fn unwritten_approvals(
         })
         .map(|(id, _)| id)
         .filter(|id| {
-            !made
-                .iter()
-                .any(|r| r.get("question").and_then(Json::as_str) == Some(id.as_str()))
+            !made.iter().any(|r| {
+                r.get("question").and_then(Json::as_str) == Some(id.as_str())
+                    // A General size several holes' `hole.general_sizes` rows approve (#451).
+                    || crate::rules::general_sizes_rows(r).contains(&id.as_str())
+            })
         })
         .collect();
     if candidates.is_empty() {
@@ -1065,17 +1067,30 @@ fn drop_stated(
     also: &BTreeSet<(String, usize)>,
 ) -> Vec<((String, usize), String)> {
     use pmi::{DimensionId, ToleranceId};
-    let stated: BTreeSet<String> = crate::characteristics::measures(before)
-        .into_iter()
-        .filter(|((collection, _), _)| *collection != "datums")
-        .map(|(_, key)| key)
-        .collect();
+    let before_values = crate::characteristics::statements(before);
+    let stated: Vec<(String, &crate::characteristics::Statement)> =
+        crate::characteristics::measures(before)
+            .into_iter()
+            .zip(&before_values)
+            .filter(|(((collection, _), _), _)| *collection != "datums")
+            .map(|((_, key), value)| (key, value))
+            .collect();
+    let planned_values = crate::characteristics::statements(planned);
     let mut drop: BTreeSet<(&'static str, usize)> = BTreeSet::new();
     let mut said = Vec::new();
-    for ((collection, i), key) in crate::characteristics::measures(planned) {
-        if collection != "datums"
-            && (stated.contains(&key) || also.contains(&(collection.to_string(), i)))
-        {
+    for (((collection, i), key), value) in crate::characteristics::measures(planned)
+        .into_iter()
+        .zip(&planned_values)
+    {
+        // A side on no faces (a depth to a point on a hole's axis) does not say which
+        // measurement it is: the file states it only with the same value too (#451: CTC-04's
+        // 40 deep bores from the face NIST's 25 deep holes are measured from).
+        let faceless =
+            value.r#type.starts_with("Location_") && (key.contains(" [] ") || key.ends_with(" []"));
+        let is_stated = stated
+            .iter()
+            .any(|(k, v)| *k == key && (!faceless || v.same_value(value)));
+        if collection != "datums" && (is_stated || also.contains(&(collection.to_string(), i))) {
             drop.insert((collection, i));
             said.push(((collection.to_string(), i), key));
         }

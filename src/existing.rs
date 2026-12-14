@@ -369,11 +369,23 @@ impl Reading {
     ) -> Result<(Vec<Value>, Vec<Value>), ExistingError> {
         let items = self.existing_all(loaded)?;
         let refs: Vec<_> = items.iter().map(|item| item.pmi).collect();
-        let json = items
+        let mut json = items
             .iter()
             .map(serde_json::to_value)
             .collect::<Result<Vec<_>, _>>()
             .map_err(|e| ExistingError::Pmi(e.to_string()))?;
+        // A depth Specify planned names the holes it measures (its plan's supports): a depth to
+        // a point on a hole's axis has no face there to say whose depth it is (#451). By the
+        // item's own dimension, not its place in the list (unread dimensions are skipped).
+        let depths = crate::dimensioning::depth_supports(&self.pmi);
+        for (entry, r) in json.iter_mut().zip(&refs) {
+            if let Some(PmiRef::Dimension(i)) = r
+                && let Some(holes) = depths.get(i)
+                && let Value::Object(e) = entry
+            {
+                e.insert("measures".into(), serde_json::json!(holes));
+            }
+        }
         let facts =
             crate::feature_table::located_facts(loaded, recognition, &self.pmi, &json, &refs);
         Ok((json, facts))

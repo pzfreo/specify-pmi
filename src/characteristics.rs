@@ -470,6 +470,13 @@ impl Statement {
             && self.r#type.starts_with("Size_")
             && matches!(self.value, ValueHint::Dimension(_, DimensionHint::None))
     }
+
+    /// A dimension, size or length, with no tolerance of its own: one the general tolerance
+    /// covers (a hole's General stage size or depth, #451).
+    pub(crate) fn general_dimension(&self) -> bool {
+        self.kind == "dimension"
+            && matches!(self.value, ValueHint::Dimension(_, DimensionHint::None))
+    }
 }
 
 /// Each requirement of [`measures`]'s kinds in `p`, in its order, with its value.

@@ -342,6 +342,10 @@ impl Old<'_> {
         if let Some(v) = self.stored.get(&row.id) {
             push(v.clone());
         }
+        // A General sizes row (#451) reads stated once its "general" wrote them: no question.
+        if row.kind == "hole.general_sizes" {
+            push(Value::from(crate::rules::GENERAL));
+        }
         if let Some(q) = self.questions.get(&row.id) {
             if let Some(d) = &q.default {
                 push(d.clone());

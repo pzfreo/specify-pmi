@@ -1357,6 +1357,7 @@ fn answer_feature(id: &str) -> Option<(&str, &str)> {
         question,
         "hole.function"
             | "hole.full_thread"
+            | "hole.general_sizes"
             | "hole.frame"
             | "hole.position"
             | "hole.location"
@@ -1533,9 +1534,12 @@ fn rematch_by(
             Matching::Mapped(_) => candidates,
         };
         if let [feature] = candidates.as_slice() {
+            // A General sizes row on one hole of a set is that hole's (#449, #451): the set's
+            // hole function is asked for the others.
             let feature = sets
                 .iter()
                 .find(|(_, members)| members.contains(&feature.id.as_str()))
+                .filter(|_| question != "hole.general_sizes")
                 .map_or(*feature, |(set, _)| *set);
             sources.entry(&feature.id).or_default().insert(old);
             proposals

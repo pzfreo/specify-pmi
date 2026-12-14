@@ -1899,59 +1899,17 @@ fn ctc02_datums_set_up_by_targets_are_the_files_on_their_faces_across_save() {
     let scratch = scratch("ctc02-targets");
     let output = scratch.join("saved.step");
     let report = cli_write(&part, &analysis, &answers, &output, true);
-    // Listed, not dropped unsaid (#450): the General sizes of holes whose function the file
-    // states by a size on every hole (the ⌀100/⌀52 stepped pair: stages and depths the file
-    // gives no size for; the ⌀12 pair's depth). Nothing the file states and nothing else. A
-    // group the file sizes on some holes only is asked for the rest (#449, Paul): the ⌀40
-    // stepped pair (NIST sizes one of the two) and the ⌀22 set (two of six) take their
-    // suggestions on the holes NIST does not size, checked below.
-    let not_written: BTreeSet<String> = report["not_written"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|l| {
-            let l = l.as_str().unwrap();
-            // Each listed size by what it is; its reason, checked below, by its stated value.
-            match l.split_once(": the file states this hole's function (") {
-                Some((what, why)) => {
-                    assert!(
-                        why.ends_with("), so no answer approves its general size"),
-                        "{l}"
-                    );
-                    what.to_string()
-                }
-                None => l.split(": ").next().unwrap().to_string(),
-            }
-        })
-        .collect();
-    let stepped = |hole: &str, sizes: &[&str]| -> Vec<String> {
-        sizes
-            .iter()
-            .map(|n| {
-                format!(
-                    "general size {n} on {hole} faces [{}]",
-                    hole[6..].replace('.', ", ")
-                )
-            })
-            .collect()
-    };
-    let mut expected: BTreeSet<String> = [
-        // NIST sizes the second of the ⌀40 pair only ([231, 232]): its stages are the file's
-        // hole's, listed; the first hole is asked and written (#449).
-        stepped(
-            "holes:231.232.299.300.360.361.506.507",
-            &["8", "120", "19.9133", "115", "27.9133", "75"],
-        ),
-        stepped("holes:295.296.303.304.445.446", &["21.4847", "115", "8"]),
-        stepped("holes:98.99.101.102.374.375", &["21.4847", "115", "8"]),
-    ]
-    .concat()
-    .into_iter()
-    .collect();
-    expected.insert("general size 25 faces [0, 97, 448, 620, 621, 632, 633, 634]".into());
-    assert_eq!(not_written, expected, "{report}");
-    // The written sizes on those groups leave NIST's holes to NIST: ⌀22 H11 on the four ⌀22
-    // holes NIST does not size, and the first stepped hole's stages; nothing on NIST's holes.
+    // Nothing is listed: the General sizes #450 listed (holes whose function the file states by
+    // a size on every hole: the ⌀100/⌀52 stepped pair's stages and depths, the ⌀12 pair's
+    // depth, the stages of the ⌀40 hole NIST sizes) each have a `hole.general_sizes` row
+    // (#451), and accepting its suggestion writes them, checked below. A group the file sizes
+    // on some holes only is asked for the rest (#449, Paul): the ⌀40 stepped pair (NIST sizes
+    // one of the two) and the ⌀22 set (two of six) take their suggestions on the holes NIST
+    // does not size.
+    assert_eq!(report["not_written"], json!([]), "{report}");
+    // The written sizes on those groups leave NIST's sizes to NIST: ⌀22 H11 on the four ⌀22
+    // holes NIST does not size, the first stepped hole's stages, and the General stages of the
+    // holes NIST sizes; nothing on the bores NIST sizes.
     let saved = api::analyse(&load(&output, None).unwrap()).unwrap();
     let ours: BTreeSet<(String, Vec<u64>)> = saved["existing"]
         .as_array()
@@ -1980,6 +1938,13 @@ fn ctc02_datums_set_up_by_targets_are_the_files_on_their_faces_across_save() {
         ("⌀120", vec![205, 206]),
         ("⌀115", vec![103, 104]),
         ("⌀75", vec![443, 444]),
+        // The stages of the ⌀40 hole NIST sizes, and the ⌀100/⌀52 pair's ⌀115 step, by their
+        // `hole.general_sizes` rows (#451).
+        ("⌀120", vec![299, 300]),
+        ("⌀115", vec![506, 507]),
+        ("⌀75", vec![360, 361]),
+        ("⌀115", vec![98, 99]),
+        ("⌀115", vec![445, 446]),
     ] {
         assert!(
             ours.contains(&(text.to_string(), faces.clone())),
@@ -1989,7 +1954,7 @@ fn ctc02_datums_set_up_by_targets_are_the_files_on_their_faces_across_save() {
     assert!(
         !ours
             .iter()
-            .any(|(_, f)| [67, 493, 231, 299, 360, 506].iter().any(|n| f.contains(n))),
+            .any(|(_, f)| [67, 493, 231, 232].iter().any(|n| f.contains(n))),
         "{ours:?}"
     );
     assert_eq!(report["warnings"], json!([]), "{report}");
@@ -2224,6 +2189,27 @@ fn ctc05_new_lengths_are_written_in_the_files_inches() {
     {
         numbers_of(&Value::Object(row.clone()), &mut numbers);
     }
+    // A mouth chamfer's size is written as the chamfer's outer diameter: its hole's bore plus
+    // twice the size (hole 37.38's ⌀10 in bore, the file's, and 0.375 in chamfer: 10.75 in,
+    // written since its `hole.general_sizes` row is accepted, #451).
+    let chamfers: Vec<f64> = intent
+        .general
+        .iter()
+        .filter(|r| {
+            r.get("planner")
+                .and_then(|p| p.pointer("/required/kind/size/role"))
+                .and_then(Value::as_str)
+                .is_some_and(|role| role.ends_with("mouth_chamfer.size"))
+        })
+        .filter_map(|r| r.get("nominal").and_then(Value::as_f64))
+        .collect();
+    let mut bores = Vec::new();
+    numbers_of(&analysis["features"], &mut bores);
+    let outer: Vec<f64> = chamfers
+        .iter()
+        .flat_map(|size| bores.iter().map(move |d| d + 2.0 * size))
+        .collect();
+    numbers.extend(outer);
     // Half of 1e-9 in from the written precision, half of 1e-6 mm from measured values kept
     // to six places in mm, and the suite's `NEAR` for the float arithmetic.
     let tolerance = 0.5e-9 + 0.5e-6 / 25.4 + common::NEAR;

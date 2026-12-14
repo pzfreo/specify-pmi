@@ -56,6 +56,7 @@ pub const PART_NAMES: &[&str] = &[
 pub const FEATURE_KINDS: &[&str] = &[
     "hole.function",
     "hole.full_thread",
+    "hole.general_sizes",
     "hole.frame",
     "hole.position",
     "hole.location",

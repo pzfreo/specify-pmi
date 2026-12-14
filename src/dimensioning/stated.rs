@@ -12,12 +12,17 @@ pub(crate) fn stated_where(
     include: impl Fn(usize) -> bool,
 ) -> Vec<Map<String, Value>> {
     use haecceity::pmi::{DimTolerance, DimensionKind};
+    // The holes a depth Specify planned measures (#451), by its plan's supports.
+    let depths = crate::dimensioning::depth_supports(p);
     p.dimensions
         .iter()
         .enumerate()
         .filter(|(i, _)| include(*i))
-        .filter_map(|(_, d)| {
+        .filter_map(|(i, d)| {
             let mut r = Map::new();
+            if let Some(holes) = depths.get(&i) {
+                r.insert("measures".into(), json!(holes));
+            }
             // A location the file states without a value still joins its stations (D8: CTC-01
             // AP242's "linear distance, no value stated"), so it is an authority too, with no
             // distance; a size needs its value.

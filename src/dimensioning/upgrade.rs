@@ -20,7 +20,7 @@ pub(crate) fn upgrade(
         .map(|h| h.support.faces.clone())
         .collect();
     let before = intent.clone();
-    apply(input, intent, false)?;
+    apply(input, intent, false, &Default::default())?;
     let on = |r: &Map<String, Value>| {
         let mut faces = ids(r, "faces");
         if r.get("kind").and_then(Value::as_str) == Some("location") {

@@ -946,12 +946,23 @@ fn real_alpha6_ftc10_answers_migrate_to_larger_geometric_supports() {
         reopened
             .into_iter()
             .chain(open_measurements(&analysis))
+            // The holes whose function the file's sizes state have their General sizes asked
+            // (#451; #450 listed them unapproved).
+            .chain(FTC10_GENERAL_SIZES.iter().map(|id| id.to_string()))
             .collect()
     );
     for pair in resumed["migrated"].as_array().unwrap() {
         assert!(!review["open"].as_array().unwrap().contains(&pair[1]));
     }
 }
+
+/// FTC-10's `hole.general_sizes` rows (#451): holes whose function the file states.
+const FTC10_GENERAL_SIZES: [&str; 4] = [
+    "hole.general_sizes:hole_patterns.linear:130.132.134.136.138.140.142.144.146.147.148.149",
+    "hole.general_sizes:hole_patterns.linear:194.195.196.197.198.199",
+    "hole.general_sizes:holes:174.175",
+    "hole.general_sizes:holes:176.177",
+];
 
 /// Sidecars/projects and legacy payloads lack face evidence: only an exact ID or
 /// a unique same-family strict superset of the ID faces may carry an answer.

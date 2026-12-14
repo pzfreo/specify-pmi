@@ -176,6 +176,7 @@ pub(super) fn drop_general_conflicts(
     input: &Input,
     intent: &Intent,
     group_supports: &[Support],
+    general_sizes: &BTreeSet<String>,
     unresolved: &mut Vec<Map<String, Value>>,
 ) {
     // A General stage diameter is that of the holes whose stage of its role an answered size
@@ -210,11 +211,53 @@ pub(super) fn drop_general_conflicts(
             )
         })
         .collect();
+    // Every size the file states, whoever wrote it: one on a file-sized hole's stage is that
+    // stage's, so nothing is listed or offered for it (a reopened file Specify wrote, #451).
+    let stated_sizes: Vec<(Vec<usize>, bool)> = intent
+        .requirements
+        .iter()
+        .filter(|row| {
+            row.get("kind").and_then(Value::as_str) == Some("size")
+                && row.get("stored") == Some(&json!(true))
+        })
+        .map(|row| {
+            (
+                ids(row, "faces"),
+                row.get("size_kind").and_then(Value::as_str) == Some("diameter"),
+            )
+        })
+        .collect();
+    // And every length the file states, by the holes it measures: a depth Specify planned
+    // names them (one to a point on the axis has no face there), any other by the faces at
+    // its ends.
+    let stated_lengths: Vec<(Vec<usize>, f64)> = intent
+        .requirements
+        .iter()
+        .filter(|row| {
+            row.get("kind").and_then(Value::as_str) == Some("location")
+                && row.get("stored") == Some(&json!(true))
+        })
+        .filter_map(|row| {
+            let on = if row.contains_key("measures") {
+                ids(row, "measures")
+            } else {
+                let mut on = ids(row, "faces");
+                on.extend(ids(row, "reference"));
+                on
+            };
+            Some((on, row.get("distance")?.as_f64()?))
+        })
+        .collect();
     let file_sized = |h: &shared::Hole| {
         file_sizes
             .iter()
             .any(|(faces, _)| faces.iter().any(|f| h.support.faces.contains(f)))
     };
+    // The General sizes a hole's `hole.general_sizes` row approves (#451), each planned for the
+    // approved holes alone, as the planner names a size of its own (`dim:<feature>/<role>`).
+    let mut approved: Vec<Required> = Vec::new();
+    let general_sizes_row =
+        |hole: &str| format!("hole.general_sizes:{}", hole.replacen("hole:", "holes:", 1));
     required.retain_mut(|r| {
         let Kind::Size { role, .. } = &r.kind else {
             return true;
@@ -258,24 +301,54 @@ pub(super) fn drop_general_conflicts(
             let mut listed: Vec<(String, Vec<usize>)> = Vec::new();
             for h in &sized {
                 let faces = role_faces(h);
-                // The file's own size there, or an answer (an added fit) written there.
-                let states_it = file_sizes.iter().any(|(on, is_diameter)| {
+                // A size the file states there, or for a diameter an answer (an added fit)
+                // written there: a fit on a counterbore leaves its depth General (#451).
+                let states_it = stated_sizes.iter().any(|(on, is_diameter)| {
                     *is_diameter == diameter && on.iter().any(|f| faces.contains(f))
-                }) || answered
-                    .iter()
-                    .any(|on| on.iter().any(|f| faces.contains(f)));
+                }) || (diameter
+                    && answered
+                        .iter()
+                        .any(|on| on.iter().any(|f| faces.contains(f))))
+                    || (!diameter
+                        && stated_lengths.iter().any(|(on, d)| {
+                            (d - r.nominal).abs() < 1e-4
+                                && on
+                                    .iter()
+                                    .any(|f| faces.contains(f) || h.support.faces.contains(f))
+                        }));
                 if !states_it {
                     listed.push((h.support.feature.clone(), faces));
                 }
             }
+            let (written, listed): (Vec<_>, Vec<_>) = listed
+                .into_iter()
+                .partition(|(h, _)| general_sizes.contains(&general_sizes_row(h)));
+            if !written.is_empty() {
+                let holes: Vec<String> = written.into_iter().map(|(h, _)| h).collect();
+                let feature = if holes.len() == 1 {
+                    holes[0].clone()
+                } else {
+                    format!("multiple[{}]", holes.join(","))
+                };
+                let mut own = r.clone();
+                own.id = format!("dim:{feature}/{role}");
+                if let Kind::Size { feature: f, .. } = &mut own.kind {
+                    *f = feature;
+                }
+                own.count = holes.len();
+                own.covers = holes;
+                approved.push(own);
+            }
             if !listed.is_empty() {
                 let holes: Vec<&str> = listed.iter().map(|(h, _)| h.as_str()).collect();
+                let rows: Vec<String> = holes.iter().map(|h| general_sizes_row(h)).collect();
                 let faces: Vec<usize> =
                     listed.iter().flat_map(|(_, f)| f.iter().copied()).collect();
                 let nominal = (r.nominal * 1e4).round() / 1e4;
                 unresolved.push(
                     json!({"kind": "size", "feature": holes.join(","), "faces": faces,
-                    "nominal": r.nominal, "listed": true,
+                    "nominal": r.nominal, "listed": true, "role": role,
+                    "general_sizes": rows,
                     "not_written_reason": format!(
                         "general size {nominal} on {} faces {faces:?}: the file sizes this hole \
                          itself, so no answer approves its general size",
@@ -355,6 +428,7 @@ pub(super) fn drop_general_conflicts(
         }
         true
     });
+    required.extend(approved);
     required.retain_mut(|r| {
         if r.tolerance != Tolerance::General { return true; }
         let requested = match &r.kind {

@@ -58,6 +58,11 @@ pub(super) fn prerequisite_guidance(
     let general = table.row("part.general_tolerance").filter(|row| {
         given[id] == "general" && row.state != State::Stated && !given.contains_key(&row.id)
     });
+    // A hole's General sizes row cites no datum: it writes nothing when the plan offers it no
+    // size on the file as it is (#451).
+    if general.is_none() && id.starts_with("hole.general_sizes:") {
+        return ": the plan offers it no General size on the file as it is".into();
+    }
     let (rows, reason) = match general {
         Some(row) => (
             std::slice::from_ref(row),
@@ -730,7 +735,12 @@ pub(super) fn prepared(
                 .iter()
                 .filter(|(id, _)| !list.clear.contains(*id))
                 .chain(none.iter())
-                .filter(|(id, value)| crate::feature_table::is_general_location(id, value))
+                // A hole's General sizes decided none are not listed again (#451).
+                .filter(|(id, value)| {
+                    crate::feature_table::is_general_location(id, value)
+                        || (id.starts_with("hole.general_sizes:")
+                            && crate::feature_table::is_none_value(value))
+                })
                 .map(|(id, v)| (id.clone(), v.clone())),
         );
         let (mut intent, general_approvals) = planned_intent(

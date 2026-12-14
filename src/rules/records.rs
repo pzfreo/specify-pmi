@@ -16,6 +16,21 @@ use serde_json::{Map, Value};
 use super::py;
 use super::{Error, Result, invalid};
 
+/// The kind of the row that offers the General sizes a file's own size on a hole leaves
+/// unapproved (#451): `hole.general_sizes:<feature>`.
+pub(crate) const GENERAL_SIZES: &str = "hole.general_sizes";
+
+/// A General size no function answer approves ([`Ctx::unapproved_general`]): why it is listed,
+/// the file's values that state the function, and the `hole.general_sizes` rows that offer it.
+pub(crate) struct Unapproved {
+    pub reason: String,
+    pub values: Vec<String>,
+    pub rows: Vec<String>,
+    /// Each hole's row, in the order of the planner's `hole:` covers; empty for a hole the file
+    /// states it on already.
+    pub by_hole: Vec<String>,
+}
+
 /// A face of the analysis (`features.Face.to_dict()`): what a datum, a bore or a distance
 /// needs of it.
 #[derive(Debug, Clone, PartialEq)]
@@ -646,11 +661,201 @@ impl<'a> Ctx<'a> {
             .and_then(|r| r["value"].as_str())
     }
 
+    /// The holes whose function the file states, each by all the faces it names, with the
+    /// file's value and the `hole.general_sizes` row that offers its General sizes (#451): a
+    /// stated function row's feature, or, in a group the file sizes on some holes only (#449),
+    /// each hole it sizes (`holes:<faces>`), by the sizes on it.
+    pub(crate) fn file_functions(&self) -> Vec<(BTreeSet<usize>, Cow<'_, str>, String)> {
+        let ids = |v: &Value| -> Vec<usize> {
+            v.as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_u64)
+                .map(|f| f as usize)
+                .collect()
+        };
+        let numbers = |s: &str| -> Vec<usize> {
+            s.rsplit(':')
+                .next()
+                .unwrap_or("")
+                .split('.')
+                .filter_map(|f| f.parse().ok())
+                .collect()
+        };
+        // A size Specify wrote is an earlier answer restated, not the file's own (#449): the
+        // function it states was answered, and that answer approved its General sizes.
+        let existing: Vec<&Value> = self
+            .analysis
+            .get("existing")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .collect();
+        let own = |q: &&Value| {
+            !existing.iter().any(|e| {
+                e["provenance"].as_str() == Some(crate::provenance::MARKER)
+                    && e["text"] == q["text"]
+                    && ids(&e["faces"]) == ids(&q["faces"])
+            })
+        };
+        let mut out = Vec::new();
+        let rows = self
+            .analysis
+            .get("table")
+            .and_then(|t| t.get("rows"))
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter(|r| {
+                r["state"] != "na"
+                    && r["id"]
+                        .as_str()
+                        .is_some_and(|id| id.starts_with("hole.function:"))
+                    && !r["requirements"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .any(|q| q["type"].as_str().is_some_and(|t| t.contains("thread")))
+            });
+        for r in rows {
+            let id = r["id"].as_str().unwrap_or("");
+            let sizes: Vec<&Value> = r["requirements"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|q| q["type"].as_str().is_some_and(|t| t.starts_with("Size_")))
+                .filter(own)
+                .collect();
+            if sizes.is_empty() {
+                continue;
+            }
+            // The group's holes, and whether the file's own sizes are on some of them only.
+            let named: BTreeSet<usize> = numbers(id).into_iter().chain(ids(&r["faces"])).collect();
+            let holes: Vec<&Value> = self
+                .analysis
+                .get("dimensioning")
+                .and_then(|d| d.get("holes"))
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter(|h| {
+                    ids(&h["support"]["faces"])
+                        .iter()
+                        .any(|f| named.contains(f))
+                })
+                .collect();
+            let sized = |h: &Value| {
+                let on = ids(&h["support"]["faces"]);
+                sizes
+                    .iter()
+                    .any(|q| ids(&q["faces"]).iter().any(|f| on.contains(f)))
+            };
+            let partly = holes.iter().any(|h| !sized(h));
+            // A group the file sizes on some holes only is asked for the rest (#449), stated
+            // once that answer is written: the holes it sizes are the file's, by the sizes on
+            // them.
+            if r["state"] != "stated" || partly {
+                for h in holes {
+                    let on: BTreeSet<usize> = ids(&h["support"]["faces"]).into_iter().collect();
+                    let text: Vec<&str> = sizes
+                        .iter()
+                        .filter(|q| ids(&q["faces"]).iter().any(|f| on.contains(f)))
+                        .filter_map(|q| q["text"].as_str())
+                        .collect();
+                    let Some(feature) = h["support"]["feature"].as_str() else {
+                        continue;
+                    };
+                    if !text.is_empty() {
+                        out.push((
+                            on,
+                            Cow::Owned(text.join("; ")),
+                            format!("{GENERAL_SIZES}:{}", feature.replacen("hole:", "holes:", 1)),
+                        ));
+                    }
+                }
+                continue;
+            }
+            let mut on: BTreeSet<usize> = numbers(id).into_iter().collect();
+            on.extend(ids(&r["faces"]));
+            for q in r["requirements"].as_array().into_iter().flatten() {
+                on.extend(ids(&q["faces"]));
+            }
+            let feature = id.split_once(':').map_or("", |(_, f)| f);
+            // The file's own sizes, not what Specify wrote beside them.
+            let text: Vec<&str> = sizes.iter().filter_map(|q| q["text"].as_str()).collect();
+            out.push((
+                on,
+                Cow::Owned(text.join("; ")),
+                format!("{GENERAL_SIZES}:{feature}"),
+            ));
+        }
+        out
+    }
+
+    /// Each `hole.general_sizes` row whose sizes Specify wrote (#451), with the faces of its
+    /// hole and the indices in `existing` of the General dimensions it wrote there: a size on a
+    /// stage of a hole whose function the file states, or a depth Specify planned on it. No
+    /// other answer approves those (#449, #450), so they are that row's, which reads stated.
+    pub(crate) fn written_general_sizes(&self) -> Vec<(String, BTreeSet<usize>, Vec<usize>)> {
+        let ids = |v: &Value| -> Vec<usize> {
+            v.as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_u64)
+                .map(|f| f as usize)
+                .collect()
+        };
+        let existing: Vec<&Value> = self
+            .analysis
+            .get("existing")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .collect();
+        let mut out: Vec<(String, BTreeSet<usize>, Vec<usize>)> = Vec::new();
+        for (on, _, id) in self.file_functions() {
+            let written: Vec<usize> = existing
+                .iter()
+                .enumerate()
+                .filter(|(_, e)| {
+                    e["kind"] == "dimension"
+                        && e["provenance"].as_str() == Some(crate::provenance::MARKER)
+                        && e["origin"] == "general_tolerance"
+                })
+                .filter(|(_, e)| {
+                    let measured = match e["type"].as_str() {
+                        Some(t) if t.starts_with("Size_") => ids(&e["source"]["support"]),
+                        Some(t) if t.starts_with("Location_") => ids(&e["measures"]),
+                        _ => Vec::new(),
+                    };
+                    measured.iter().any(|f| on.contains(f))
+                })
+                .map(|(i, _)| i)
+                .collect();
+            if written.is_empty() {
+                continue;
+            }
+            match out.iter_mut().find(|(row, _, _)| *row == id) {
+                Some((_, faces, at)) => {
+                    faces.extend(on);
+                    for i in written {
+                        if !at.contains(&i) {
+                            at.push(i);
+                        }
+                    }
+                }
+                None => out.push((id, on, written)),
+            }
+        }
+        out
+    }
+
     /// Why a General size row nothing approves is not written, when each hole it covers has a
     /// function the file states (by a size, not a thread, whose callout carries the tap drill):
-    /// no answer is asked that could approve it (#450). `None` for any other row, and for a
-    /// size the file already states on its faces.
-    pub(crate) fn unapproved_general(&self, row: &Map<String, Value>) -> Option<String> {
+    /// no function answer is asked that could approve it (#450). `None` for any other row, and
+    /// for a size the file already states on its faces. With the `hole.general_sizes` rows
+    /// that offer it (#451).
+    pub(crate) fn unapproved_general(&self, row: &Map<String, Value>) -> Option<Unapproved> {
         let ids = |v: &Value| -> Vec<usize> {
             v.as_array()
                 .into_iter()
@@ -695,105 +900,126 @@ impl<'a> Ctx<'a> {
                 row.get("size_kind").and_then(Value::as_str) == Some("diameter"),
                 |k| k == "diameter",
             );
-        let angle = row
+        let role = row
             .get("planner")
             .and_then(|p| p["required"]["kind"]["size"]["role"].as_str())
-            .is_some_and(|role| role.ends_with(".angle"));
+            .unwrap_or("");
+        let angle = role.ends_with(".angle");
+        // A mouth chamfer's size and angle are on its own cone (#464): any angle or diameter
+        // there states them, as written (an included angle, the chamfer's outer diameter).
+        let chamfer = role.starts_with("mouth_chamfer.") || role.starts_with("far_mouth_chamfer.");
         let alike = |t: &str| {
             if angle {
                 t.contains("Angular")
-            } else if diameter {
+            } else if diameter || chamfer {
                 t.contains("Diameter")
             } else {
                 !(t.contains("Diameter") || t.contains("Radius") || t.contains("Angular"))
             }
         };
-        let stated_here = self
+        // A hole's own faces: its id's and the planner's support on them (bores, stages,
+        // floors). A depth is this hole's when it measures to them, not merely from the face it
+        // starts on, which other holes share.
+        let supports = row
+            .get("planner")
+            .and_then(|p| p["supports"].as_array())
+            .cloned()
+            .unwrap_or_default();
+        let own_faces = |hole: &[usize]| -> BTreeSet<usize> {
+            supports
+                .iter()
+                .map(|s| ids(&s["faces"]))
+                .filter(|s| s.iter().any(|f| hole.contains(f)))
+                .flatten()
+                .chain(hole.iter().copied())
+                .collect()
+        };
+        let existing: Vec<&Value> = self
             .analysis
             .get("existing")
             .and_then(Value::as_array)
             .into_iter()
             .flatten()
-            .any(|e| {
-                e["type"]
-                    .as_str()
-                    .is_some_and(|t| t.starts_with("Size_") && alike(t))
-                    && e["value"]
-                        .as_f64()
-                        .is_some_and(|v| (v - nominal).abs() < 1e-6)
-                    && ids(&e["faces"]).iter().any(|f| faces.contains(f))
-            });
-        if stated_here {
+            .collect();
+        // Faces no hole's own faces name (a chamfer's cone): of every hole the row covers.
+        let anyones: BTreeSet<usize> = holes.iter().flat_map(|h| own_faces(h)).collect();
+        // Whether the file states this size on `hole`, whoever wrote it.
+        let stated_on = |hole: &[usize]| {
+            let mine = own_faces(hole);
+            let mine = |f: &usize| mine.contains(f) || !anyones.contains(f);
+            existing.iter().any(|e| {
+                let same = e["value"]
+                    .as_f64()
+                    .is_some_and(|v| (v - nominal).abs() < 1e-6);
+                match e["type"].as_str() {
+                    Some(t) if t.starts_with("Size_") && alike(t) => {
+                        (same || chamfer)
+                            && ids(&e["faces"])
+                                .iter()
+                                .any(|f| faces.contains(f) && mine(f))
+                    }
+                    // A depth as a drawing states it: a length to the hole (#451's reopened
+                    // file, whoever wrote it).
+                    Some(t) if t.starts_with("Location_") && !(diameter || angle || chamfer) => {
+                        // Written at the file's precision (six places in mm, nine in inches).
+                        e["value"]
+                            .as_f64()
+                            .is_some_and(|v| (v - nominal).abs() < 1e-4)
+                            && {
+                                // A depth Specify planned names the holes it measures; any
+                                // other, by the faces at its ends.
+                                let ends: Vec<usize> = if e.get("measures").is_some() {
+                                    ids(&e["measures"])
+                                } else {
+                                    ids(&e["faces"])
+                                        .into_iter()
+                                        .chain(ids(&e["faces2"]))
+                                        .collect()
+                                };
+                                ends.iter()
+                                    .any(|f| mine(f) && (faces.contains(f) || anyones.contains(f)))
+                            }
+                    }
+                    _ => false,
+                }
+            })
+        };
+        let stated: Vec<bool> = holes.iter().map(|h| stated_on(h)).collect();
+        if stated.iter().all(|s| *s) {
             return None;
         }
-        // Each stated function row by all the faces it names: its feature's, its own and its
+        // Each stated function by all the faces it names: its feature's, its own and its
         // requirements' (a twin hole's faces are on the row, not in its id).
-        let functions: Vec<(BTreeSet<usize>, Cow<str>)> = self
-            .analysis
-            .get("table")
-            .and_then(|t| t.get("rows"))
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter(|r| {
-                r["state"] != "na"
-                    && r["id"]
-                        .as_str()
-                        .is_some_and(|id| id.starts_with("hole.function:"))
-                    && !r["requirements"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .any(|q| q["type"].as_str().is_some_and(|t| t.contains("thread")))
-            })
-            .filter_map(|r| {
-                let sizes = r["requirements"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter(|q| q["type"].as_str().is_some_and(|t| t.starts_with("Size_")));
-                if r["state"] != "stated" {
-                    // A group the file sizes on some holes only is asked for the rest (#449):
-                    // the holes it sizes are the file's, by the sizes on them.
-                    let sized: BTreeSet<usize> =
-                        sizes.clone().flat_map(|q| ids(&q["faces"])).collect();
-                    let on: BTreeSet<usize> = self
-                        .analysis
-                        .get("dimensioning")
-                        .and_then(|d| d.get("holes"))
-                        .and_then(Value::as_array)
-                        .into_iter()
-                        .flatten()
-                        .map(|h| ids(&h["support"]["faces"]))
-                        .filter(|hole| hole.iter().any(|f| sized.contains(f)))
-                        .flatten()
-                        .collect();
-                    let text = sizes.filter_map(|q| q["text"].as_str()).collect::<Vec<_>>();
-                    return (!on.is_empty()).then(|| (on, Cow::Owned(text.join("; "))));
-                }
-                let mut on: BTreeSet<usize> = numbers(r["id"].as_str().unwrap_or(""))
-                    .into_iter()
-                    .collect();
-                on.extend(ids(&r["faces"]));
-                for q in r["requirements"].as_array().into_iter().flatten() {
-                    on.extend(ids(&q["faces"]));
-                }
-                Some((on, Cow::Borrowed(r["value"].as_str().unwrap_or("stated"))))
-            })
-            .collect();
+        let functions = self.file_functions();
         let mut values: Vec<&str> = Vec::new();
-        for hole in &holes {
-            let (_, value) = functions
+        let mut rows: Vec<String> = Vec::new();
+        let mut by_hole: Vec<String> = Vec::new();
+        for (hole, stated) in holes.iter().zip(&stated) {
+            // The file states it on this hole already: no row's.
+            if *stated {
+                by_hole.push(String::new());
+                continue;
+            }
+            let (_, value, id) = functions
                 .iter()
-                .find(|(on, _)| hole.iter().any(|f| on.contains(f)))?;
+                .find(|(on, _, _)| hole.iter().any(|f| on.contains(f)))?;
             if !values.contains(&value.as_ref()) {
                 values.push(value);
             }
+            if !rows.contains(id) {
+                rows.push(id.clone());
+            }
+            by_hole.push(id.clone());
         }
-        Some(format!(
-            "the file states this hole's function ({}), so no answer approves its general size",
-            values.join("; ")
-        ))
+        Some(Unapproved {
+            reason: format!(
+                "the file states this hole's function ({}), so no answer approves its general size",
+                values.join("; ")
+            ),
+            values: values.iter().map(|v| v.to_string()).collect(),
+            rows,
+            by_hole,
+        })
     }
 
     /// A blind hole's drilling depth as a tapped hole states it: quiddity's planned bore depth
