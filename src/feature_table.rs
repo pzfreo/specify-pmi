@@ -171,11 +171,38 @@ impl FeatureTable {
             true
         });
         let represented: BTreeSet<_> = self.rows.iter().map(|r| r.id.as_str()).collect();
+        // A hole's General sizes no function answer approves (#451) are offered by the
+        // interview on the file as it is, with its table: decided none once answered so.
+        let general_sizes = |id: &str| id.starts_with("hole.general_sizes:");
         let missing = questions
             .iter()
-            .filter(|q| is_id(&q.id) && !represented.contains(q.id.as_str()))
+            .filter(|q| {
+                (is_id(&q.id) || general_sizes(&q.id)) && !represented.contains(q.id.as_str())
+            })
             .map(|q| {
                 let (kind, feature) = kind_and_feature(&q.id);
+                if general_sizes(&q.id)
+                    && let Some(stored) = answers.get(&q.id).filter(|v| leaves_nothing(v))
+                {
+                    return Row {
+                        id: q.id.clone(),
+                        kind,
+                        feature,
+                        scope: Scope::Feature,
+                        faces: q
+                            .faces
+                            .iter()
+                            .filter_map(|&f| usize::try_from(f).ok())
+                            .collect(),
+                        state: State::DecidedNone,
+                        value: Some(stored.clone()),
+                        requirements: Vec::new(),
+                        suggestion: None,
+                        missing: Vec::new(),
+                        located: Vec::new(),
+                        open: false,
+                    };
+                }
                 Row {
                     id: q.id.clone(),
                     kind,
@@ -196,7 +223,64 @@ impl FeatureTable {
                 }
             })
             .collect::<Vec<_>>();
+        self.decided_none.extend(
+            missing
+                .iter()
+                .filter(|r| r.state == State::DecidedNone)
+                .map(|r| r.id.clone()),
+        );
         self.rows.extend(missing);
+        // A `hole.general_sizes` row whose sizes Specify wrote reads stated, by them (#451), as
+        // an answered row does: what carry restates, and a resent answer matches.
+        if let Ok(ctx) = crate::rules::Ctx::new(analysis) {
+            let existing: Vec<&Value> = analysis["existing"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .collect();
+            let asked: BTreeSet<&str> = questions.iter().map(|q| q.id.as_str()).collect();
+            let mut claimed = Vec::new();
+            for (id, _, written) in ctx.written_general_sizes() {
+                if asked.contains(id.as_str()) || self.rows.iter().any(|r| r.id == id) {
+                    continue;
+                }
+                let requirements: Vec<Requirement> = written
+                    .iter()
+                    .filter_map(|&i| existing.get(i).map(|e| requirement(e)))
+                    .collect();
+                let (kind, feature) = kind_and_feature(&id);
+                // The feature's faces, as its id names them (its hole's, not its depths' ends).
+                let faces: Vec<usize> = feature
+                    .rsplit(':')
+                    .next()
+                    .unwrap_or("")
+                    .split('.')
+                    .filter_map(|f| f.parse().ok())
+                    .collect();
+                claimed.extend(requirements.iter().cloned());
+                self.rows.push(Row {
+                    id,
+                    kind,
+                    feature,
+                    scope: Scope::Feature,
+                    faces,
+                    state: State::Stated,
+                    value: Some(Value::from(
+                        requirements
+                            .iter()
+                            .map(|r| r.text.as_str())
+                            .collect::<Vec<_>>()
+                            .join("; "),
+                    )),
+                    requirements,
+                    suggestion: None,
+                    missing: Vec::new(),
+                    located: Vec::new(),
+                    open: false,
+                });
+            }
+            self.file_pmi.retain(|item| !claimed.contains(item));
+        }
 
         // With the table present the planner can regroup measurements. Ground new
         // interview rows against the file as well, including a hole already located
@@ -493,6 +577,10 @@ fn states(kind: &str, faces: &BTreeSet<usize>, item: &Value) -> bool {
                     && (r#type.ends_with("thread") || r#type == "knurl")
                     && on("faces"))
         }
+        // A hole's General sizes row (#451) offers sizes the file does not state (a size it
+        // states on their faces is not offered, `Ctx::unapproved_general`): its own size on the
+        // hole states none of them.
+        "general_sizes" => false,
         "full_thread" | "thread" => {
             item_kind == "note" && r#type.ends_with("thread") && on("faces")
         }

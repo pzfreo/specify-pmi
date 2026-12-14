@@ -52,6 +52,7 @@ A feature's requirement has the id `<kind>:<feature>` (below). These are the kin
 | `hole.location` | a hole's location by ± dimensions (when `part.locating` is `± dimensions`) |
 | `hole.frame` | the datums a hole's position is measured from, when the part has more than one frame |
 | `hole.full_thread` | the minimum full-thread depth of a tapped blind hole |
+| `hole.general_sizes` | the General sizes (a counterbore's diameter and depth, a step, a bore depth) of a hole whose function the file states by its own size: `general` writes them under the general tolerance, `none` decides them none. Its feature is the stated `hole.function` row's, or, for a hole the file sizes in a group it sizes only partly, that hole's (`holes:6.9`) |
 | `diameter.fit` | a turned diameter's fit or tolerance |
 | `diameter.runout` | a turned diameter's runout |
 

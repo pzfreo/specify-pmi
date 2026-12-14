@@ -330,11 +330,14 @@ pub(crate) struct Planned {
 /// answered hole locations are location contracts (`Input::contracts`), positioned holes
 /// `Input::positioned`, and other answered or stored sizes and locations are specified
 /// requirements, which win over generated General ones (`Input::specified`). One plan is then
-/// lowered. Explicit face-picked dimensions remain authorities.
+/// lowered. Explicit face-picked dimensions remain authorities. `general_sizes` are the
+/// `hole.general_sizes` rows answered "general" (#451): the General sizes they offer on holes
+/// the file sizes are planned there.
 pub(crate) fn apply(
     mut input: Input,
     intent: &mut Intent,
     feature_table: bool,
+    general_sizes: &BTreeSet<String>,
 ) -> Result<(), String> {
     mark_threaded(&mut input, internal_threads(&intent.requirements));
     let frame = input.frame;
@@ -437,6 +440,7 @@ pub(crate) fn apply(
         &input,
         intent,
         &group_supports,
+        general_sizes,
         &mut unresolved,
     );
     let (supports, groups) = lower::supports_and_groups(&input, &required, &group_supports);

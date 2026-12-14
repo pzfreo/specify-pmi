@@ -231,6 +231,20 @@ export function oneViewFile(
   const existingRows = new Map<number, string>();
   const existingItems = new Map<number, string>();
   const rowsById = new Map(rows.map((row) => [row.id, row]));
+  // A hole function's General sizes rows (#451): its own, and each `holes:<hole>` row of a hole
+  // the file sizes in its group (#449), on the function row's faces.
+  const generalSizes = new Map<string, string[]>();
+  for (const row of rows) {
+    if (!row.id.startsWith('hole.function:')) continue;
+    const feature = row.id.slice('hole.function:'.length);
+    const on = new Set(row.faces);
+    const ids = rows
+      .filter((r) => r.id.startsWith('hole.general_sizes:'))
+      .filter((r) => r.id === `hole.general_sizes:${feature}`
+        || (r.id.startsWith('hole.general_sizes:holes:') && r.faces.length > 0 && r.faces.every((f) => on.has(f))))
+      .map((r) => r.id);
+    if (ids.length) generalSizes.set(row.id, ids);
+  }
   const review = drawn?.reviewItems
     ?? (drawn?.sceneItems?.length ? matchReviewItems(drawn.sceneItems, analysis) : {});
   const hidden = (id: string | undefined) => {
@@ -245,7 +259,7 @@ export function oneViewFile(
     if (row) existingRows.set(match.existing, row);
     if (hidden(row)) replaced.add(match.existing);
   }
-  if (!drawn) return { drawn, labels, extras, covered, replaced, existingRows, existingItems };
+  if (!drawn) return { drawn, labels, extras, covered, replaced, existingRows, existingItems, generalSizes };
 
   const cleaned = withoutNotesBlock(drawn);
   const { presentation } = cleaned;
@@ -308,7 +322,7 @@ export function oneViewFile(
   presentation.unlinked.forEach((graphic, i) => add(`unlinked:${i}`, [graphic]));
   return {
     drawn: Object.keys(items).length ? { presentation: { ...presentation, items, unlinked: [] }, links } : null,
-    labels, extras, covered, replaced, existingRows, existingItems,
+    labels, extras, covered, replaced, existingRows, existingItems, generalSizes,
   };
 }
 
@@ -335,8 +349,14 @@ export function scenePendingState(
     // that question is drawn by it, not by a label of its own. A file's own callout is drawn as the file
     // has it, so a changed depth keeps its label.
     const laidOut = graphics.some((g) => g.source === 'generated');
+    // Its General sizes rows (#451) are the same holes', drawn by the same callout.
     const questions = laidOut && question?.startsWith('hole.function:')
-      ? [question, `hole.full_thread:${question.slice('hole.function:'.length)}`]
+      ? [
+          question,
+          `hole.full_thread:${question.slice('hole.function:'.length)}`,
+          `hole.general_sizes:${question.slice('hole.function:'.length)}`,
+          ...(file.generalSizes?.get(question) ?? []),
+        ]
       : question ? [question] : [];
     for (const q of questions) coveredQuestions.add(q);
     const edited = questions.some((q) => {

@@ -127,6 +127,12 @@ fn answers_with_their_evidence_migrate_as_answers_stored_in_the_step_do() {
             "length:planes:209-213",
             "length:planes:21-213",
             "length:planes:30-213",
+            // The holes whose function the file's sizes state have their General sizes asked
+            // (#451; #450 listed them unapproved).
+            "hole.general_sizes:hole_patterns.linear:130.132.134.136.138.140.142.144.146.147.148.149",
+            "hole.general_sizes:hole_patterns.linear:194.195.196.197.198.199",
+            "hole.general_sizes:holes:174.175",
+            "hole.general_sizes:holes:176.177",
         ])
     );
 }

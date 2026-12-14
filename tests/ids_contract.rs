@@ -229,3 +229,45 @@ fn file_pmi_ids_have_the_documented_form() {
         );
     }
 }
+
+/// A `hole.general_sizes` row (#451) is emitted only where the file states a hole's function by
+/// its own size, which none of the fixtures above does: `counterbore_pattern.step` written with
+/// ⌀8 H7 on both bores, the size renamed to another tool's. Its id is a documented kind, and
+/// the rules take it as an answer, with every default.
+#[test]
+fn a_general_sizes_row_is_a_documented_kind_the_rules_take() {
+    use specify_pmi::part::{load, load_bytes};
+    let bare = load(
+        &common::fixtures().join("parts/counterbore_pattern.step"),
+        None,
+    )
+    .unwrap();
+    let list = json!({"fill": {
+        "part.material": "Aluminium 6082-T6",
+        "extra.fit": {"faces": [8, 9], "kind": "fit", "value": "H7"},
+    }});
+    let first =
+        specify_pmi::writer::apply::apply(&bare, &specify_pmi::edits::parse_value(list).unwrap())
+            .unwrap();
+    let text = String::from_utf8(first.bytes)
+        .unwrap()
+        .replace("specify-core:written:v1", "another-tool:v1");
+    let own = load_bytes("own.step", text.into_bytes()).unwrap();
+    let analysis = api::analyse(&own).unwrap();
+    let id = "hole.general_sizes:hole_patterns.set:6.7.8.9";
+    assert!(
+        analysis["table"]["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["id"] == id),
+        "{}",
+        analysis["table"]
+    );
+    assert!(documented()[KINDS].contains("hole.general_sizes"));
+    assert!(input::known_id(id));
+    let all = rules::with_all_defaults(&analysis, &Map::new()).unwrap();
+    assert_eq!(all.get(id), Some(&json!("general")));
+    let questions = rules::questions(&analysis, &all).unwrap();
+    assert!(questions.iter().any(|q| q.id == id));
+}

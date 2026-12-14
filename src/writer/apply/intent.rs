@@ -190,6 +190,13 @@ pub(crate) fn planned_intent(
             r.insert("question".into(), Json::from(id.as_str()));
         }
         general_approvals.extend(owners.into_iter().cloned());
+        // A General size several holes' `hole.general_sizes` rows approve together (#451).
+        general_approvals.extend(
+            crate::rules::general_sizes_rows(r)
+                .into_iter()
+                .filter(|id| given.contains_key(*id))
+                .map(str::to_string),
+        );
         true
     });
     for item in intent

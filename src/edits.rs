@@ -331,6 +331,15 @@ pub fn same_value(a: &Value, b: &Value) -> bool {
 /// given as a list (`part.notes` `["deburr", "break edges"]`) by the text the row states for it
 /// (`"deburr; break edges"`), and a datum's faces as a set.
 pub(crate) fn same_for(id: &str, a: &Value, b: &Value) -> bool {
+    // A hole's General sizes row is stated by the sizes its "general" wrote (#451). Not against
+    // a none: "general" on a decided-none row is a change (clear it first).
+    if id.starts_with("hole.general_sizes:")
+        && (a == crate::rules::GENERAL || b == crate::rules::GENERAL)
+        && !is_none_answer(a)
+        && !is_none_answer(b)
+    {
+        return true;
+    }
     if id.strip_prefix("datum.").is_some_and(|l| !l.contains('.'))
         && let (Some(x), Some(y)) = (a.as_array(), b.as_array())
     {

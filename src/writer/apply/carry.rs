@@ -116,6 +116,15 @@ pub(crate) fn restates(
     {
         return true;
     }
+    // A hole's General sizes row (#451) states the General sizes its "general" wrote: planned
+    // on the file that states them, they are not planned again.
+    if value == crate::rules::GENERAL
+        && row.kind == "hole.general_sizes"
+        && !own.is_empty()
+        && own.iter().all(|s| s.general_dimension())
+    {
+        return true;
+    }
     if planned.is_empty() || planned.len() != own.len() {
         return false;
     }

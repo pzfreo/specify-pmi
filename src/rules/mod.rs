@@ -24,6 +24,7 @@ use crate::{extras, locations, materials, standards};
 
 pub mod datums;
 pub(crate) mod general_rows;
+mod general_sizes;
 mod holes;
 pub mod mates;
 mod py;
@@ -319,6 +320,7 @@ impl Question {
             "hole.location" => named("location"),
             "hole.frame" => named("datum frame"),
             "hole.full_thread" => named("full thread depth"),
+            records::GENERAL_SIZES => format!("General sizes: {title}"),
             "diameter.runout" => named("runout"),
             "length" | "location" if general_rows::is_id(&self.id) => {
                 self.prompt.trim_end_matches('?').to_string()
@@ -584,9 +586,22 @@ fn interview(
     answers: &Map<String, Value>,
 ) -> Result<(Vec<Question>, Vec<general_rows::Suggestion>)> {
     let mut questions = ordinary_questions_in(ctx, answers)?;
-    let measurements = dimension_suggestions(ctx, answers);
+    let (measurements, sizes) = planned_questions(ctx, answers);
     questions.extend(measurements.iter().map(|s| s.question.clone()));
+    questions.extend(sizes);
     Ok((questions, measurements))
+}
+
+/// [`dimension_suggestions`], and the `hole.general_sizes` rows the same plan offers (#451).
+pub(crate) fn planned_questions(
+    ctx: &Ctx<'_>,
+    answers: &Map<String, Value>,
+) -> (Vec<general_rows::Suggestion>, Vec<Question>) {
+    let Ok((defaults, qs)) = settled(ctx, answers) else {
+        return (Vec::new(), Vec::new());
+    };
+    let (suggestions, _, sizes) = planned_dimensions(ctx, &defaults, &qs);
+    (suggestions, sizes)
 }
 
 pub(crate) fn ordinary_questions_in(
@@ -618,21 +633,26 @@ fn dimensions_with_defaults(
 }
 
 /// The separate dimension questions, each saved answer to a row re-planned from a moved
-/// reference following it ([`Question::follows`]), and the saved answers that could not
-/// follow, with why.
+/// reference following it ([`Question::follows`]), the saved answers that could not follow,
+/// with why, and the `hole.general_sizes` rows (#451).
 fn planned_dimensions(
     ctx: &Ctx<'_>,
     defaults: &Map<String, Value>,
     qs: &[Question],
-) -> (Vec<general_rows::Suggestion>, Vec<(String, String)>) {
+) -> (
+    Vec<general_rows::Suggestion>,
+    Vec<(String, String)>,
+    Vec<Question>,
+) {
     let Ok(intent) = raw_intent(ctx, defaults, qs, IntentMode::Suggestions) else {
-        return (Vec::new(), Vec::new());
+        return (Vec::new(), Vec::new(), Vec::new());
     };
+    let sizes = general_sizes::questions(ctx, &intent);
     let mut suggestions = general_rows::suggestions(ctx, &intent, &general_rows::Owners::new(qs));
     let stated = ctx.table_stated();
     suggestions.retain(|s| !stated.contains(s.question.id.as_str()));
     let unfollowed = general_rows::follow(ctx, &intent.general, &mut suggestions, defaults);
-    (suggestions, unfollowed)
+    (suggestions, unfollowed, sizes)
 }
 
 /// A saved general-row answer moved to the row that now measures what it measured
@@ -1335,11 +1355,9 @@ pub fn with_all_defaults(
     crate::answer_file::validate(answers).map_err(Error::Invalid)?;
     let ctx = Ctx::new(analysis)?;
     let (merged, mut qs) = settled(&ctx, answers)?;
-    qs.extend(
-        dimensions_with_defaults(&ctx, &merged, &qs)
-            .into_iter()
-            .map(|s| s.question),
-    );
+    let (measurements, _, sizes) = planned_dimensions(&ctx, &merged, &qs);
+    qs.extend(measurements.into_iter().map(|s| s.question));
+    qs.extend(sizes);
     // Defaults never answer a block; it refuses once its question is asked (#126).
     crate::answer_file::require_resolved_where(answers, |id| asks(&qs, id))?;
     Ok(with_defaults(&qs, &merged))
@@ -1542,6 +1560,23 @@ fn awaiting_locations(
     Ok(())
 }
 
+/// A `hole.general_sizes` answer is `general` or `none` (#451): anything else would approve
+/// or drop its sizes on a guess.
+fn check_general_sizes(answers: &Map<String, Value>) -> Result<()> {
+    for (id, value) in answers {
+        if id.starts_with(records::GENERAL_SIZES)
+            && id[records::GENERAL_SIZES.len()..].starts_with(':')
+            && !matches!(value.as_str().map(str::trim), Some(GENERAL | NONE))
+        {
+            return Err(Error::Invalid(format!(
+                "{id}: {value} is not an answer to it; answer \"{GENERAL}\" to write its sizes \
+                 under the general tolerance or \"{NONE}\" to decide them none"
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// Gate dimensions with a question by its approval. Free-standing dimensions each have
 /// their own question and need a separate answer or approval.
 fn intent(
@@ -1550,6 +1585,7 @@ fn intent(
     qs: &[Question],
     mode: IntentMode,
 ) -> Result<Intent> {
+    check_general_sizes(answers)?;
     let mut intent = raw_intent(ctx, answers, qs, mode)?;
     let open: BTreeSet<_> = open_questions(qs, answers)
         .into_iter()
@@ -1614,10 +1650,72 @@ fn intent(
         // A general size on a hole whose function the file states: no answer is asked that
         // could approve it, so it is listed rather than dropped unsaid (#450). Nor does a
         // group's answer approve it on a hole the file sizes (#449).
+        // Its `hole.general_sizes` row approves it ("general", written) or decides it none
+        // (#451); unanswered, it is listed.
         if row.get("general") == Some(&Value::Bool(true))
             && row.get("kind").and_then(Value::as_str) == Some("size")
-            && let Some(reason) = ctx.unapproved_general(row)
+            && let Some(unapproved) = ctx.unapproved_general(row)
         {
+            let given: Vec<&Value> = unapproved
+                .rows
+                .iter()
+                .filter_map(|id| answers.get(id))
+                .collect();
+            let general = given
+                .iter()
+                .filter(|v| py::is_str(Some(v), GENERAL))
+                .count();
+            if given.len() == unapproved.rows.len() {
+                // Named for the first; a size shared by several holes' rows is theirs all. On
+                // a hole the file states it on already, it is not written again.
+                if general == given.len()
+                    && (unapproved.by_hole.iter().all(|id| !id.is_empty())
+                        || narrow_to_rows(row, &unapproved.by_hole, &unapproved.rows))
+                {
+                    row.insert("question".into(), Value::from(unapproved.rows[0].as_str()));
+                    row.insert("general_sizes".into(), Value::from(unapproved.rows));
+                    return true;
+                }
+                if general == 0 {
+                    return false;
+                }
+                // Its holes' rows answered both ways: planned for the holes answered "general"
+                // alone, as the planner names a size of its own (`dim:<feature>/<role>`).
+                let kept: Vec<String> = unapproved
+                    .rows
+                    .iter()
+                    .filter(|id| {
+                        answers
+                            .get(*id)
+                            .is_some_and(|v| py::is_str(Some(v), GENERAL))
+                    })
+                    .cloned()
+                    .collect();
+                if narrow_to_rows(row, &unapproved.by_hole, &kept) {
+                    row.insert("question".into(), Value::from(kept[0].as_str()));
+                    row.insert("general_sizes".into(), Value::from(kept));
+                    return true;
+                }
+            }
+            // Unanswered (or answered both ways where it cannot be split): listed.
+            let reason = if general == 0 || general == given.len() {
+                unapproved.reason
+            } else {
+                format!(
+                    "{} answer it differently ({}), so it is not written",
+                    unapproved.rows.join(", "),
+                    unapproved
+                        .rows
+                        .iter()
+                        .map(|id| answers
+                            .get(id)
+                            .and_then(Value::as_str)
+                            .unwrap_or("unanswered")
+                            .to_string())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+            };
             row.insert("not_written_reason".into(), Value::from(reason));
             return true;
         }
@@ -1637,8 +1735,99 @@ fn intent(
         .requirements
         .retain_mut(|r| r.get("general") != Some(&Value::Bool(true)) || select(r));
     intent.general.retain_mut(select);
+    // A General size the planner lists on a hole the file sizes (#449) is that hole's
+    // `hole.general_sizes` row's: decided none, it is not listed (#451). Approved, the planner
+    // wrote it as a row of its own.
+    intent.requirements.retain(|r| {
+        let rows = general_sizes_rows(r);
+        r.get("listed") != Some(&Value::Bool(true))
+            || rows.is_empty()
+            || !rows.iter().all(|id| answers.contains_key(*id))
+    });
     intent.general.extend(accepted.into_values());
     Ok(intent)
+}
+
+/// `row`, a planned General size on several holes, narrowed to the holes whose row (`by_hole`,
+/// in the order of its `hole:` covers) is one of `kept` (#451): its covers, count, feature,
+/// id, group and faces. `false`, untouched, when it is not such a row.
+fn narrow_to_rows(row: &mut Map<String, Value>, by_hole: &[String], kept: &[String]) -> bool {
+    let Some(planner) = row.get("planner").and_then(Value::as_object) else {
+        return false;
+    };
+    let covers: Vec<&str> = planner["required"]["covers"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter(|id| id.starts_with("hole:"))
+        .collect();
+    if covers.len() != by_hole.len() {
+        return false;
+    }
+    let holes: Vec<String> = covers
+        .iter()
+        .zip(by_hole)
+        .filter(|(_, id)| kept.contains(id))
+        .map(|(h, _)| h.to_string())
+        .collect();
+    let Some(role) = planner["required"]["kind"]["size"]["role"].as_str() else {
+        return false;
+    };
+    if holes.is_empty() {
+        return false;
+    }
+    let feature = if holes.len() == 1 {
+        holes[0].clone()
+    } else {
+        format!("multiple[{}]", holes.join(","))
+    };
+    let on: BTreeSet<u64> = planner["supports"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|s| {
+            s["feature"]
+                .as_str()
+                .is_some_and(|f| holes.iter().any(|h| h == f))
+        })
+        .flat_map(|s| s["faces"].as_array().cloned().unwrap_or_default())
+        .filter_map(|f| f.as_u64())
+        .collect();
+    let id = format!("dim:{feature}/{role}");
+    let mut planner = planner.clone();
+    let required = &mut planner["required"];
+    required["id"] = Value::from(id);
+    required["kind"]["size"]["feature"] = Value::from(feature.as_str());
+    required["count"] = Value::from(holes.len());
+    required["covers"] = Value::from(holes.clone());
+    if holes.len() > 1
+        && let Some(groups) = planner.get_mut("groups").and_then(Value::as_object_mut)
+    {
+        groups.insert(feature.clone(), Value::from(holes));
+    }
+    let faces: Vec<Value> = row
+        .get("faces")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|f| f.as_u64().is_some_and(|f| on.contains(&f)))
+        .cloned()
+        .collect();
+    row.insert("planner".into(), Value::Object(planner));
+    row.insert("faces".into(), Value::Array(faces));
+    row.insert("feature".into(), Value::from(feature));
+    true
+}
+
+/// The `hole.general_sizes` rows a listed General size is offered by (#451).
+pub(crate) fn general_sizes_rows(r: &Map<String, Value>) -> Vec<&str> {
+    r.get("general_sizes")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect()
 }
 
 /// Prospective diagnostics still examine the suggested scheme, without accepting it. This is
@@ -2003,7 +2192,17 @@ fn raw_intent(
         // Draft follows the process the questions follow (answer, file, else machined): the
         // plan applies the limit, so an answered process changes the review at once.
         input.policy.draft_angle_max_deg = crate::process::draft_angle_max_deg(process);
-        crate::dimensioning::apply(input, &mut intent, ctx.has_table()).map_err(Error::Invalid)?;
+        // The General sizes a `hole.general_sizes` row approves on holes the file sizes in a
+        // group it sizes only partly (#449, #451): planned for those holes on their own.
+        let general_sizes: BTreeSet<String> = answers
+            .iter()
+            .filter(|(id, v)| {
+                id.starts_with(records::GENERAL_SIZES) && py::is_str(Some(v), GENERAL)
+            })
+            .map(|(id, _)| id.clone())
+            .collect();
+        crate::dimensioning::apply(input, &mut intent, ctx.has_table(), &general_sizes)
+            .map_err(Error::Invalid)?;
         if seed_tolerance.is_some() {
             intent.part.shift_remove("general_tolerance");
         }
@@ -2111,7 +2310,10 @@ pub fn unasked_answers(
     answers: &Map<String, Value>,
 ) -> Result<Vec<(String, String)>> {
     let ctx = Ctx::new(analysis)?;
-    let qs = if answers.keys().any(|id| general_rows::is_id(id)) {
+    let qs = if answers
+        .keys()
+        .any(|id| general_rows::is_id(id) || id.starts_with(records::GENERAL_SIZES))
+    {
         questions_in(&ctx, answers)?
     } else {
         ordinary_questions_in(&ctx, answers)?

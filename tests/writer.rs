@@ -146,6 +146,18 @@ fn check_general_rows<'a>(
                     let a = faces(&d["faces"]);
                     let b = faces(&d["faces2"]);
                     (a == from && b.is_superset(&to)) || (a.is_superset(&to) && b == from)
+                } else if row
+                    .get("planner")
+                    .and_then(|p| p.pointer("/required/kind/size/role"))
+                    .and_then(Value::as_str)
+                    .is_some_and(|role| role.ends_with(".depth"))
+                {
+                    // A depth is written as the length from its start face (#451's rows), to
+                    // the holes it measures (their floors, or points on their axes).
+                    d["type"] == "Location_LinearDistance"
+                        && (!faces(&d["faces2"]).is_disjoint(&to)
+                            || (!faces(&d["measures"]).is_empty()
+                                && faces(&d["measures"]).is_subset(&to)))
                 } else {
                     d["type"] == "Size_Diameter" && faces(&d["faces"]) == to
                 }
@@ -1037,6 +1049,9 @@ fn a_nist_part_keeps_all_its_pmi() {
         // general dimensions are rows (Paul, 2026-11-21).
         "length",
         "location",
+        // NIST's ⌀20 ±… on the 50.51.56.57 pair states its function: its General 45 depth
+        // has a row (#451).
+        "hole.general_sizes",
     ];
     assert!(
         asked.iter().all(|a| allowed.contains(&a.as_str())),
@@ -1061,7 +1076,8 @@ fn a_nist_part_keeps_all_its_pmi() {
             "location 320 basic to holes:91.92 from faces [0, 1]",
             "location 90 basic to holes:0.1 from faces [93, 94]",
             "Ø25 H11 on hole_patterns.rectangle:0.1.91.92.93.94.95.96",
-            "31 dimensions under the general tolerance",
+            // The 45 deep pair's depth by its `hole.general_sizes` row (#451).
+            "32 dimensions under the general tolerance",
             "material CZ121",
             "general tolerance ISO 2768-m",
             "surface finish Ra 3.2",
@@ -1091,23 +1107,44 @@ fn a_nist_part_keeps_all_its_pmi() {
             .iter()
             .all(|n| n.provenance.as_deref() == Some("specify-core:written:v1"))
     );
-    assert_eq!(pmi_of(&out, 0).dimensions.len(), 46); // 12 original, 2 basics, ⌀25 H11, 31 general.
+    assert_eq!(pmi_of(&out, 0).dimensions.len(), 47); // 12 original, 2 basics, ⌀25 H11, 32 general.
     // The new per-dimension diagnostics must identify rows of this legacy intent.
     let read = specify_pmi::api::analyse_file(&out, None).unwrap();
     let general = check_general_rows(&intent, &read, &report, &input);
     let already_stated =
         |line: &str| line.ends_with("the file already states it; not written again");
-    // The plan already leaves out what the file states: every general row is written but the
-    // one the file's own ⌀20s leave unapproved, listed (#450; dropped unsaid before). NIST
-    // states the two holes' diameters, not this 45.
-    const UNAPPROVED: &str = "general size 45 faces [50, 51, 52, 53, 56, 57, 58, 59]: the file states this hole's function (⌀20 +0.05/-0.1; ⌀20 +0.1/-0.05), so no answer approves its general size";
-    assert_eq!(general, [UNAPPROVED].into_iter().collect(), "{general:?}");
+    // The plan already leaves out what the file states: every general row is written. NIST
+    // states the two holes' diameters, not their 45 depth: #450 listed it unapproved, and its
+    // `hole.general_sizes` row, accepted, now writes it (#451).
+    assert!(general.is_empty(), "{general:?}");
+    // The 45 deep is the ⌀20 pair's own: it measures their holes.
+    let depth: Vec<BTreeSet<u64>> = read["existing"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|d| {
+            d["type"] == "Location_LinearDistance"
+                && d["value"].as_f64().is_some_and(|v| (v - 45.0).abs() < 1e-6)
+        })
+        .map(|d| {
+            d["measures"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|f| f.as_u64().unwrap())
+                .collect()
+        })
+        .collect();
+    assert_eq!(
+        depth,
+        [BTreeSet::from([50, 51, 52, 53, 56, 57, 58, 59])],
+        "{depth:?}"
+    );
     assert!(!report.not_written.iter().any(|line| already_stated(line)));
     assert_eq!(report.not_written.iter().map(String::as_str).filter(|line| !already_stated(line)).collect::<BTreeSet<_>>(),[
         "shared planner dim:multiple[hole:50.51.56.57,hole:52.53.58.59]/bore.diameter: General contract conflicts with an answered requirement; retained answered intent instead",
         "shared planner dim:pattern[hole:0.1,hole:91.92,hole:93.94,hole:95.96]/bore.diameter: General contract conflicts with an answered requirement; retained answered intent instead",
         "shared planner dim:pattern[hole:71.72,hole:73.74,hole:75.76,hole:89.90]/bore.diameter: General contract conflicts with an answered requirement; retained answered intent instead",
-        UNAPPROVED,
         // The rectangle's position locates it by basics: its General origin is not written.
     ].into_iter().collect());
     let text = std::fs::read_to_string(&out).unwrap();
