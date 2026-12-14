@@ -55,13 +55,13 @@ png = "0.18.1"
 serde = { version = "1.0.229", features = ["derive"] }
 # preserve_order: objects keep their insertion order, as Python's dicts do, so the JSON formats
 # read in the same order as specify-pmi's.
-serde_json = { version = "1.0.151", features = ["preserve_order", "float_roundtrip"] }
+serde_json = { version = "1.0.157", features = ["preserve_order", "float_roundtrip"] }
 sha2 = "0.11.0"
 
 [build-dependencies]
 # build.rs gzips the app and engine it builds in, and reads the app's manifest.
 flate2 = "1.1.10"
-serde_json = "1.0.151"
+serde_json = "1.0.157"
 
 [dev-dependencies]
 flate2 = "1.1.10"
