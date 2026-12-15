@@ -22,12 +22,18 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 
 ### Changed
 
-- **quiddity and haecceity 0.7.3-rc.1** (from 0.7.2). Face areas a part's STEP integrated on a
+- **quiddity and haecceity 0.7.3-rc.2** (from 0.7.2). Face areas a part's STEP integrated on a
   neighbouring face's master pcurve are corrected (quiddity #726), and centroids and body volumes
-  move with them. Answers a file saved with an earlier quiddity are reused only when its part
-  still matches, so on parts with corrected faces or volume (in the corpus: cgb202, cgb203,
-  cgb217, cgb243 and both CTC-05 files) saved answers are not reused once; the file's own PMI
-  still states its rows. serde_json 1.0.157 (RUSTSEC-2026-0649, -0650, -0659) and serde 1.0.230.
+  move with them. serde_json 1.0.157 (RUSTSEC-2026-0649, -0650, -0659) and serde 1.0.230.
+  Files saved with quiddity 0.7.2:
+  - On parts whose faces or volume are corrected (in the corpus: cgb202, cgb203, cgb217, cgb243 and
+    both CTC-05 files), the saved answers are not reused, and `resume_warning` says so. PMI in the
+    file still states its rows. Answers kept only in the saved record are lost and have to be given
+    again: "none", no coating, no notes, and every suggestion that was turned down, which is
+    offered again. Saving with this version keeps them from then on.
+  - Where two matching hole patterns share a row and quiddity now lists the other one first, the
+    row's ID changes (in the corpus: FTC-10 and both CTC-04 files). On CTC-04 rd, a position
+    turned down on such a row is dropped with a warning and offered again.
 
 - **WASM size ceiling raised to 25 MiB** (26,214,400 bytes, from 20,000,000). With quiddity
   0.7.3-rc.1 the optimized WASM measures 20,043,206 bytes in CI, 306,655 more than before it.
