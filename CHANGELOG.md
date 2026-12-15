@@ -29,6 +29,9 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
   cgb217, cgb243 and both CTC-05 files) saved answers are not reused once; the file's own PMI
   still states its rows. serde_json 1.0.157 (RUSTSEC-2026-0649, -0650, -0659) and serde 1.0.230.
 
+- **WASM size ceiling raised to 25 MiB** (26,214,400 bytes, from 20,000,000). With quiddity
+  0.7.3-rc.1 the optimized WASM measures 20,043,206 bytes in CI, 306,655 more than before it.
+
 - **Built on quiddity and haecceity 0.7.2**. What changes in Specify's output:
   - **Revisions pair by what survived** (quiddity#427). A revision changed nearly everywhere is aligned from what survived it (cylinder axes, a hole pattern's axis) before its features are paired. A plate made 2 mm thicker now pairs its 9 holes one to one ("✅ 9 holes changed": depth 10 → 12) and its only PMI edit is the thickness; before, its holes were "still there, but alike" and could not be paired. A face pushed out 5 mm is reported `adapted` (was `moved`), its 5 mm offset kept. A requirement follows its faces to their new numbers (the 22 on `plate_removed`: #6 → #4).
   - **Callouts are drawn at one text height per part** (quiddity#430). Feature control frames and datum flags were drawn at 5/6 of it and are now 20% larger; a long thread or knurl callout is no longer shrunk to fit, and is broken after each "; " if it would not fit.
