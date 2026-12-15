@@ -757,9 +757,11 @@ fn schema_three_recovers_across_version_bump_by_quiddity_verdict() {
 }
 
 /// Specify #271: cgb217's fingerprints as quiddity 0.5.5 wrote them (/4), against this
-/// quiddity's (/5) of the same file, are an unchanged part: its saved answers rebind.
+/// quiddity's (/5) of the same file. Through quiddity 0.7.2 they were an unchanged part. They
+/// read Changed once, rc.1 #670/#726: quiddity 0.7.3-rc.1 corrects face areas integrated on a
+/// neighbouring face's master pcurve, and cgb217's corrected faces move the fingerprint.
 #[test]
-fn cgb217_fingerprint_4_is_unchanged_against_the_current_fingerprints() {
+fn cgb217_fingerprint_4_reads_changed_once_against_the_current_fingerprints() {
     let Some(corpus) = common::corpus_dir() else {
         return;
     };
@@ -775,10 +777,11 @@ fn cgb217_fingerprint_4_is_unchanged_against_the_current_fingerprints() {
         &loaded.recognition().fingerprints,
     )
     .unwrap();
-    assert_eq!(corr.verdict, quiddity::correspondence::Verdict::Unchanged);
+    assert_eq!(corr.verdict, quiddity::correspondence::Verdict::Changed);
     let mut evidence = resume::evidence(&loaded).unwrap();
     evidence["geometry"] = old;
-    assert!(resume::evidence_matches(&loaded, &evidence).unwrap());
+    // Changed is not a match: a file saved with the /4 fingerprints reopens unverified once.
+    assert!(!resume::evidence_matches(&loaded, &evidence).unwrap());
 }
 
 #[test]

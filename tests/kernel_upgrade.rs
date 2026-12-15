@@ -920,12 +920,15 @@ fn real_alpha6_ftc10_answers_migrate_to_larger_geometric_supports() {
     common::upgrade::check(&loaded, &base, &analysis, common::upgrade::FTC10);
     assert!(resumed["unresolved"].is_null());
     let review = api::review(&analysis, resumed["answers"].as_object().unwrap()).unwrap();
-    // ADR P11: the file's PMI on the 194 pattern states its two questions (whoever wrote it),
-    // so they are not open. The reopened questions (D6) and newly offered
+    // ADR P11: the file's PMI on the twin 188/194 patterns states their two questions (whoever
+    // wrote it), so they are not open. The shared rows take the first pattern's id, and which
+    // twin comes first follows quiddity's tie-break on their equal 22 mm spans: 194 through
+    // quiddity 0.7.2, 188 since 0.7.3-rc.1 (#722). No answer is lost: all 29 resolve and 8
+    // migrate. The reopened questions (D6) and newly offered
     // standalone measurements still need a decision.
     for id in [
-        "hole.function:hole_patterns.linear:194.195.196.197.198.199",
-        "hole.position:hole_patterns.linear:194.195.196.197.198.199",
+        "hole.function:hole_patterns.linear:188.189.190.191.192.193",
+        "hole.position:hole_patterns.linear:188.189.190.191.192.193",
     ] {
         assert!(
             analysis["table"]["rows"]
@@ -957,9 +960,11 @@ fn real_alpha6_ftc10_answers_migrate_to_larger_geometric_supports() {
 }
 
 /// FTC-10's `hole.general_sizes` rows (#451): holes whose function the file states.
+/// The twin patterns' row takes the first twin's id, which follows quiddity's tie-break (188
+/// since 0.7.3-rc.1, #722).
 const FTC10_GENERAL_SIZES: [&str; 4] = [
     "hole.general_sizes:hole_patterns.linear:130.132.134.136.138.140.142.144.146.147.148.149",
-    "hole.general_sizes:hole_patterns.linear:194.195.196.197.198.199",
+    "hole.general_sizes:hole_patterns.linear:188.189.190.191.192.193",
     "hole.general_sizes:holes:174.175",
     "hole.general_sizes:holes:176.177",
 ];
