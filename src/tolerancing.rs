@@ -57,7 +57,9 @@ fn is_hole_or_diameter(id: &str) -> bool {
 /// A question's default as the editor applies it: ± locating where Specify's own is position
 /// tolerances. `question` is a presented question (`api::review`'s `questions`).
 pub fn editor_default(question: &Value) -> Value {
-    if question["id"] == LOCATING {
+    if question.get("default").is_none_or(Value::is_null) {
+        Value::Null
+    } else if question["id"] == LOCATING {
         Value::String(PLUS_MINUS.into())
     } else {
         question.get("default").cloned().unwrap_or(Value::Null)
@@ -74,7 +76,10 @@ pub fn default_path_answers(
         let Some(id) = question["id"].as_str() else {
             continue;
         };
-        if answers.contains_key(id) || crate::answer_file::blocked(answers, id) {
+        if answers.contains_key(id)
+            || crate::answer_file::blocked(answers, id)
+            || question.get("default").is_none_or(Value::is_null)
+        {
             continue;
         }
         if id == LOCATING {

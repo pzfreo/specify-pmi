@@ -53,6 +53,22 @@ const PART: Record<string, string> = {
   'part.edges': 'Edges', 'part.locating': 'Holes located by',
 };
 
+function hasUnresolved(q: PmiQuestion, answers: PmiAnswers, analysis: PmiAnalysis): boolean {
+  if (q.id in answers) return false;
+  const split = (id: string) => {
+    const i = id.indexOf(':');
+    return i < 0 ? null : [id.slice(0, i), id.slice(i + 1)] as const;
+  };
+  const qPart = split(q.id);
+  const targets = qPart ? new Set([qPart[1], ...(q.feature ? [q.feature] : []), ...(q.features ?? [])]) : null;
+  return (analysis.resume?.unresolved ?? []).some((u) => {
+    if (u.id in answers) return false;
+    if (u.id === q.id) return true;
+    const uPart = split(u.id);
+    return Boolean(qPart && uPart && qPart[0] === uPart[0] && targets?.has(uPart[1]));
+  });
+}
+
 /**
  * The defaults still standing that pmi-assist chose and can say why, and those ``answeredForYou``
  * (left to a default or answered on the person's behalf, still to review) as they stand.
@@ -63,7 +79,7 @@ export function chosenForYou(
   const titles = new Map(groupQuestions(questions).map((g) => [g.key, g.title]));
   const out: Chosen[] = [];
   for (const q of questions) {
-    if (isDrawingChoice(q.id)) continue;
+    if (isDrawingChoice(q.id) || hasUnresolved(q, answers, analysis)) continue;
     const forYou = answeredForYou.includes(q.id);
     const value = q.id in answers ? answers[q.id] : q.default;
     const empty = value === null || value === undefined || (Array.isArray(value) && !value.length);

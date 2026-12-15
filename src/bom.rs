@@ -731,6 +731,7 @@ pub fn accept_suggestions(
     for (id, value) in proposals {
         let key = id.strip_prefix("bom.").unwrap_or("");
         if !answers.contains_key(id)
+            && !crate::rules::has_unresolved_id(analysis, id)
             && analysis["bom"][key]["source"] != "answered"
             && let Some(value) = value
             && !value.as_str().is_some_and(|s| s.trim().is_empty())

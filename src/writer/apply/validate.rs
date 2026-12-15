@@ -149,6 +149,7 @@ pub(super) fn answers_refused(
         let suggestion = table
             .row(id)
             .and_then(|r| r.suggestion.clone())
+            .filter(|v| !v.is_null())
             .or_else(|| choices_asked.get(id).cloned().flatten())
             .or_else(|| dependent.get(id).cloned().flatten());
         if let Some(s) = suggestion {
@@ -543,7 +544,7 @@ pub(super) fn validated(
             .cloned()
             .unwrap_or_default(),
     };
-    let done = already_removed(loaded, &mut list, &state);
+    let done = already_removed(loaded, &mut list, &state, analysis);
     let mut outcome = edits::validate(&list, &state);
     outcome.failures.extend(cited);
     outcome.entries += same.len() + done.len();

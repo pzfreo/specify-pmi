@@ -974,7 +974,10 @@ impl Server {
             "existing_pmi".into(),
             json!(analysis["existing"].as_array().map_or(0, Vec::len)),
         );
-        out.insert("resumed".into(), json!(analysis.get("resume").is_some()));
+        out.insert(
+            "resumed".into(),
+            json!(analysis.get("resume").is_some() && analysis.get("resume_warning").is_none()),
+        );
         out.insert("answered".into(), json!(answers.len()));
         out.insert("open_questions".into(), json!(open));
         out.insert("table".into(), analysis["table"].clone());

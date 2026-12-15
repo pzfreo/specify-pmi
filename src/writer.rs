@@ -1476,8 +1476,9 @@ fn write_verified(
                 // What the file stored already stays unless answered anew: leaving an answer
                 // out removes nothing.
                 // Read as resuming reads them (matched to today's features).
-                let mut kept: Map<String, Json> = resume::answers_for(loaded)
-                    .map_err(failed)?
+                let (old_answers, mut held, mut held_reasons) =
+                    resume::write_state_for(loaded, &original.doc).map_err(failed)?;
+                let mut kept: Map<String, Json> = old_answers
                     .as_ref()
                     .map(|old| {
                         crate::feature_table::storable(old)
@@ -1533,8 +1534,32 @@ fn write_verified(
                     })
                     .map(|(id, _)| Json::from(id.as_str()))
                     .collect();
+                let saved_input = saved;
                 let saved = kept;
+                held.retain(|id, _| !saved.contains_key(id) && !saved_input.contains_key(id));
+                if !held.is_empty()
+                    && !saved_input.is_empty()
+                    && let Ok(analysis) = crate::api::analyse(loaded)
+                {
+                    let answered_set: std::collections::BTreeSet<String> =
+                        saved_input.keys().cloned().collect();
+                    held.retain(|id, _| {
+                        !crate::rules::unresolved_id_resolved_by(
+                            &analysis,
+                            id,
+                            &answered_set,
+                            &saved_input,
+                        )
+                    });
+                }
+                held_reasons.retain(|id, _| held.contains_key(id));
                 let mut payload = resume::payload(loaded, &saved).map_err(failed)?;
+                if !held.is_empty() {
+                    payload[resume::UNREUSED] = Json::Object(held);
+                    if !held_reasons.is_empty() {
+                        payload[resume::UNREUSED_REASONS] = Json::Object(held_reasons);
+                    }
+                }
                 if !no_pmi.is_empty() {
                     payload[crate::feature_table::NO_PMI] = Json::Array(no_pmi);
                 }

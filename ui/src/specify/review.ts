@@ -118,7 +118,9 @@ export function nextNeeding(groups: readonly QuestionGroup[], answers: PmiAnswer
 /** ``answers`` with every check in ``group`` confirmed at its default. */
 export function confirmRow(group: QuestionGroup, answers: PmiAnswers): PmiAnswers {
   const next: Record<string, unknown> = { ...answers };
-  for (const q of group.questions) if (needs(q, answers) === 'check') next[q.id] = q.default;
+  for (const q of group.questions) {
+    if (needs(q, answers) === 'check' && q.default !== null && q.default !== undefined) next[q.id] = q.default;
+  }
   return next;
 }
 

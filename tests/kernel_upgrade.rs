@@ -827,7 +827,13 @@ fn unresolved_saved_answers_reach_review_and_the_file_answers_the_current_questi
             .load(None)
             .unwrap();
         let (analysis, warnings) = api::analyse_reporting(&part).unwrap();
-        assert!(analysis.get("resume").is_none(), "{field}");
+        assert_eq!(analysis["resume"]["answers"], json!({}), "{field}");
+        assert_eq!(
+            analysis["resume"]["unresolved"].as_array().unwrap().len(),
+            original["answers"].as_object().unwrap().len(),
+            "{field}: {}",
+            analysis["resume"]
+        );
         assert_eq!(
             analysis["resume_warning"].as_str(),
             Some(resume::NOT_REUSED_MESSAGE),

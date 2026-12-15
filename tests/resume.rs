@@ -505,11 +505,17 @@ fn each_schema_is_checked_against_its_own_fingerprint() {
         let (analysis, warnings) = specify_pmi::api::analyse_reporting(&back).unwrap();
         let resume = &analysis["resume"];
         assert_eq!(
-            resume.is_object() && resume["unverified"].is_null(),
+            resume.is_object()
+                && analysis["resume_warning"].is_null()
+                && resume["unverified"].is_null(),
             verified,
             "schema {schema}: {resume}"
         );
-        assert_eq!(resume.is_object(), resumes, "schema {schema}: {resume}");
+        assert_eq!(
+            resume.is_object() && analysis["resume_warning"].is_null(),
+            resumes,
+            "schema {schema}: {resume}"
+        );
         if resumes {
             // Verified or matched by ID, the stored datum is read; ADR P11: the file states
             // it (and the material), so the stored copies are not resumed.
@@ -525,7 +531,17 @@ fn each_schema_is_checked_against_its_own_fingerprint() {
             };
             assert!(stated("datum.A") && stated("part.material"));
         } else {
-            // Mismatched legacy schema 2 is never silently dropped: reported in warning + review.
+            // Mismatched legacy schema 2 is never silently dropped: reported in warning + review,
+            // with every saved answer listed in `resume.unresolved` and none applied.
+            assert_eq!(resume["answers"], json!({}));
+            assert!(
+                resume["unresolved"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|u| u["id"] == "datum.A" && u["answer"] == json!([2])),
+                "{resume}"
+            );
             assert_eq!(
                 analysis["resume_warning"].as_str(),
                 Some(resume::NOT_REUSED_MESSAGE)
@@ -780,8 +796,41 @@ fn cgb217_fingerprint_4_reads_changed_once_against_the_current_fingerprints() {
     assert_eq!(corr.verdict, quiddity::correspondence::Verdict::Changed);
     let mut evidence = resume::evidence(&loaded).unwrap();
     evidence["geometry"] = old;
-    // Changed is not a match: a file saved with the /4 fingerprints reopens unverified once.
+    // Changed is not a match: a file saved with the /4 fingerprints reopens unverified once,
+    // keeps resume_warning, applies none of the saved answers, and lists every saved answer
+    // (part-level ones included) in resume.unresolved.
     assert!(!resume::evidence_matches(&loaded, &evidence).unwrap());
+    let saved = json!({
+        "part.surface_finish": "none",
+        "part.coating": "None (as machined)",
+        "datum.B.control": "none",
+        "diameter.runout:turned_steps:314": "none",
+    });
+    let mut payload = evidence;
+    payload["answers"] = saved.clone();
+    payload["part"] = json!(0);
+    payload["pmi_scope"] = json!(specify_pmi::writer::PMI_PROVENANCE);
+    let reopened = specify_pmi::part::load_bytes(
+        "cgb217-fp4.step",
+        embed_payload_bytes(&loaded, &payload),
+    )
+    .unwrap();
+    assert!(answers_for(&reopened).unwrap().is_none());
+    let (analysis, warnings) = specify_pmi::api::analyse_reporting(&reopened).unwrap();
+    assert_eq!(
+        analysis["resume_warning"].as_str(),
+        Some(resume::NOT_REUSED_MESSAGE)
+    );
+    assert!(warnings.iter().any(|w| w == resume::NOT_REUSED_MESSAGE));
+    assert_eq!(analysis["resume"]["answers"], json!({}));
+    let unresolved = analysis["resume"]["unresolved"].as_array().unwrap();
+    for (id, val) in saved.as_object().unwrap() {
+        let entry = unresolved
+            .iter()
+            .find(|u| u["id"] == *id)
+            .unwrap_or_else(|| panic!("missing {id} in {unresolved:?}"));
+        assert_eq!(&entry["answer"], val);
+    }
 }
 
 #[test]
@@ -899,7 +948,16 @@ fn real_part_change_is_rejected_and_reported_across_api_cli_and_mcp() {
         let loaded = load(&path, None).unwrap();
         assert!(answers_for(&loaded).unwrap().is_none(), "{name}");
         let (a, warnings) = specify_pmi::api::analyse_reporting(&loaded).unwrap();
-        assert!(a.get("resume").is_none(), "{name}");
+        assert_eq!(a["resume"]["answers"], json!({}), "{name}");
+        assert!(
+            a["resume"]["unresolved"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|u| u["id"] == "part.coating" && u["answer"] == json!("None (as machined)")),
+            "{name}: {}",
+            a["resume"]
+        );
         assert_eq!(
             a["resume_warning"].as_str(),
             Some(resume::NOT_REUSED_MESSAGE),
@@ -1316,7 +1374,13 @@ fn turning_face_grooves_end_for_end_does_not_move_flatness_to_opposite_end() {
 
     assert!(answers_for(&flipped_with_payload).unwrap().is_none());
     let (analysis, warnings) = specify_pmi::api::analyse_reporting(&flipped_with_payload).unwrap();
-    assert!(analysis.get("resume").is_none(), "{analysis}");
+    assert_eq!(analysis["resume"]["answers"], json!({}), "{analysis}");
+    assert_eq!(
+        analysis["resume"]["unresolved"].as_array().unwrap().len(),
+        3,
+        "{}",
+        analysis["resume"]
+    );
     assert_eq!(
         analysis["resume_warning"].as_str(),
         Some(resume::NOT_REUSED_MESSAGE)
@@ -1681,5 +1745,552 @@ fn answers_of_a_newer_schema_are_a_problem_and_refuse_the_write() {
         assert!(err.to_string().contains("newer than the schema"), "{err}");
         assert_eq!(std::fs::read(&newer).unwrap(), before);
         assert!(!dir.join("elsewhere.step").exists());
+    }
+}
+
+/// Reconstruct a 0.4.0 saved file in memory by applying `edits` to `loaded` and replacing its
+/// stored payload with the captured 0.4.0 JSON payload fixture (`tests/fixtures/resume_040/`).
+fn saved_with_payload(
+    loaded: &specify_pmi::part::LoadedPart,
+    edits: Value,
+    payload: &Value,
+    name: &str,
+) -> specify_pmi::part::LoadedPart {
+    let applied = common::apply_edits(loaded, edits);
+    let bytes = if stored(&applied.bytes).contains_key(&0) {
+        with_payload_bytes(&applied.bytes, payload)
+    } else {
+        let mid = specify_pmi::part::load_bytes(name, applied.bytes).unwrap();
+        embed_payload_bytes(&mid, payload)
+    };
+    specify_pmi::part::load_bytes(name, bytes).unwrap()
+}
+
+fn unresolved_map(analysis: &Value) -> std::collections::BTreeMap<String, (Value, String)> {
+    analysis["resume"]["unresolved"]
+        .as_array()
+        .unwrap_or_else(|| panic!("expected resume.unresolved array in {}", analysis["resume"]))
+        .iter()
+        .map(|u| {
+            (
+                u["id"].as_str().unwrap().to_string(),
+                (
+                    u["answer"].clone(),
+                    u["reason"].as_str().unwrap().to_string(),
+                ),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn cgb203_040_surface_finish_none_is_listed_and_ra_3_2_is_not_offered() {
+    let Some(path) = common::case("corpus/cadgenbench_inputs/cgb203").input() else {
+        return;
+    };
+    let bare = load(&path, None).unwrap();
+    let base = specify_pmi::api::analyse(&bare).unwrap();
+    let edits = common::approve_edits(
+        &base,
+        json!({"part.material": "6061-T6", "part.surface_finish": "none"})
+            .as_object()
+            .unwrap(),
+    );
+    let payload =
+        common::read_json_gz(&common::fixtures().join("resume_040/cgb203.payload.json.gz"));
+    let reopened = saved_with_payload(&bare, edits, &payload, "cgb203.saved-by-0.4.0.step");
+
+    let (analysis, warnings) = specify_pmi::api::analyse_reporting(&reopened).unwrap();
+    assert_eq!(
+        analysis["resume_warning"].as_str(),
+        Some(resume::NOT_REUSED_MESSAGE)
+    );
+    assert!(warnings.iter().any(|w| w == resume::NOT_REUSED_MESSAGE));
+    assert_eq!(analysis["resume"]["answers"], json!({}));
+
+    let listed = unresolved_map(&analysis);
+    let expected = payload["answers"].as_object().unwrap();
+    assert_eq!(listed.len(), expected.len(), "{listed:?}");
+    for (id, val) in expected {
+        let (got, reason) = listed
+            .get(id)
+            .unwrap_or_else(|| panic!("missing {id}: {listed:?}"));
+        assert_eq!(got, val, "{id}");
+        assert!(!reason.is_empty(), "{id}");
+    }
+
+    // "Ra 3.2", turned down by the user as "none", must not be offered again.
+    let finish_row = analysis["table"]["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == "part.surface_finish")
+        .unwrap();
+    assert_eq!(finish_row["state"], "gap");
+    assert!(
+        finish_row["suggestion"].is_null(),
+        "Ra 3.2 offered again in table: {finish_row}"
+    );
+    let qs = specify_pmi::api::questions(&analysis, &Map::new()).unwrap();
+    let finish_q = qs.iter().find(|q| q.id == "part.surface_finish").unwrap();
+    assert_eq!(finish_q.default, None, "Ra 3.2 offered in questions");
+    assert_eq!(finish_q.attention, "required");
+    assert!(
+        !specify_pmi::rules::with_all_defaults(&analysis, &Map::new())
+            .unwrap()
+            .contains_key("part.surface_finish")
+    );
+}
+
+#[test]
+fn ctc04rd_040_twin_hole_position_decisions_follow_shared_rows() {
+    let Some(path) = common::case("corpus/nist/nist_ctc_04_asme1_rd").input() else {
+        return;
+    };
+    let bare = load(&path, None).unwrap();
+    let payload =
+        common::read_json_gz(&common::fixtures().join("resume_040/ctc04rd.payload.json.gz"));
+    let edits = json!({
+        "fill": {"part.material": "6061-T6"},
+        "accept_suggestions": [
+            "part.general_tolerance",
+            "part.surface_finish",
+            "part.edges",
+            "hole.function:hole_patterns.linear:11.12.13.14.15.16.17.18.19.20",
+            "hole.function:hole_patterns.linear:59.60.61.62.63.64",
+            "hole.function:hole_patterns.linear:101.102.103.104.105.106.118.119.120.121.122.123",
+            "hole.function:hole_patterns.rectangle:69.70.71.72.74.75.76.77.83.84.85.86.88.89.90.91.144.145.146.147.169.170.171.172",
+        ],
+    });
+    let reopened = saved_with_payload(&bare, edits, &payload, "ctc04rd.saved-by-0.4.0.step");
+
+    let (analysis, warnings) = specify_pmi::api::analyse_reporting(&reopened).unwrap();
+    assert!(
+        analysis["resume"].get("dropped_answers").is_none(),
+        "twin answers dropped: {}",
+        analysis["resume"]
+    );
+    assert!(
+        analysis["resume"].get("unresolved").is_none(),
+        "twin answers unresolved: {}",
+        analysis["resume"]
+    );
+    assert!(warnings.is_empty(), "{warnings:?}");
+
+    for new_id in [
+        "hole.position:hole_patterns.linear:59.60.61.62.63.64",
+        "hole.position:hole_patterns.linear:101.102.103.104.105.106.118.119.120.121.122.123",
+    ] {
+        assert_eq!(analysis["resume"]["answers"][new_id], json!("none"));
+        let row = analysis["table"]["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["id"] == new_id)
+            .unwrap_or_else(|| panic!("missing row {new_id}"));
+        assert_eq!(row["state"], "decided_none", "{row}");
+        assert_eq!(row["value"], "none", "{row}");
+        assert_eq!(row["open"], false, "{row}");
+    }
+}
+
+fn ctc04rd_prepared_for_position() -> Option<specify_pmi::part::LoadedPart> {
+    let path = common::case("corpus/nist/nist_ctc_04_asme1_rd").input()?;
+    let bare = load(&path, None).unwrap();
+    let prepared = common::apply_edits(
+        &bare,
+        json!({
+            "accept_suggestions": [
+                "datum.A",
+                "datum.B",
+                "datum.C",
+                "hole.function:hole_patterns.linear:59.60.61.62.63.64",
+            ],
+        }),
+    );
+    Some(specify_pmi::part::load_bytes("ctc04rd-prepared.step", prepared.bytes).unwrap())
+}
+
+#[test]
+fn ctc04_edit_list_save_and_reopen_preserves_unresolved_decisions_and_warns() {
+    let Some(ctc04) = ctc04rd_prepared_for_position() else {
+        return;
+    };
+    let twin_a = "hole.position:hole_patterns.linear:25.26.27.28.29.30";
+    let shared_row = "hole.position:hole_patterns.linear:59.60.61.62.63.64";
+    // Two saved answers colliding on one shared twin row cannot be guessed: both must be listed
+    // in resume.unresolved, survive an unrelated edit-list save in the file, and warn on save.
+    let saved = json!({
+        twin_a: "none",
+        shared_row: "0.5",
+        "part.coating": "None (as machined)",
+    });
+    let payload = resume::payload(&ctc04, saved.as_object().unwrap()).unwrap();
+    let with_collision = specify_pmi::part::load_bytes(
+        "ctc04-collision.step",
+        embed_payload_bytes(&ctc04, &payload),
+    )
+    .unwrap();
+
+    let (analysis, open_warnings) = specify_pmi::api::analyse_reporting(&with_collision).unwrap();
+    let listed = unresolved_map(&analysis);
+    assert_eq!(listed.get(twin_a).map(|(v, _)| v), Some(&json!("none")));
+    assert_eq!(listed.get(shared_row).map(|(v, _)| v), Some(&json!("0.5")));
+    assert!(open_warnings.iter().any(|w| w.contains(twin_a)), "{open_warnings:?}");
+    assert!(open_warnings.iter().any(|w| w.contains(shared_row)), "{open_warnings:?}");
+
+    // Unrelated edit-list save warns about both unresolved answers and keeps both in the file.
+    let edited = common::apply_edits(&with_collision, json!({"fill": {"part.material": "6061-T6"}}));
+    assert!(
+        edited.report.warnings.iter().any(|w| w.contains(twin_a)),
+        "missing warning for {twin_a}: {:?}",
+        edited.report.warnings
+    );
+    assert!(
+        edited.report.warnings.iter().any(|w| w.contains(shared_row)),
+        "missing warning for {shared_row}: {:?}",
+        edited.report.warnings
+    );
+    let reopened = specify_pmi::part::load_bytes("ctc04-after-unrelated.step", edited.bytes).unwrap();
+    let (again, _) = specify_pmi::api::analyse_reporting(&reopened).unwrap();
+    let listed_again = unresolved_map(&again);
+    assert_eq!(listed_again.get(twin_a).map(|(v, _)| v), Some(&json!("none")));
+    assert_eq!(listed_again.get(shared_row).map(|(v, _)| v), Some(&json!("0.5")));
+
+    // Answering the shared question explicitly resolves the collision and removes both from unresolved.
+    let resolved = common::apply_edits(&reopened, json!({"none": [shared_row]}));
+    assert!(
+        !resolved
+            .report
+            .warnings
+            .iter()
+            .any(|w| w.contains(twin_a) || w.contains(shared_row)),
+        "resolved question still warned: {:?}",
+        resolved.report.warnings
+    );
+    let final_part = specify_pmi::part::load_bytes("ctc04-resolved.step", resolved.bytes).unwrap();
+    let (final_analysis, final_warnings) = specify_pmi::api::analyse_reporting(&final_part).unwrap();
+    assert!(
+        final_analysis["resume"].get("unresolved").is_none(),
+        "still unresolved after answering: {}",
+        final_analysis["resume"]
+    );
+    assert!(final_warnings.is_empty(), "{final_warnings:?}");
+    assert_eq!(final_analysis["resume"]["answers"][shared_row], json!("none"));
+}
+
+#[test]
+fn cgb217_040_decisions_survive_in_file_across_saves_until_reanswered() {
+    let Some(path) = common::case("corpus/cadgenbench_inputs/cgb217").input() else {
+        return;
+    };
+    let bare = load(&path, None).unwrap();
+    let base = specify_pmi::api::analyse(&bare).unwrap();
+    let edits = common::approve_edits(
+        &base,
+        json!({"part.material": "6061-T6", "part.surface_finish": "none"})
+            .as_object()
+            .unwrap(),
+    );
+    let payload =
+        common::read_json_gz(&common::fixtures().join("resume_040/cgb217.payload.json.gz"));
+    let reopened = saved_with_payload(&bare, edits, &payload, "cgb217.saved-by-0.4.0.step");
+
+    let (analysis, _) = specify_pmi::api::analyse_reporting(&reopened).unwrap();
+    assert_eq!(
+        analysis["resume_warning"].as_str(),
+        Some(resume::NOT_REUSED_MESSAGE)
+    );
+    assert_eq!(analysis["resume"]["answers"], json!({}));
+    let expected = payload["answers"].as_object().unwrap();
+    let listed = unresolved_map(&analysis);
+    assert_eq!(listed.len(), expected.len(), "{listed:?}");
+
+    // 1. Unrelated material change keeps all 9 decisions in the file and warns.
+    let unrelated = common::apply_edits(
+        &reopened,
+        json!({"change": {"part.material": {"expect": "6061-T6", "to": "7075-T6"}}}),
+    );
+    assert!(
+        unrelated
+            .report
+            .warnings
+            .iter()
+            .any(|w| w.contains("part.surface_finish")),
+        "{:?}",
+        unrelated.report.warnings
+    );
+    let after_unrelated =
+        specify_pmi::part::load_bytes("cgb217-after-material.step", unrelated.bytes).unwrap();
+    let (a2, _) = specify_pmi::api::analyse_reporting(&after_unrelated).unwrap();
+    assert_eq!(unresolved_map(&a2).len(), expected.len());
+
+    // 2. Answering one unresolved question via PMI-writing `fill` removes only that one from
+    // unresolved while preserving the remaining 8 decisions in the file.
+    let partial = common::apply_edits(
+        &after_unrelated,
+        json!({"fill": {"part.surface_finish": "Ra 1.6"}}),
+    );
+    assert!(
+        !partial
+            .report
+            .warnings
+            .iter()
+            .any(|w| w.contains("part.surface_finish")),
+        "{:?}",
+        partial.report.warnings
+    );
+    assert!(
+        partial
+            .report
+            .warnings
+            .iter()
+            .any(|w| w.contains("diameter.runout:turned_steps:314")),
+        "{:?}",
+        partial.report.warnings
+    );
+    let after_partial =
+        specify_pmi::part::load_bytes("cgb217-after-finish.step", partial.bytes).unwrap();
+    let (a3, _) = specify_pmi::api::analyse_reporting(&after_partial).unwrap();
+    assert_eq!(a3["part"]["surface_finish"], json!("Ra 1.6"));
+    let remaining = unresolved_map(&a3);
+    assert!(!remaining.contains_key("part.surface_finish"), "{remaining:?}");
+    assert_eq!(remaining.len(), expected.len() - 1, "{remaining:?}");
+    for (id, val) in expected {
+        if id != "part.surface_finish" {
+            assert_eq!(&remaining[id].0, val, "{id}");
+        }
+    }
+}
+
+#[test]
+fn accept_all_paths_do_not_write_unresolved_questions_under_old_or_new_id() {
+    let Some(ctc04) = ctc04rd_prepared_for_position() else {
+        return;
+    };
+    let dir = temp("accept-all-unresolved");
+    let twin_a = "hole.position:hole_patterns.linear:25.26.27.28.29.30";
+    let shared_new_id = "hole.position:hole_patterns.linear:59.60.61.62.63.64";
+    // Store ONLY the old twin ID `twin_a` in `unreused` alongside `part.surface_finish`, so
+    // every accept-all path must block `shared_new_id` through twin `Question.parts` matching.
+    let saved = json!({
+        "part.surface_finish": "none",
+        twin_a: "none",
+    });
+    let mut payload = resume::payload(&ctc04, &Map::new()).unwrap();
+    payload[resume::UNREUSED] = saved;
+    let step_path = dir.join("ctc04-unresolved.step");
+    let step_bytes = embed_payload_bytes(&ctc04, &payload);
+    std::fs::write(&step_path, &step_bytes).unwrap();
+    let part = load(&step_path, None).unwrap();
+    let (analysis, _) = specify_pmi::api::analyse_reporting(&part).unwrap();
+
+    // 1. `rules::with_all_defaults` and `api::apply(..., true)` (`--accept-defaults`):
+    let given = json!({"part.material": "6061-T6"}).as_object().unwrap().clone();
+    let defaults = specify_pmi::rules::with_all_defaults(&analysis, &given).unwrap();
+    assert!(!defaults.contains_key("part.surface_finish"), "{defaults:?}");
+    assert!(!defaults.contains_key(shared_new_id), "{defaults:?}");
+    assert!(!defaults.contains_key(twin_a), "{defaults:?}");
+    assert!(defaults.contains_key("part.general_tolerance"), "{defaults:?}");
+
+    let intent = specify_pmi::api::apply(&analysis, &given, true).unwrap();
+    assert!(
+        !intent.part.contains_key("surface_finish"),
+        "accept_defaults wrote surface_finish: {:?}",
+        intent.part
+    );
+    assert!(
+        !intent.requirements.iter().any(|r| {
+            r.get("question").and_then(Value::as_str) == Some(shared_new_id)
+        }),
+        "accept_defaults wrote blocked twin position"
+    );
+
+    // 2. Edit-list `accept_suggestions` under the new ID (and all gap rows):
+    let gap_ids: Vec<String> = analysis["table"]["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["state"] == "gap" && r["id"] != "part.material")
+        .filter(|r| !r["id"].as_str().unwrap().starts_with("hole.full_thread:"))
+        .map(|r| r["id"].as_str().unwrap().to_string())
+        .collect();
+    assert!(gap_ids.contains(&"part.surface_finish".to_string()));
+    assert!(gap_ids.contains(&shared_new_id.to_string()));
+    let bulk = common::apply_edits(
+        &part,
+        json!({"fill": {"part.material": "6061-T6"}, "accept_suggestions": gap_ids}),
+    );
+    let after_bulk = specify_pmi::part::load_bytes("after-bulk.step", bulk.bytes).unwrap();
+    let (a_bulk, _) = specify_pmi::api::analyse_reporting(&after_bulk).unwrap();
+    assert!(
+        a_bulk["part"].get("surface_finish").is_none(),
+        "accept_suggestions wrote surface_finish: {}",
+        a_bulk["part"]
+    );
+    let shared_after = a_bulk["table"]["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == shared_new_id)
+        .unwrap();
+    assert_eq!(shared_after["state"], "gap", "accept_suggestions wrote {shared_after}");
+    let still_listed = unresolved_map(&a_bulk);
+    assert!(still_listed.contains_key("part.surface_finish"));
+    assert!(still_listed.contains_key(twin_a));
+
+    // Passing the old ID in `accept_suggestions` is refused and writes nothing.
+    let old_id_list = specify_pmi::edits::parse_value(json!({"accept_suggestions": [twin_a]})).unwrap();
+    assert!(specify_pmi::writer::apply::apply(&part, &old_id_list).is_err());
+
+    // 3. `session::Session` (`with_approved` and `save_edits` with `accept_suggestions`):
+    let approved = json!({"part.surface_finish": "Ra 3.2"}).as_object().unwrap().clone();
+    assert!(specify_pmi::session::with_approved(&analysis, &given, 0, &approved).is_err());
+    let shared = std::sync::Arc::new(std::sync::Mutex::new(
+        specify_pmi::session::Session::open(
+            specify_pmi::session::Opened::read(&step_path).unwrap(),
+            false,
+        )
+        .unwrap(),
+    ));
+    let session_list = specify_pmi::edits::parse_value(json!({
+        "fill": {"part.material": "6061-T6"},
+        "accept_suggestions": ["part.general_tolerance", "part.surface_finish", shared_new_id],
+    }))
+    .unwrap();
+    let saved_session =
+        specify_pmi::session::save_edits(&shared, None, &session_list, "page").unwrap();
+    let session_part = load(Path::new(&saved_session.path), None).unwrap();
+    let (a_session, _) = specify_pmi::api::analyse_reporting(&session_part).unwrap();
+    assert_eq!(a_session["part"]["general_tolerance"], json!("ISO 2768-m"));
+    assert!(a_session["part"].get("surface_finish").is_none());
+    assert!(unresolved_map(&a_session).contains_key("part.surface_finish"));
+
+    // 4. An explicit `fill` by the user works, writes the answer, and clears it from unresolved;
+    // and in-memory `api::review` stops listing `saved_answer_unresolved` once re-answered.
+    let reanswered = json!({
+        "part.material": "6061-T6",
+        "part.surface_finish": "Ra 1.6",
+        shared_new_id: "0.2",
+    })
+    .as_object()
+    .unwrap()
+    .clone();
+    let rev = specify_pmi::api::review(&analysis, &reanswered).unwrap();
+    assert!(
+        !rev["problems"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["code"] == "saved_answer_unresolved"),
+        "re-answered questions still listed in problems: {}",
+        rev["problems"]
+    );
+    let filled = common::apply_edits(
+        &session_part,
+        json!({"fill": {"part.surface_finish": "Ra 1.6", shared_new_id: "0.2"}}),
+    );
+    let after_fill = specify_pmi::part::load_bytes("after-fill.step", filled.bytes).unwrap();
+    let (a_fill, _) = specify_pmi::api::analyse_reporting(&after_fill).unwrap();
+    assert_eq!(a_fill["part"]["surface_finish"], json!("Ra 1.6"));
+    assert!(
+        a_fill["resume"].get("unresolved").is_none(),
+        "still unresolved after explicit fill: {}",
+        a_fill["resume"]
+    );
+}
+
+#[test]
+fn real_geometry_edit_lists_all_saved_answers_and_applies_none() {
+    let old_thick = load(
+        &common::fixtures().join("revisions/plate_thickened.old.step.gz"),
+        None,
+    )
+    .unwrap();
+    let new_thick = load(
+        &common::fixtures().join("revisions/plate_thickened.new.step.gz"),
+        None,
+    )
+    .unwrap();
+    let saved = json!({
+        "part.locating": specify_pmi::rules::LOCATING[1],
+        "part.surface_finish": "none",
+        "part.coating": "None (as machined)",
+        "part.notes": [],
+        "datum.C": [],
+    });
+    let old_payload = resume::payload(&old_thick, saved.as_object().unwrap()).unwrap();
+    let edited = specify_pmi::part::load_bytes(
+        "plate-thickened-edited.step",
+        embed_payload_bytes(&new_thick, &old_payload),
+    )
+    .unwrap();
+
+    assert!(answers_for(&edited).unwrap().is_none());
+    let (analysis, warnings) = specify_pmi::api::analyse_reporting(&edited).unwrap();
+    assert_eq!(
+        analysis["resume_warning"].as_str(),
+        Some(resume::NOT_REUSED_MESSAGE)
+    );
+    assert!(warnings.iter().any(|w| w == resume::NOT_REUSED_MESSAGE));
+    // No saved answer may be applied, not even part-level choices like part.locating or part.coating.
+    assert_eq!(analysis["resume"]["answers"], json!({}));
+    let listed = unresolved_map(&analysis);
+    assert_eq!(listed.len(), saved.as_object().unwrap().len(), "{listed:?}");
+    for (id, val) in saved.as_object().unwrap() {
+        assert_eq!(&listed[id].0, val, "{id}");
+    }
+    let defaults = specify_pmi::rules::with_all_defaults(
+        &analysis,
+        json!({"part.material": "steel"}).as_object().unwrap(),
+    )
+    .unwrap();
+    assert!(!defaults.contains_key("part.locating"));
+    assert!(!defaults.contains_key("part.surface_finish"));
+}
+
+#[test]
+fn ambiguous_and_colliding_twin_answers_are_kept_and_listed_never_guessed() {
+    let Some(ctc04) = ctc04rd_prepared_for_position() else {
+        return;
+    };
+    let twin_a = "hole.position:hole_patterns.linear:25.26.27.28.29.30";
+    let shared_row = "hole.position:hole_patterns.linear:59.60.61.62.63.64";
+    let twin2_a = "hole.position:hole_patterns.linear:95.96.97.110.111.112.130.131.132.133.134.135";
+    let shared2_row =
+        "hole.position:hole_patterns.linear:101.102.103.104.105.106.118.119.120.121.122.123";
+
+    // Even when two saved twin answers have the SAME value ("none"), colliding saved answers must
+    // not be guessed or silently merged; both are kept and listed in resume.unresolved.
+    for answers in [
+        json!({twin_a: "none", shared_row: "none"}),
+        json!({twin_a: "none", shared_row: "0.5", twin2_a: "none", shared2_row: "none"}),
+    ] {
+        let payload = resume::payload(&ctc04, answers.as_object().unwrap()).unwrap();
+        let reopened = specify_pmi::part::load_bytes(
+            "ctc04-twin-collide.step",
+            embed_payload_bytes(&ctc04, &payload),
+        )
+        .unwrap();
+        let (analysis, _) = specify_pmi::api::analyse_reporting(&reopened).unwrap();
+        for id in [twin_a, shared_row, twin2_a, shared2_row] {
+            assert!(
+                analysis["resume"]["answers"].get(id).is_none(),
+                "colliding twin answer applied for {id}: {}",
+                analysis["resume"]
+            );
+        }
+        let listed = unresolved_map(&analysis);
+        for (k, v) in answers.as_object().unwrap() {
+            assert_eq!(listed.get(k).map(|(got, _)| got), Some(v), "missing {k} in {listed:?}");
+        }
+        let row = analysis["table"]["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["id"] == shared_row)
+            .unwrap();
+        assert_eq!(row["state"], "gap", "{row}");
+        assert!(row["suggestion"].is_null(), "blocked twin still suggested: {row}");
     }
 }

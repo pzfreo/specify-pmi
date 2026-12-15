@@ -73,6 +73,10 @@ pub const UNRESOLVED: &str = "unresolved";
 /// their warning and are never attached to a face of the current evidence.
 pub const UNREUSED: &str = "unreused";
 
+/// Optional companion map (`{answer ID: reason}`) preserving the true reason an entry in
+/// [`UNREUSED`] was left open across saves.
+pub const UNREUSED_REASONS: &str = "unreused_reasons";
+
 /// Stored answers whose ID no question can have (a STEP written before such IDs were
 /// refused, #126) are left open with a reason rather than resumed, so the rules, which refuse
 /// them, can still open the part.
@@ -774,6 +778,7 @@ const SYMMETRIC: &str =
 const UNVERIFIED_ALL: &str = "answers on features and datums are left open";
 const UNVERIFIED_EACH: &str = "the faces it was given for cannot be matched to this part's, even \
      where the feature ID or face is unchanged";
+const CHANGED_EACH: &str = "the part has changed since this answer was saved";
 
 /// Outcome of reading stored answers from a STEP file.
 #[derive(Clone, Debug)]
@@ -783,8 +788,9 @@ pub enum Report {
     /// Stored answers were read and matched to this part.
     Resumed(Resumed),
     /// Stored answers were present in the file, but their fingerprint did not match and
-    /// could not be recovered; they were not reused. The message explains why for the user.
-    NotReused(String),
+    /// could not be recovered; none were applied, and every saved answer is listed in the
+    /// accompanying [`Resumed::unresolved`]. The message explains why for the user.
+    NotReused(String, Resumed),
 }
 
 /// Read saved answers with correspondence and diagnostics, using the already recognised
@@ -817,7 +823,7 @@ pub fn report_for_parsed(
 ) -> Result<Option<Resumed>, FeatureError> {
     Ok(match report_outcome_for_parsed(loaded, doc, features)? {
         Report::Resumed(resumed) => Some(resumed),
-        Report::None | Report::NotReused(_) => None,
+        Report::None | Report::NotReused(..) => None,
     })
 }
 
@@ -857,15 +863,16 @@ fn ordinary_report_for_parsed(
                 Ok(GeometryMatch::Symmetric) => {
                     // The part matches: answers on it as a whole stand, and the answers on
                     // faces are held back and reported. With none on the part, all are held.
-                    let held = open(answers, SYMMETRIC);
+                    let mut held = open(answers, SYMMETRIC);
                     if held.answers.is_empty() {
-                        Report::NotReused(NOT_REUSED_MESSAGE.into())
+                        held.unverified = None;
+                        Report::NotReused(NOT_REUSED_MESSAGE.into(), held)
                     } else {
                         Report::Resumed(held)
                     }
                 }
                 Ok(GeometryMatch::Mismatch) | Err(_) => {
-                    Report::NotReused(NOT_REUSED_MESSAGE.into())
+                    Report::NotReused(NOT_REUSED_MESSAGE.into(), all_unresolved(answers, CHANGED_EACH))
                 }
             }
         }
@@ -873,58 +880,107 @@ fn ordinary_report_for_parsed(
         match check(loaded, &payload, form)? {
             Check::Verified => Report::Resumed(rematch(answers, features)),
             Check::Legacy => Report::Resumed(by_id(answers, features, loaded, LEGACY)),
-            Check::Mismatch => Report::NotReused(NOT_REUSED_MESSAGE.into()),
+            Check::Mismatch => {
+                Report::NotReused(NOT_REUSED_MESSAGE.into(), all_unresolved(answers, CHANGED_EACH))
+            }
         }
     };
-    if let Report::Resumed(resumed) = &mut out {
-        without_unknown(resumed);
-        restore_blocks(&payload, &mut resumed.answers);
-        for (id, answer) in unreused_in(&payload) {
-            resumed.unresolved.push(UnresolvedAnswer {
-                id,
-                feature: None,
-                answer,
-                reason:
-                    "saved answer not reused earlier: it could not be bound to this part's faces"
-                        .into(),
-                automatic: false,
-            });
+    match &mut out {
+        Report::Resumed(resumed) => {
+            without_unknown(resumed);
+            restore_blocks(&payload, &mut resumed.answers);
+            extend_unreused(resumed, &payload);
         }
+        Report::NotReused(_, resumed) => {
+            extend_unreused(resumed, &payload);
+        }
+        Report::None => {}
     }
     Ok(out)
 }
 
-fn unreused_in(payload: &Map<String, Value>) -> Map<String, Value> {
-    payload
-        .get(UNREUSED)
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_default()
+fn map_in(payload: &Map<String, Value>, key: &str) -> Map<String, Value> {
+    payload.get(key).and_then(Value::as_object).cloned().unwrap_or_default()
+}
+
+pub(crate) fn unresolved_item(
+    id: String,
+    answer: Value,
+    reason: impl Into<String>,
+) -> UnresolvedAnswer {
+    UnresolvedAnswer {
+        feature: answer_feature(&id).map(|(_, f)| f.into()),
+        id,
+        answer,
+        reason: reason.into(),
+        automatic: false,
+    }
+}
+
+fn extend_unreused(resumed: &mut Resumed, payload: &Map<String, Value>) {
+    let reasons = map_in(payload, UNREUSED_REASONS);
+    for (id, answer) in map_in(payload, UNREUSED) {
+        if !resumed.unresolved.iter().any(|u| u.id == id) {
+            let reason = reasons.get(&id).and_then(Value::as_str).unwrap_or(
+                "saved answer not reused earlier: it could not be bound to this part's faces",
+            );
+            resumed.unresolved.push(unresolved_item(id, answer, reason));
+        }
+    }
+}
+
+/// The stored answers `analysis` (of `loaded`) did not reuse, to carry in the next payload
+/// ([`UNREUSED`]), alongside their reasons ([`UNREUSED_REASONS`]).
+pub(crate) fn held_back_with_reasons(
+    loaded: &LoadedPart,
+    analysis: &Value,
+) -> (Map<String, Value>, Map<String, Value>) {
+    let (mut held, mut reasons) = (Map::new(), Map::new());
+    if analysis["resume_warning"].is_string()
+        && let Some(payload) = stored(&loaded.bytes).remove(&loaded.binding.part)
+    {
+        (held, reasons) = (map_in(&payload, UNREUSED), map_in(&payload, UNREUSED_REASONS));
+        for (k, v) in payload.get("answers").and_then(Value::as_object).into_iter().flatten() {
+            held.entry(k.clone()).or_insert_with(|| v.clone());
+            reasons.entry(k.clone()).or_insert_with(|| Value::String(CHANGED_EACH.into()));
+        }
+    }
+    for u in analysis["resume"]["unresolved"].as_array().into_iter().flatten() {
+        if let Some(id) = u["id"].as_str() {
+            held.insert(id.into(), u["answer"].clone());
+            if let Some(r) = u["reason"].as_str() {
+                reasons.insert(id.into(), Value::String(r.to_string()));
+            }
+        }
+    }
+    (held, reasons)
 }
 
 /// The stored answers `analysis` (of `loaded`) did not reuse, to carry in the next payload
 /// ([`UNREUSED`]): the unresolved ones, or every stored one when none were reused.
 pub fn held_back(loaded: &LoadedPart, analysis: &Value) -> Map<String, Value> {
-    let mut held = Map::new();
-    if analysis["resume_warning"].is_string() {
-        if let Some(payload) = stored(&loaded.bytes).remove(&loaded.binding.part) {
-            if let Some(answers) = payload.get("answers").and_then(Value::as_object) {
-                held.extend(answers.iter().map(|(k, v)| (k.clone(), v.clone())));
-            }
-            held.extend(unreused_in(&payload));
-        }
-    } else {
-        for u in analysis["resume"]["unresolved"]
-            .as_array()
-            .into_iter()
-            .flatten()
-        {
-            if let Some(id) = u["id"].as_str() {
-                held.insert(id.into(), u["answer"].clone());
-            }
-        }
+    held_back_with_reasons(loaded, analysis).0
+}
+
+pub(crate) type WriteState = (Option<Map<String, Value>>, Map<String, Value>, Map<String, Value>);
+
+/// Resumed answers and unresolved `(answers, reasons)` on `loaded` for a whole-intent write.
+pub(crate) fn write_state_for(loaded: &LoadedPart, doc: &Document) -> Result<WriteState, FeatureError> {
+    if !stored_with_form(doc).contains_key(&loaded.binding.part) {
+        return Ok((None, Map::new(), Map::new()));
     }
-    held
+    let outcome = report_outcome_for_parsed(loaded, Some(doc), &recognised(loaded, None)?)?;
+    let (ans, list) = match outcome {
+        Report::None => (None, Vec::new()),
+        Report::Resumed(r) => (Some(r.answers), r.unresolved),
+        Report::NotReused(_, r) => (None, r.unresolved),
+    };
+    let (mut held, mut reasons) = (Map::new(), Map::new());
+    for item in list {
+        reasons.insert(item.id.clone(), Value::String(item.reason));
+        held.insert(item.id, item.answer);
+    }
+    Ok((ans, held, reasons))
 }
 
 /// Evidence kept beside external answers and embedded with stored answers in STEP.
@@ -1339,6 +1395,18 @@ fn open(answers: &Map<String, Value>, why: &str) -> Resumed {
     out
 }
 
+/// Every saved answer left open, part-level ones included, when correspondence says `Changed`
+/// or the saved fingerprint mismatches: none may be applied.
+fn all_unresolved(answers: &Map<String, Value>, why: &str) -> Resumed {
+    Resumed {
+        unresolved: answers
+            .iter()
+            .map(|(id, a)| unresolved_item(id.clone(), a.clone(), why))
+            .collect(),
+        ..Resumed::default()
+    }
+}
+
 /// Whether the answer `id` is given for faces of the part: a feature question's, a datum's
 /// faces and the settings that follow its datum (`datum.A.flatness`, `datum.B.control`), a
 /// general measurement (`length:planes:...`, `location:holes:...`), or an added requirement
@@ -1350,7 +1418,7 @@ fn is_geometric(id: &str) -> bool {
         || id.starts_with("extra.")
 }
 
-fn answer_feature(id: &str) -> Option<(&str, &str)> {
+pub(crate) fn answer_feature(id: &str) -> Option<(&str, &str)> {
     let (question, feature) = id.split_once(':')?;
     // Only feature-question keys, never colon-containing literal text or part notes.
     matches!(

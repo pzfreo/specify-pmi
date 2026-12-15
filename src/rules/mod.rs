@@ -533,7 +533,7 @@ impl Intent {
 /// in ± mode and when every feature uses the general tolerance. Datums the person changes
 /// or removes remain questions; a file's own frame is retained.
 pub fn questions(analysis: &Value, answers: &Map<String, Value>) -> Result<Vec<Question>> {
-    carry_review(questions_in(&Ctx::new(analysis)?, answers)?, answers)
+    carry_review(analysis, questions_in(&Ctx::new(analysis)?, answers)?, answers)
 }
 
 /// `_questions` with the letters to `propose` given, for tests of the proposal itself.
@@ -543,6 +543,7 @@ pub fn questions_proposing(
     propose: &str,
 ) -> Result<Vec<Question>> {
     carry_review(
+        analysis,
         all_questions(&Ctx::new(analysis)?, answers, propose)?,
         answers,
     )
@@ -552,20 +553,286 @@ pub fn questions_proposing(
 // questions used to compute prospective diagnostics. Applying defaults still checks the
 // carry block independently, before any default is accepted.
 fn carry_review(
+    analysis: &Value,
     mut questions: Vec<Question>,
     answers: &Map<String, Value>,
 ) -> Result<Vec<Question>> {
     crate::answer_file::validate(answers).map_err(Error::Invalid)?;
     for q in &mut questions {
-        if let Some(reason) = crate::answer_file::block_reason(answers, &q.id) {
+        let block = crate::answer_file::block_reason(answers, &q.id)
+            .map(|r| format!("carried answer could not be applied: {r}"))
+            .or_else(|| {
+                unresolved_block_for(analysis, q, answers).map(|(u_id, r)| {
+                    if u_id == q.id {
+                        format!("saved answer could not be applied: {r}")
+                    } else {
+                        format!("saved answer {u_id} could not be applied: {r}")
+                    }
+                })
+            });
+        if let Some(reason) = block {
             q.default = None;
             q.attention = "required";
-            q.reason = format!("carried answer could not be applied: {reason}");
+            q.reason = reason;
             q.basis.clear();
             q.source = None;
         }
     }
     Ok(questions)
+}
+
+/// Whether `u_id` (an entry in `analysis.resume.unresolved`) pertains to question `q`.
+pub(crate) fn unresolved_matches_question(analysis: &Value, u_id: &str, q: &Question) -> bool {
+    if u_id == q.id || q.follows.as_deref() == Some(u_id) {
+        return true;
+    }
+    let (Some((u_kind, u_feat)), Some((q_kind, q_feat))) = (
+        crate::resume::answer_feature(u_id),
+        crate::resume::answer_feature(&q.id),
+    ) else {
+        return false;
+    };
+    if u_kind != q_kind {
+        return false;
+    }
+    let features = analysis["features"].as_array();
+    let verified = analysis.get("resume_warning").is_none();
+    let u_faces = u_feat.split_once(':').and_then(|(fam, sup)| {
+        let faces: Option<Vec<u64>> = sup.split('.').map(|s| s.parse().ok()).collect();
+        faces.filter(|f| !f.is_empty()).map(|f| (fam, f))
+    });
+    std::iter::once(q_feat)
+        .chain(q.parts.iter().map(|(p, _)| p.as_str()))
+        .any(|target| {
+            target == u_feat
+                || features
+                    .and_then(|fs| fs.iter().find(|f| f["id"].as_str() == Some(target)))
+                    .is_some_and(|f| {
+                        f["members"]
+                            .as_array()
+                            .is_some_and(|m| m.iter().any(|x| x.as_str() == Some(u_feat)))
+                            || (verified
+                                && u_faces.as_ref().is_some_and(|(u_fam, u_sup)| {
+                                    target.split_once(':').map(|(fam, _)| fam) == Some(*u_fam)
+                                        && f["faces"].as_array().is_some_and(|tf| {
+                                            u_sup.iter().all(|n| tf.iter().any(|x| x.as_u64() == Some(*n)))
+                                        })
+                                }))
+                    })
+        })
+}
+
+/// First unanswered `analysis.resume.unresolved` entry blocking `q` (`(saved_id, reason)`).
+pub(crate) fn unresolved_block_for<'a>(
+    analysis: &'a Value,
+    q: &Question,
+    answers: &Map<String, Value>,
+) -> Option<(&'a str, &'a str)> {
+    if given(q, answers).is_some() {
+        return None;
+    }
+    analysis["resume"]["unresolved"]
+        .as_array()?
+        .iter()
+        .find_map(|u| {
+            let (u_id, reason) = (u["id"].as_str()?, u["reason"].as_str()?);
+            (!answers.contains_key(u_id) && unresolved_matches_question(analysis, u_id, q))
+                .then_some((u_id, reason))
+        })
+}
+
+pub(crate) fn has_unresolved_id(analysis: &Value, id: &str) -> bool {
+    analysis["resume"]["unresolved"]
+        .as_array()
+        .is_some_and(|list| list.iter().any(|u| u["id"].as_str() == Some(id)))
+}
+
+/// Whether the unresolved saved answer `u_id` has been answered again by `answered`.
+pub(crate) fn unresolved_id_resolved_by(
+    analysis: &Value,
+    u_id: &str,
+    answered: &BTreeSet<String>,
+    context_answers: &Map<String, Value>,
+) -> bool {
+    if answered.contains(u_id) || answered.is_empty() {
+        return answered.contains(u_id);
+    }
+    let (bare, given_map) = crate::feature_table::set_aside(analysis, context_answers);
+    let mut matching = BTreeSet::new();
+    if let Ok(bare_ctx) = Ctx::new(&bare) {
+        let qs = settled(&bare_ctx, &given_map)
+            .map(|(_, qs)| qs)
+            .or_else(|_| ordinary_questions_in(&bare_ctx, &given_map))
+            .unwrap_or_default();
+        let dims = dimension_suggestions(&bare_ctx, &given_map)
+            .into_iter()
+            .map(|s| s.question);
+        for q in qs.into_iter().chain(dims) {
+            if unresolved_matches_question(analysis, u_id, &q) {
+                matching.insert(q.id);
+            }
+        }
+    }
+    for q in Ctx::new(analysis)
+        .and_then(|ctx| questions_in(&ctx, context_answers))
+        .unwrap_or_default()
+    {
+        if unresolved_matches_question(analysis, u_id, &q) {
+            matching.insert(q.id);
+        }
+    }
+    !matching.is_empty() && matching.iter().all(|qid| answered.contains(qid))
+}
+
+pub(crate) struct TwinRekey {
+    pub answers: Map<String, Value>,
+    pub followed: Vec<Followed>,
+    pub unresolved: Vec<crate::resume::UnresolvedAnswer>,
+}
+
+/// Re-key saved feature answers whose twin group changed leader (`Question.parts` + kind),
+/// refusing to guess when multiple questions match or multiple saved answers collide.
+pub(crate) fn rekey_twin_answers(
+    analysis: &Value,
+    table: &crate::feature_table::FeatureTable,
+    answers: &Map<String, Value>,
+    nothing: &BTreeSet<String>,
+) -> Result<TwinRekey> {
+    if !answers.keys().any(|id| crate::resume::answer_feature(id).is_some()) {
+        return Ok(TwinRekey {
+            answers: answers.clone(),
+            followed: Vec::new(),
+            unresolved: Vec::new(),
+        });
+    }
+    let storable = |id: &str, v: &Value| {
+        id.starts_with('_')
+            || id.starts_with("bom.")
+            || !crate::feature_table::is_requirement(id)
+            || crate::feature_table::leaves_nothing(v)
+            || nothing.contains(id)
+    };
+    let stated: BTreeSet<&str> = table
+        .rows
+        .iter()
+        .filter(|r| r.state == crate::feature_table::State::Stated)
+        .map(|r| r.id.as_str())
+        .collect();
+    let (mut current, mut followed, mut unresolved) =
+        (answers.clone(), Vec::<Followed>::new(), Vec::new());
+    for _ in 0..2 {
+        let (bare, given_map) = crate::feature_table::set_aside(analysis, &current);
+        let bare_ctx = Ctx::new(&bare)?;
+        let qs = settled(&bare_ctx, &given_map)
+            .map(|(_, qs)| qs)
+            .or_else(|_| ordinary_questions_in(&bare_ctx, &given_map))?;
+        let all_targets: BTreeSet<String> = qs
+            .iter()
+            .flat_map(|q| q.feature.iter().cloned().chain(q.parts.iter().map(|(p, _)| p.clone())))
+            .collect();
+        let (next, step_followed, step_unresolved) =
+            rekey_twins_against(&current, &qs, &all_targets, &stated, &storable);
+        let moved = !step_followed.is_empty();
+        for f in step_followed {
+            if let Some(prev) = followed.iter_mut().find(|p| p.to == f.from) {
+                prev.to = f.to;
+            } else {
+                followed.push(f);
+            }
+        }
+        unresolved.extend(step_unresolved);
+        current = next;
+        if !moved {
+            break;
+        }
+    }
+    Ok(TwinRekey {
+        answers: current,
+        followed,
+        unresolved,
+    })
+}
+
+fn rekey_twins_against(
+    answers: &Map<String, Value>,
+    qs: &[Question],
+    all_targets: &BTreeSet<String>,
+    stated: &BTreeSet<&str>,
+    storable: &dyn Fn(&str, &Value) -> bool,
+) -> (
+    Map<String, Value>,
+    Vec<Followed>,
+    Vec<crate::resume::UnresolvedAnswer>,
+) {
+    use crate::resume::unresolved_item;
+    let mut passthrough = Vec::new();
+    let mut proposals: BTreeMap<String, Vec<(String, Value, bool)>> = BTreeMap::new();
+    let mut unresolved = Vec::new();
+    for (id, value) in answers {
+        let Some((kind, feat)) =
+            crate::resume::answer_feature(id).filter(|(k, _)| *k != records::GENERAL_SIZES)
+        else {
+            passthrough.push((id.clone(), value.clone()));
+            continue;
+        };
+        let is_storable = storable(id, value);
+        let mut matches: Vec<&str> = Vec::new();
+        for q in qs {
+            if crate::resume::answer_feature(&q.id).map(|(k, _)| k) == Some(kind)
+                && (q.id == *id || q.parts.iter().any(|(p, _)| p == feat))
+                && !matches.contains(&q.id.as_str())
+            {
+                matches.push(q.id.as_str());
+            }
+        }
+        match matches.as_slice() {
+            [target] if !is_storable && stated.contains(target) => {
+                passthrough.push((id.clone(), value.clone()));
+            }
+            [target] => proposals
+                .entry((*target).to_string())
+                .or_default()
+                .push((id.clone(), value.clone(), is_storable)),
+            [] if !is_storable || all_targets.contains(feat) => {
+                passthrough.push((id.clone(), value.clone()));
+            }
+            [] => unresolved.push(unresolved_item(
+                id.clone(),
+                value.clone(),
+                format!("no question on this part asks {kind} for {feat}"),
+            )),
+            _ => unresolved.push(unresolved_item(
+                id.clone(),
+                value.clone(),
+                format!("matches multiple questions ({}); review required", matches.join(", ")),
+            )),
+        }
+    }
+    let (mut next, mut followed) = (Map::from_iter(passthrough), Vec::new());
+    for (target, entries) in proposals {
+        match entries.as_slice() {
+            [(orig_id, value, true)] => {
+                if orig_id != &target {
+                    followed.push(Followed {
+                        from: orig_id.clone(),
+                        to: target.clone(),
+                    });
+                }
+                next.insert(target, value.clone());
+            }
+            [(orig_id, value, false)] => {
+                next.insert(orig_id.clone(), value.clone());
+            }
+            _ if entries.iter().any(|(_, _, s)| *s) => {
+                let reason = format!("multiple saved answers map to {target}; review required");
+                for (orig_id, value, _) in entries {
+                    unresolved.push(unresolved_item(orig_id, value, reason.clone()));
+                }
+            }
+            _ => next.extend(entries.into_iter().map(|(k, v, _)| (k, v))),
+        }
+    }
+    (next, followed, unresolved)
 }
 
 pub(crate) fn questions_in(ctx: &Ctx<'_>, answers: &Map<String, Value>) -> Result<Vec<Question>> {
@@ -578,7 +845,7 @@ pub(crate) fn questions_with_measurements(
     answers: &Map<String, Value>,
 ) -> Result<(Vec<Question>, Vec<general_rows::Suggestion>)> {
     let (questions, measurements) = interview(&Ctx::new(analysis)?, answers)?;
-    Ok((carry_review(questions, answers)?, measurements))
+    Ok((carry_review(analysis, questions, answers)?, measurements))
 }
 
 fn interview(
@@ -1318,12 +1585,21 @@ pub fn open_questions<'q>(qs: &'q [Question], answers: &Map<String, Value>) -> V
 /// The process is settled first, on its own, as its default changes the others'. A machined
 /// default is what an unanswered part already is, so it is not added (nor stored or written).
 pub fn with_defaults(qs: &[Question], answers: &Map<String, Value>) -> Map<String, Value> {
+    with_defaults_where(qs, answers, |_| false)
+}
+
+fn with_defaults_where(
+    qs: &[Question],
+    answers: &Map<String, Value>,
+    blocked_q: impl Fn(&Question) -> bool,
+) -> Map<String, Value> {
     let mut merged = answers.clone();
     if let Some(q) = qs.iter().find(|q| q.id == crate::process::QUESTION)
         && let Some(default) = &q.default
         && default.as_str() != Some(crate::process::MACHINED)
         && !merged.contains_key(&q.id)
         && !crate::answer_file::blocked(answers, &q.id)
+        && !blocked_q(q)
     {
         merged.insert(q.id.clone(), default.clone());
         return merged;
@@ -1339,6 +1615,7 @@ pub fn with_defaults(qs: &[Question], answers: &Map<String, Value>) -> Map<Strin
             && !datums::unstored_suggestion(q)
             && given(q, &merged).is_none()
             && !crate::answer_file::blocked(answers, &q.id)
+            && !blocked_q(q)
         {
             merged.insert(q.id.clone(), default.clone());
         }
@@ -1347,20 +1624,22 @@ pub fn with_defaults(qs: &[Question], answers: &Map<String, Value>) -> Map<Strin
 }
 
 /// `answers` plus every default, to a fixed point: some questions only exist once an earlier
-/// default is taken.
+/// default is taken. Questions with an unanswered `resume.unresolved` entry are never accepted.
 pub fn with_all_defaults(
     analysis: &Value,
     answers: &Map<String, Value>,
 ) -> Result<Map<String, Value>> {
     crate::answer_file::validate(answers).map_err(Error::Invalid)?;
     let ctx = Ctx::new(analysis)?;
-    let (merged, mut qs) = settled(&ctx, answers)?;
+    let (merged, mut qs) = settled_where(&ctx, answers, Some(analysis))?;
     let (measurements, _, sizes) = planned_dimensions(&ctx, &merged, &qs);
     qs.extend(measurements.into_iter().map(|s| s.question));
     qs.extend(sizes);
     // Defaults never answer a block; it refuses once its question is asked (#126).
     crate::answer_file::require_resolved_where(answers, |id| asks(&qs, id))?;
-    Ok(with_defaults(&qs, &merged))
+    Ok(with_defaults_where(&qs, &merged, |q| {
+        unresolved_block_for(analysis, q, &merged).is_some()
+    }))
 }
 
 /// Whether `id` is among the questions `qs`.
@@ -1375,10 +1654,20 @@ pub(crate) fn settled(
     ctx: &Ctx<'_>,
     answers: &Map<String, Value>,
 ) -> Result<(Map<String, Value>, Vec<Question>)> {
+    settled_where(ctx, answers, None)
+}
+
+fn settled_where(
+    ctx: &Ctx<'_>,
+    answers: &Map<String, Value>,
+    block_analysis: Option<&Value>,
+) -> Result<(Map<String, Value>, Vec<Question>)> {
     let mut answers = answers.clone();
     loop {
         let qs = ordinary_questions_in(ctx, &answers)?;
-        let merged = with_defaults(&qs, &answers);
+        let merged = with_defaults_where(&qs, &answers, |q| {
+            block_analysis.is_some_and(|a| unresolved_block_for(a, q, &answers).is_some())
+        });
         // Defaults are only ever added, so nothing added is the fixed point.
         if merged.len() == answers.len() {
             return Ok((answers, qs));
@@ -1389,12 +1678,21 @@ pub(crate) fn settled(
 
 /// Turn a complete set of answers into intent. Refuses while any question is open.
 pub fn apply(analysis: &Value, answers: &Map<String, Value>) -> Result<Intent> {
+    apply_checked(analysis, answers, false)
+}
+
+fn apply_checked(
+    analysis: &Value,
+    answers: &Map<String, Value>,
+    skip_unresolved: bool,
+) -> Result<Intent> {
     crate::answer_file::validate(answers).map_err(Error::Invalid)?;
     let ctx = Ctx::new(analysis)?;
     let qs = questions_in(&ctx, answers)?;
     crate::answer_file::require_resolved_where(answers, |id| asks(&qs, id))?;
     let missing: Vec<String> = open_questions(&qs, answers)
-        .iter()
+        .into_iter()
+        .filter(|q| !skip_unresolved || unresolved_block_for(analysis, q, answers).is_none())
         .map(|q| q.id.clone())
         .collect();
     if !missing.is_empty() {
@@ -1427,7 +1725,7 @@ pub fn apply_with_defaults(
 ) -> Result<Intent> {
     if accept_defaults {
         let merged = with_all_defaults(analysis, answers)?;
-        let mut intent = apply(analysis, &merged)?;
+        let mut intent = apply_checked(analysis, &merged, true)?;
         // A legacy analysis can still supply a general-dimension block at apply time.
         // Preserve the caller's explicit approval across its write-time planner upgrade.
         intent.accept_defaults =
@@ -2576,5 +2874,27 @@ mod intent_mode_tests {
             intent(&ctx, &given, &qs, IntentMode::Apply),
             Err(Error::Invalid(message)) if message == "there is no datum control to give"
         ));
+    }
+
+    #[test]
+    fn twin_rekey_refuses_to_guess_when_two_questions_match_parts_and_kind() {
+        let mk = |id: &str, f: &str| {
+            let mut q = Question::new(id.into(), "choice", String::new(), vec![1]);
+            q.feature = Some(f.into());
+            q.parts = vec![(f.into(), vec![1]), ("hole_patterns.linear:5.6".into(), vec![5])];
+            q
+        };
+        let q1 = mk("hole.position:hole_patterns.linear:1.2", "hole_patterns.linear:1.2");
+        let q2 = mk("hole.position:hole_patterns.linear:3.4", "hole_patterns.linear:3.4");
+        let answers = json!({"hole.position:hole_patterns.linear:5.6": "none"})
+            .as_object()
+            .unwrap()
+            .clone();
+        let targets = BTreeSet::from(["hole_patterns.linear:5.6".to_string()]);
+        let (next, followed, unresolved) =
+            rekey_twins_against(&answers, &[q1, q2], &targets, &BTreeSet::new(), &|_, _| true);
+        assert!(next.is_empty() && followed.is_empty());
+        assert_eq!(unresolved.len(), 1);
+        assert!(unresolved[0].reason.contains("matches multiple questions"));
     }
 }

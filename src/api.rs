@@ -398,7 +398,10 @@ fn analyse_with(
         {
             resume::Report::None => (None, None),
             resume::Report::Resumed(resumed) => (Some(resumed), None),
-            resume::Report::NotReused(note) => (None, Some(note)),
+            resume::Report::NotReused(note, resumed) => (
+                (!resumed.answers.is_empty() || !resumed.unresolved.is_empty()).then_some(resumed),
+                Some(note),
+            ),
         };
     let process = crate::process::read(&doc, loaded.definition.product_definition);
     let read_here;
@@ -497,9 +500,22 @@ fn analyse_with(
         warnings.push(note.clone());
         analysis.insert("resume_warning".into(), Value::String(note));
     }
+    let mut table = table;
     if let Some(mut resumed) = resumed {
-        let mut kept = Map::new();
         let nothing = crate::feature_table::wrote_nothing(&resumed.answers);
+        let (mut twin_followed, mut twin_changed) = (Vec::new(), false);
+        if let Ok(rekey) = rules::rekey_twin_answers(
+            &Value::Object(analysis.clone()),
+            &table,
+            &resumed.answers,
+            &nothing,
+        ) {
+            twin_changed = !rekey.followed.is_empty() || !rekey.unresolved.is_empty();
+            resumed.answers = rekey.answers;
+            twin_followed = rekey.followed;
+            resumed.unresolved.extend(rekey.unresolved);
+        }
+        let mut kept = Map::new();
         for (id, answer) in &resumed.answers {
             let row = table.row(id);
             let keep = id.starts_with('_')
@@ -538,6 +554,16 @@ fn analyse_with(
             }
         }
         resumed.answers = kept;
+        if twin_changed {
+            let stored = crate::feature_table::storable(&resumed.answers);
+            table = crate::feature_table::build_with_depths(
+                &Value::Object(analysis.clone()),
+                &stated_settings,
+                &stored,
+                &depths,
+            )
+            .unwrap_or(table);
+        }
         if let Some(why) = &resumed.unverified {
             warnings.push(format!("saved answers: {why}"));
         }
@@ -547,15 +573,20 @@ fn analyse_with(
                 unresolved.id, unresolved.reason
             ));
         }
-        analysis.insert(
-            "resume".into(),
-            serde_json::to_value(resumed).map_err(|e| refused(&e))?,
-        );
+        let mut resume_val = serde_json::to_value(resumed).map_err(|e| refused(&e))?;
+        if !twin_followed.is_empty() {
+            resume_val["followed"] = Value::Array(
+                twin_followed
+                    .iter()
+                    .map(|f| json!([f.from, f.to]))
+                    .collect(),
+            );
+        }
+        analysis.insert("resume".into(), resume_val);
     }
     // A row is open exactly when the questions count it open: the table's rows come from every
     // default (a follow-up, a hole's frame, has its row before it is asked), and the questions
     // read the file's datums as the file has them.
-    let mut table = table;
     analysis.insert(
         "table".into(),
         serde_json::to_value(&table).map_err(|e| refused(&e))?,
@@ -572,7 +603,12 @@ fn analyse_with(
         let stored = crate::feature_table::storable(&rekeyed);
         resume.insert("answers".into(), Value::Object(rekeyed));
         if !followed.is_empty() {
-            let pairs = followed.iter().map(|f| json!([f.from, f.to])).collect();
+            let mut pairs = resume
+                .get("followed")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            pairs.extend(followed.iter().map(|f| json!([f.from, f.to])));
             resume.insert("followed".into(), Value::Array(pairs));
         }
         analysis.insert("resume".into(), Value::Object(resume));
