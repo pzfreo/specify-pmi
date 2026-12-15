@@ -255,17 +255,26 @@ On opening a Specify-written STEP, `resume::report_outcome_for_parsed` checks th
   ID matching (`unverified`); any other mismatch is **not** reused and is reported (never silently).
 
 **Never silently drop saved answers.** When a stored payload fails verification and is not
-recovered, `analysis.resume` is omitted, `analysis.resume_warning` is set to
-`"Saved answers in this file were not reused: the part has changed since they were saved"`,
-the same line is emitted in CLI stderr warnings, `serve` warnings, and MCP `open` warnings, and
-`problems` carries a `warning` with `code: "saved_answers_not_reused"` that MCP `review`, WASM
-`Session::review`, and the Specify app (`SpecifyReview`) surface to the user.
+recovered, no saved answer is applied (`analysis.resume.answers` is `{}`), every saved answer
+(part-level ones included) is listed by ID, value and reason in `analysis.resume.unresolved`, and
+`analysis.resume_warning` is set to
+`"Saved answers in this file were not reused: the part has changed since they were saved"`.
+The warning and each unresolved answer are emitted in CLI stderr warnings, `serve` warnings,
+MCP `open` warnings, and edit-list save `warnings`; `problems` carries `saved_answers_not_reused`
+and per-answer `saved_answer_unresolved` warnings until each question is answered again. Unresolved
+answers stay in the file's stored payload (`unreused` with `unreused_reasons`) across saves until
+re-answered, clear their question's suggestion (`default: null`, table `suggestion: null`), and
+block every accept-all path under both old and new question IDs while allowing explicit `fill` or
+`none` answers.
 
 For a feature question `question:family:faces`, an exact same-family face support is
 preferred. If it disappeared, carry the answer only to a **unique same-family feature
 containing all the original geometric support faces**. This permits a recogniser to add
 supporting faces (such as a floor) without guessing by dimensions, proximity, family
-changes or partial overlap. Hole-pattern kinds must also agree. Multiple candidates,
+changes or partial overlap. When identical holes, patterns or turned diameters share one
+interview row and tie-break order changes which member names the row, a saved answer moves
+to the shared row (`resume.followed`) only when a **unique** question matches by
+`Question.parts` and kind without colliding with another saved answer. Hole-pattern kinds must also agree. Multiple candidates,
 no candidate, malformed support, multiple old features mapping to one new feature
 (even across different question types), or multiple old answers mapping to one new question
 are unresolved; colliding answers are never merged, even if their values agree.

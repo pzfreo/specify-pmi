@@ -45,8 +45,10 @@ with `geometry` and no `face_names`. No name is refused at write time merely bec
 This engine reads schemas 1, 2 and 3. Legacy schema 1/2 payloads (carrying Specify's `faces`
 hash) stay readable, with pre-#317 projected-boundary recovery on mismatch, and are rewritten as
 schema 3 on the next save. When a stored payload's fingerprint does not match and is not
-recovered, Specify never drops it silently: it reports `"Saved answers in this file were not
-reused: the part has changed since they were saved"` in analysis warnings (CLI/serve/MCP),
+recovered, Specify never drops it silently: it applies none (`analysis.resume.answers` is `{}`),
+lists every saved answer in `analysis.resume.unresolved` (kept across saves until re-answered), and
+reports `"Saved answers in this file were not
+reused: the part has changed since they were saved"` in analysis and save warnings (CLI/serve/MCP),
 `analysis.resume_warning`, and review `problems` (`code: "saved_answers_not_reused"`).
 With verified evidence, both analysis and file-only PMI scenes
 rematch saved feature answers to current IDs, including a uniquely added planar floor.

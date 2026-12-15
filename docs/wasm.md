@@ -272,8 +272,10 @@ setting aside answers by a list of answer kinds. The result is `resume::Resumed`
   a unique same-family feature containing their saved faces (`migrated` lists old/new IDs),
   exactly as on reopening a STEP (docs/design.md, "Saved answers across kernel upgrades").
   On reopening a STEP whose stored answers do not match the part and cannot be recovered,
-  `analysis.resume_warning` and `review().problems` (`code: "saved_answers_not_reused"`) report
-  that the saved answers were not reused rather than dropping them silently.
+  `analysis.resume.answers` is `{}`, every saved answer is listed in `analysis.resume.unresolved`
+  (and kept in the file across saves until answered again, blocking `acceptDefaults`, `settle` and
+  `accept_suggestions`), and `analysis.resume_warning` plus `review().problems`
+  (`code: "saved_answers_not_reused"`) report that the saved answers were not reused.
 - Without evidence (a project saved before it kept evidence), the answers are trusted by
   ID: a feature answer is kept when the part has a feature with that ID, a datum when its
   faces exist on the part, and the rest are in `unresolved`. `unverified` says the match was

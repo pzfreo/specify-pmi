@@ -27,14 +27,19 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
   move with them. serde_json 1.0.157 (RUSTSEC-2026-0649, -0650, -0659) and serde 1.0.230.
   Files saved with quiddity 0.7.2:
   - On parts whose faces or volume are corrected (in the corpus: cgb202, cgb203, cgb217, cgb243 and
-    both CTC-05 files), the saved answers are not reused, and `resume_warning` says so. PMI in the
-    file still states its rows. Answers kept only in the saved record ("none", no coating, no
-    notes, and every suggestion that was turned down) have to be given again, and a suggestion
-    that was turned down is offered again.
-  - Where two matching hole patterns share a row and quiddity now lists the other one first, the
-    row's ID changes (in the corpus: FTC-10 and both CTC-04 files). On CTC-04 rd, a position
-    turned down on such a row is dropped and offered again. Opening the file warns of it; saving
-    an edit list does not.
+    both CTC-05 files), correspondence reports `Changed`, so saved answers are not applied and
+    `resume_warning` says so. PMI in the file still states its rows. Every saved answer (part-level
+    ones included) is now listed by ID and value in `resume.unresolved`, kept in the file across
+    saves until that question is answered again, reported in edit-list save warnings, and withheld
+    from suggestions and every accept-all path (a suggestion turned down as `"none"`, such as
+    `"Ra 3.2"` on cgb203, is no longer offered or auto-accepted again).
+  - Where matching hole patterns or turned diameters share a row and quiddity now lists another
+    member first, the row's ID changes (in the corpus: FTC-10 and both CTC-04 files). A saved
+    answer on a member now moves to the shared row (`resume.followed`) when a unique question
+    matches by `Question.parts` and kind, so on CTC-04 rd positions turned down on twin rows stay
+    `decided_none`. When multiple questions match or saved answers collide, none is guessed: each is
+    listed in `resume.unresolved`, kept in the file across saves with a warning until answered, and
+    blocked from auto-accepting suggestions under both its old ID and its new one.
 
 - **WASM size ceiling raised to 25 MiB** (26,214,400 bytes, from 20,000,000). With quiddity
   0.7.3-rc.1 the optimized WASM measures 20,043,206 bytes in CI, 306,655 more than before it.
