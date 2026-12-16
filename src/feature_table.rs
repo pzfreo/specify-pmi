@@ -338,32 +338,10 @@ impl FeatureTable {
 }
 
 fn row_has_unresolved(row: &Row, answers: &Map<String, Value>, analysis: &Value) -> bool {
-    let verified = analysis.get("resume_warning").is_none();
-    let features = analysis["features"].as_array();
     !answers.contains_key(&row.id)
-        && analysis["resume"]["unresolved"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|u| u["id"].as_str().filter(|id| !answers.contains_key(*id)))
-            .any(|u_id| {
-                u_id == row.id
-                    || (verified
-                        && crate::resume::answer_feature(u_id).is_some_and(|(uk, uf)| {
-                            uk == row.kind
-                                && features
-                                    .and_then(|fs| fs.iter().find(|f| f["id"].as_str() == Some(uf)))
-                                    .and_then(|f| f["faces"].as_array())
-                                    .is_some_and(|ff| {
-                                        !ff.is_empty()
-                                            && ff.iter().all(|x| {
-                                                x.as_u64().is_some_and(|n| {
-                                                    row.faces.contains(&(n as usize))
-                                                })
-                                            })
-                                    })
-                        }))
-            })
+        && crate::rules::unresolved_blocking_row(analysis, &row.id)
+            .iter()
+            .any(|(u_id, _, _)| !answers.contains_key(u_id))
 }
 
 /// Whether an answer or suggestion means "nothing is needed": absent, empty, or a choice

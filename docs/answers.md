@@ -324,7 +324,12 @@ each remaining one in `warnings`—until the user explicitly answers that questi
 with an unanswered `resume.unresolved` entry offer no default (`default: null`, table
 `suggestion: null`, `attention: "required"`) and are skipped by every accept-all path
 (`--accept-defaults`, `with_all_defaults`, edit-list `accept_suggestions`, session approval, WASM
-`acceptDefaults` / `settle`, and the UI) under both their old ID and their current one. Stored answers that
+`acceptDefaults` / `settle`, and the UI) under both their old ID and their current one; `carry`
+likewise leaves any question with an unresolved saved answer in `NEW` untouched, reporting both
+`OLD`'s uncarried requirement and `NEW`'s listed answer in `not_carried`. Stored answers whose
+question is not asked (`resume.dropped_answers`) are still dropped on the next save, and edit-list
+saves name each dropped answer in `warnings` just as whole-intent saves name it in `not_written`.
+Stored answers that
 repeat the file's PMI (as Specify 0.2 stored every answer) are ignored on reading and dropped
 at the next save. A stored answer whose PMI is no longer in the file leaves a gap: the deletion
 stands, and the analysis warns about it once ("saved answer {id} ({value}): no requirement for

@@ -1304,8 +1304,9 @@ impl Server {
             "part_settings".into(),
             a.get("part").cloned().unwrap_or(json!({})),
         );
-        out.insert("resumed".into(), json!(a.get("resume").is_some()));
-        if let Some(saved) = a["resume"].get("answers") {
+        let resumed = a.get("resume").is_some() && a.get("resume_warning").is_none();
+        out.insert("resumed".into(), json!(resumed));
+        if let Some(saved) = resumed.then(|| a["resume"].get("answers")).flatten() {
             out.insert("saved_answers".into(), saved.clone());
         }
         for key in ["dimensioning_stated", "characteristics"] {

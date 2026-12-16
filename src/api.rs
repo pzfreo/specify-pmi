@@ -393,12 +393,10 @@ fn analyse_with(
         .map_err(|e| unreadable(&e))?;
     let newer_schema = resume::newer_schema_in(&doc, loaded.binding.part);
     let (resumed, resume_warning) =
-        match resume::report_outcome_for_parsed(loaded, Some(&doc), &features)
-            .map_err(|e| refused(&e))?
-        {
-            resume::Report::None => (None, None),
-            resume::Report::Resumed(resumed) => (Some(resumed), None),
-            resume::Report::NotReused(note, resumed) => (
+        match resume::outcome_for_parsed(loaded, Some(&doc), &features).map_err(|e| refused(&e))? {
+            resume::Outcome::None => (None, None),
+            resume::Outcome::Resumed(resumed) => (Some(resumed), None),
+            resume::Outcome::NotReused(note, resumed) => (
                 (!resumed.answers.is_empty() || !resumed.unresolved.is_empty()).then_some(resumed),
                 Some(note),
             ),
@@ -502,18 +500,29 @@ fn analyse_with(
     }
     let mut table = table;
     if let Some(mut resumed) = resumed {
-        let nothing = crate::feature_table::wrote_nothing(&resumed.answers);
+        let mut nothing = crate::feature_table::wrote_nothing(&resumed.answers);
         let (mut twin_followed, mut twin_changed) = (Vec::new(), false);
         if let Ok(rekey) = rules::rekey_twin_answers(
             &Value::Object(analysis.clone()),
             &table,
             &resumed.answers,
+            &resumed.unresolved,
             &nothing,
         ) {
             twin_changed = !rekey.followed.is_empty() || !rekey.unresolved.is_empty();
             resumed.answers = rekey.answers;
             twin_followed = rekey.followed;
-            resumed.unresolved.extend(rekey.unresolved);
+            rename_no_pmi(&mut resumed.answers, &twin_followed);
+            nothing = crate::feature_table::wrote_nothing(&resumed.answers);
+            for item in rekey.unresolved {
+                if !resumed
+                    .unresolved
+                    .iter()
+                    .any(|u| u.id == item.id && u.answer == item.answer)
+                {
+                    resumed.unresolved.push(item);
+                }
+            }
         }
         let mut kept = Map::new();
         for (id, answer) in &resumed.answers {
@@ -596,10 +605,11 @@ fn analyse_with(
     // is (`migrated`): the next save stores the new id.
     if let Some(Value::Object(mut resume)) = analysis.get("resume").cloned()
         && let Some(answers) = resume.get("answers").and_then(Value::as_object)
-        && let Ok((rekeyed, followed)) =
+        && let Ok((mut rekeyed, followed)) =
             rules::followed_answers(&Value::Object(analysis.clone()), answers)
         && rekeyed != *answers
     {
+        rename_no_pmi(&mut rekeyed, &followed);
         let stored = crate::feature_table::storable(&rekeyed);
         resume.insert("answers".into(), Value::Object(rekeyed));
         if !followed.is_empty() {
@@ -1005,4 +1015,24 @@ pub fn mesh_file(step: &Path, part: Option<usize>) -> Result<Value> {
 /// {at, out, clear}}` (see `anchors`), the reach scaled by the part's exact diagonal.
 pub fn anchors(loaded: &LoadedPart, groups: &[Vec<usize>]) -> Map<String, Value> {
     anchors::anchors(loaded, groups, anchors::diagonal(loaded))
+}
+
+fn rename_no_pmi(answers: &mut Map<String, Value>, followed: &[rules::Followed]) {
+    if followed.is_empty() {
+        return;
+    }
+    if let Some(ids) = answers
+        .get_mut(crate::answer_file::META)
+        .and_then(Value::as_object_mut)
+        .and_then(|m| m.get_mut(crate::feature_table::NO_PMI))
+        .and_then(Value::as_array_mut)
+    {
+        for entry in ids {
+            if let Some(cur) = entry.as_str()
+                && let Some(f) = followed.iter().find(|f| f.from == cur)
+            {
+                *entry = Value::String(f.to.clone());
+            }
+        }
+    }
 }

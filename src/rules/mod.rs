@@ -581,8 +581,9 @@ fn carry_review(
     Ok(questions)
 }
 
-/// Whether `u_id` (an entry in `analysis.resume.unresolved`) pertains to question `q`.
-pub(crate) fn unresolved_matches_question(analysis: &Value, u_id: &str, q: &Question) -> bool {
+/// Whether `u_id` (an entry in `analysis.resume.unresolved`) pertains to question `q` by
+/// exact ID, `Question.follows`, or (`kind` + `Question.parts`).
+pub(crate) fn unresolved_matches_question(u_id: &str, q: &Question) -> bool {
     if u_id == q.id || q.follows.as_deref() == Some(u_id) {
         return true;
     }
@@ -592,34 +593,78 @@ pub(crate) fn unresolved_matches_question(analysis: &Value, u_id: &str, q: &Ques
     ) else {
         return false;
     };
-    if u_kind != q_kind {
-        return false;
+    u_kind == q_kind && (q_feat == u_feat || q.parts.iter().any(|(p, _)| p == u_feat))
+}
+
+enum GeneralMatch {
+    Exact(String),
+    Ambiguous(Vec<String>),
+    Uncertain,
+}
+
+fn general_unresolved_match(
+    analysis: &Value,
+    u_id: &str,
+    u_reason: &str,
+    answers: &Map<String, Value>,
+) -> GeneralMatch {
+    if analysis.get("resume_warning").is_some()
+        || u_reason.contains("part has changed")
+        || u_reason.contains("cannot be matched")
+    {
+        return GeneralMatch::Uncertain;
     }
-    let features = analysis["features"].as_array();
-    let verified = analysis.get("resume_warning").is_none();
-    let u_faces = u_feat.split_once(':').and_then(|(fam, sup)| {
-        let faces: Option<Vec<u64>> = sup.split('.').map(|s| s.parse().ok()).collect();
-        faces.filter(|f| !f.is_empty()).map(|f| (fam, f))
-    });
-    std::iter::once(q_feat)
-        .chain(q.parts.iter().map(|(p, _)| p.as_str()))
-        .any(|target| {
-            target == u_feat
-                || features
-                    .and_then(|fs| fs.iter().find(|f| f["id"].as_str() == Some(target)))
-                    .is_some_and(|f| {
-                        f["members"]
-                            .as_array()
-                            .is_some_and(|m| m.iter().any(|x| x.as_str() == Some(u_feat)))
-                            || (verified
-                                && u_faces.as_ref().is_some_and(|(u_fam, u_sup)| {
-                                    target.split_once(':').map(|(fam, _)| fam) == Some(*u_fam)
-                                        && f["faces"].as_array().is_some_and(|tf| {
-                                            u_sup.iter().all(|n| tf.iter().any(|x| x.as_u64() == Some(*n)))
-                                        })
-                                }))
-                    })
-        })
+    let Some(old) = general_rows::measured(u_id) else {
+        return GeneralMatch::Uncertain;
+    };
+    let mut base = analysis["resume"]["answers"]
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+    base.extend(answers.clone());
+    let (bare, given_map) = crate::feature_table::set_aside(analysis, &base);
+    let mut matched = Vec::new();
+    for (a, ans) in [(&bare, &given_map), (analysis, &base)] {
+        if !matched.is_empty() {
+            break;
+        }
+        if let Ok(ctx) = Ctx::new(a) {
+            for s in dimension_suggestions(&ctx, ans) {
+                if (s.question.id == u_id || general_rows::measures_same(&ctx, &old, &s))
+                    && !matched.contains(&s.question.id)
+                {
+                    matched.push(s.question.id);
+                }
+            }
+        }
+    }
+    match matched.len() {
+        1 => GeneralMatch::Exact(matched.pop().unwrap()),
+        0 => GeneralMatch::Uncertain,
+        _ => GeneralMatch::Ambiguous(matched),
+    }
+}
+
+fn unresolved_blocks_id(
+    analysis: &Value,
+    u_id: &str,
+    u_reason: &str,
+    q: &Question,
+    answers: &Map<String, Value>,
+) -> bool {
+    if general_rows::is_id(u_id) {
+        if !general_rows::is_id(&q.id)
+            || u_id.starts_with("length:") != q.id.starts_with("length:")
+        {
+            return false;
+        }
+        return match general_unresolved_match(analysis, u_id, u_reason, answers) {
+            GeneralMatch::Exact(target) => q.id == target,
+            GeneralMatch::Ambiguous(targets) => targets.contains(&q.id),
+            GeneralMatch::Uncertain => true,
+        };
+    }
+    unresolved_matches_question(u_id, q)
 }
 
 /// First unanswered `analysis.resume.unresolved` entry blocking `q` (`(saved_id, reason)`).
@@ -636,15 +681,69 @@ pub(crate) fn unresolved_block_for<'a>(
         .iter()
         .find_map(|u| {
             let (u_id, reason) = (u["id"].as_str()?, u["reason"].as_str()?);
-            (!answers.contains_key(u_id) && unresolved_matches_question(analysis, u_id, q))
-                .then_some((u_id, reason))
+            (!answers.contains_key(u_id)
+                && unresolved_blocks_id(analysis, u_id, reason, q, answers))
+            .then_some((u_id, reason))
         })
+}
+
+pub(crate) fn unresolved_blocking_row(
+    analysis: &Value,
+    row_id: &str,
+) -> Vec<(String, Value, String)> {
+    let Some(entries) = analysis["resume"]["unresolved"].as_array() else {
+        return Vec::new();
+    };
+    let resumed = analysis["resume"]["answers"].as_object().cloned().unwrap_or_default();
+    let (bare, given_map) = crate::feature_table::set_aside(analysis, &resumed);
+    let row_q = Ctx::new(&bare)
+        .ok()
+        .and_then(|ctx| {
+            settled(&ctx, &given_map)
+                .map(|(_, qs)| qs)
+                .or_else(|_| ordinary_questions_in(&ctx, &given_map))
+                .ok()
+        })
+        .and_then(|qs| qs.into_iter().find(|q| q.id == row_id))
+        .unwrap_or_else(|| Question::new(row_id.to_string(), "choice", String::new(), Vec::new()));
+    entries
+        .iter()
+        .filter_map(|u| {
+            let (u_id, reason) = (u["id"].as_str()?, u["reason"].as_str()?);
+            unresolved_blocks_id(analysis, u_id, reason, &row_q, &resumed)
+                .then(|| (u_id.to_string(), u["answer"].clone(), reason.to_string()))
+        })
+        .collect()
+}
+
+pub(crate) fn unresolved_carry_reason(analysis: &Value, row_id: &str) -> Option<String> {
+    let hits: Vec<String> = unresolved_blocking_row(analysis, row_id)
+        .into_iter()
+        .map(|(id, val, why)| format!("{id} ({}): {why}", crate::choices::short_repr(&val, 6)))
+        .collect();
+    (!hits.is_empty()).then(|| {
+        format!("the new file has an unresolved saved answer ({})", hits.join("; "))
+    })
 }
 
 pub(crate) fn has_unresolved_id(analysis: &Value, id: &str) -> bool {
     analysis["resume"]["unresolved"]
         .as_array()
         .is_some_and(|list| list.iter().any(|u| u["id"].as_str() == Some(id)))
+}
+
+pub(crate) fn settles_unresolved(analysis: &Value, id: &str) -> bool {
+    let Some(list) = analysis["resume"]["unresolved"].as_array() else {
+        return false;
+    };
+    let answered = BTreeSet::from([id.to_string()]);
+    let context = analysis["resume"]["answers"]
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+    list.iter()
+        .filter_map(|u| u["id"].as_str())
+        .any(|u_id| unresolved_id_resolved_by(analysis, u_id, &answered, &context))
 }
 
 /// Whether the unresolved saved answer `u_id` has been answered again by `answered`.
@@ -657,6 +756,19 @@ pub(crate) fn unresolved_id_resolved_by(
     if answered.contains(u_id) || answered.is_empty() {
         return answered.contains(u_id);
     }
+    if general_rows::is_id(u_id) {
+        let reason = analysis["resume"]["unresolved"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|u| u["id"].as_str() == Some(u_id))
+            .and_then(|u| u["reason"].as_str())
+            .unwrap_or_default();
+        return matches!(
+            general_unresolved_match(analysis, u_id, reason, context_answers),
+            GeneralMatch::Exact(target) if answered.contains(&target)
+        );
+    }
     let (bare, given_map) = crate::feature_table::set_aside(analysis, context_answers);
     let mut matching = BTreeSet::new();
     if let Ok(bare_ctx) = Ctx::new(&bare) {
@@ -664,11 +776,8 @@ pub(crate) fn unresolved_id_resolved_by(
             .map(|(_, qs)| qs)
             .or_else(|_| ordinary_questions_in(&bare_ctx, &given_map))
             .unwrap_or_default();
-        let dims = dimension_suggestions(&bare_ctx, &given_map)
-            .into_iter()
-            .map(|s| s.question);
-        for q in qs.into_iter().chain(dims) {
-            if unresolved_matches_question(analysis, u_id, &q) {
+        for q in qs {
+            if unresolved_matches_question(u_id, &q) {
                 matching.insert(q.id);
             }
         }
@@ -677,7 +786,7 @@ pub(crate) fn unresolved_id_resolved_by(
         .and_then(|ctx| questions_in(&ctx, context_answers))
         .unwrap_or_default()
     {
-        if unresolved_matches_question(analysis, u_id, &q) {
+        if unresolved_matches_question(u_id, &q) {
             matching.insert(q.id);
         }
     }
@@ -696,6 +805,7 @@ pub(crate) fn rekey_twin_answers(
     analysis: &Value,
     table: &crate::feature_table::FeatureTable,
     answers: &Map<String, Value>,
+    existing_unresolved: &[crate::resume::UnresolvedAnswer],
     nothing: &BTreeSet<String>,
 ) -> Result<TwinRekey> {
     if !answers.keys().any(|id| crate::resume::answer_feature(id).is_some()) {
@@ -730,8 +840,19 @@ pub(crate) fn rekey_twin_answers(
             .iter()
             .flat_map(|q| q.feature.iter().cloned().chain(q.parts.iter().map(|(p, _)| p.clone())))
             .collect();
-        let (next, step_followed, step_unresolved) =
-            rekey_twins_against(&current, &qs, &all_targets, &stated, &storable);
+        let combined_unresolved: Vec<_> = existing_unresolved
+            .iter()
+            .chain(&unresolved)
+            .cloned()
+            .collect();
+        let (next, step_followed, step_unresolved) = rekey_twins_against(
+            &current,
+            &qs,
+            &all_targets,
+            &stated,
+            &combined_unresolved,
+            &storable,
+        );
         let moved = !step_followed.is_empty();
         for f in step_followed {
             if let Some(prev) = followed.iter_mut().find(|p| p.to == f.from) {
@@ -758,6 +879,7 @@ fn rekey_twins_against(
     qs: &[Question],
     all_targets: &BTreeSet<String>,
     stated: &BTreeSet<&str>,
+    existing_unresolved: &[crate::resume::UnresolvedAnswer],
     storable: &dyn Fn(&str, &Value) -> bool,
 ) -> (
     Map<String, Value>,
@@ -810,7 +932,21 @@ fn rekey_twins_against(
     }
     let (mut next, mut followed) = (Map::from_iter(passthrough), Vec::new());
     for (target, entries) in proposals {
+        let collides_with_listed = qs
+            .iter()
+            .find(|q| q.id == target)
+            .is_some_and(|q| {
+                existing_unresolved
+                    .iter()
+                    .any(|u| unresolved_matches_question(&u.id, q))
+            });
         match entries.as_slice() {
+            _ if collides_with_listed => {
+                let reason = format!("multiple saved answers map to {target}; review required");
+                for (orig_id, value, _) in entries {
+                    unresolved.push(unresolved_item(orig_id, value, reason.clone()));
+                }
+            }
             [(orig_id, value, true)] => {
                 if orig_id != &target {
                     followed.push(Followed {
@@ -2892,7 +3028,7 @@ mod intent_mode_tests {
             .clone();
         let targets = BTreeSet::from(["hole_patterns.linear:5.6".to_string()]);
         let (next, followed, unresolved) =
-            rekey_twins_against(&answers, &[q1, q2], &targets, &BTreeSet::new(), &|_, _| true);
+            rekey_twins_against(&answers, &[q1, q2], &targets, &BTreeSet::new(), &[], &|_, _| true);
         assert!(next.is_empty() && followed.is_empty());
         assert_eq!(unresolved.len(), 1);
         assert!(unresolved[0].reason.contains("matches multiple questions"));

@@ -163,6 +163,15 @@ pub(super) fn prepared(
 ) -> Result<Prepared, Vec<Failure>> {
     let named: BTreeSet<String> = list.fill.keys().cloned().collect();
     let (list, nominals) = field_changes(list, &table, &analysis)?;
+    let norm = edits::normalise(&list, &table);
+    let explicit_settled: BTreeSet<String> = norm
+        .fill
+        .keys()
+        .chain(norm.change.keys())
+        .chain(&norm.none)
+        .chain(&norm.clear)
+        .cloned()
+        .collect();
     let (list, outcome) = validated(
         loaded,
         &list,
@@ -301,6 +310,7 @@ pub(super) fn prepared(
         .chain(chosen.keys())
         .chain(list.change.keys())
         .chain(&list.clear)
+        .chain(&explicit_settled)
         .cloned()
         .collect();
     let mut context_answers = stored_choices.clone();
@@ -310,7 +320,14 @@ pub(super) fn prepared(
     for (k, c) in &list.change {
         context_answers.insert(k.clone(), c.to.clone());
     }
+    let mut held = crate::resume::held_entries_for(loaded, &analysis);
+    let initial_held_len = held.len();
+    held.retain(|u| {
+        !crate::rules::unresolved_id_resolved_by(&analysis, &u.id, &answered_ids, &context_answers)
+    });
+    let resolved_any_held = held.len() < initial_held_len;
     if extra.is_empty()
+        && !resolved_any_held
         && list.clear.is_empty()
         && given.is_empty()
         && none.is_empty()
@@ -571,12 +588,6 @@ pub(super) fn prepared(
     // before a direct material edit), keep the unrecognised attribute intact unless this
     // edit writes or clears stored decisions, so saved answers and the non-reuse warning
     // are never silently deleted.
-    let (mut held, mut held_reasons) = crate::resume::held_back_with_reasons(loaded, &analysis);
-    let initial_held_len = held.len();
-    held.retain(|id, _| {
-        !crate::rules::unresolved_id_resolved_by(&analysis, id, &answered_ids, &context_answers)
-    });
-    let resolved_any_held = held.len() < initial_held_len;
     let mut unmarked_answers = false;
     let mut preserved_mismatched_answers = false;
     let edits_stored = !chosen.is_empty() || !none.is_empty() || !list.clear.is_empty();
@@ -1035,20 +1046,11 @@ pub(super) fn prepared(
     // (An attribute kept intact above already carries them.)
     if preserved_mismatched_answers {
         held.clear();
-        held_reasons.clear();
-    } else {
-        held.retain(|id, _| !saved.contains_key(id));
-        held_reasons.retain(|id, _| held.contains_key(id));
     }
     if !saved.is_empty() || unmarked_answers || !held.is_empty() {
         let mut payload =
             crate::resume::payload(loaded, &saved).map_err(|e| whole(e.to_string()))?;
-        if !held.is_empty() {
-            payload[crate::resume::UNREUSED] = Json::Object(held);
-            if !held_reasons.is_empty() {
-                payload[crate::resume::UNREUSED_REASONS] = Json::Object(held_reasons);
-            }
-        }
+        crate::resume::write_held_to_payload(&mut payload, &held);
         // Every stored answer that would write a requirement is one that wrote nothing (rule 2).
         let no_pmi: Vec<Json> = saved
             .iter()
@@ -1109,6 +1111,24 @@ pub(super) fn prepared(
         &answered_ids,
         &context_answers,
     ));
+    if !preserved_mismatched_answers {
+        for entry in analysis["resume"]["dropped_answers"]
+            .as_array()
+            .into_iter()
+            .flatten()
+        {
+            if let (Some(id), Some(reason)) = (entry["id"].as_str(), entry["reason"].as_str()) {
+                let storable = !crate::feature_table::is_requirement(id)
+                    || crate::feature_table::leaves_nothing(&entry["value"]);
+                if storable && !answered_ids.contains(id) {
+                    let value = crate::choices::short_repr(&entry["value"], 6);
+                    lines.warnings.push(format!(
+                        "saved answer {id} ({value}): {reason}; it was not stored again"
+                    ));
+                }
+            }
+        }
+    }
     for n in &list.items.remove {
         lines.written.push(format!("removed {n}"));
     }

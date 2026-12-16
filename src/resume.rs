@@ -77,6 +77,10 @@ pub const UNREUSED: &str = "unreused";
 /// [`UNREUSED`] was left open across saves.
 pub const UNREUSED_REASONS: &str = "unreused_reasons";
 
+/// Optional overflow list (`[{id, answer, reason}]`) when multiple distinct unresolved values
+/// share the same answer ID, so collisions never overwrite an earlier listed value.
+pub const UNREUSED_COLLISIONS: &str = "unreused_collisions";
+
 /// Stored answers whose ID no question can have (a STEP written before such IDs were
 /// refused, #126) are left open with a reason rather than resumed, so the rules, which refuse
 /// them, can still open the part.
@@ -101,7 +105,11 @@ fn without_unknown(out: &mut Resumed) {
 
 /// The payload's carry blocks ([`UNRESOLVED`]) as answers' metadata, when well formed. A
 /// 0.2 payload's kept conflicts (`kept`) are ignored: ADR P11 has no conflicts to keep.
-fn restore_blocks(payload: &Map<String, Value>, answers: &mut Map<String, Value>) {
+fn restore_blocks(
+    payload: &Map<String, Value>,
+    migrated: &[(String, String)],
+    answers: &mut Map<String, Value>,
+) {
     restore_unresolved(payload, answers);
     // Older writes could mark a failed PMI approval as decided. Reopen those
     // answers so they cannot satisfy the interview without a write.
@@ -110,28 +118,32 @@ fn restore_blocks(payload: &Map<String, Value>, answers: &mut Map<String, Value>
         && !ids.is_empty()
         && ids.iter().all(Value::is_string)
     {
-        let mut ids = ids.clone();
+        let mut kept = Vec::new();
         // A general size on a datum's own faces was stored here while the writer omitted it;
         // it is written now (#339), so that approval reopens like any other unwritten one.
-        ids.retain(|id| {
-            let id = id.as_str().unwrap_or_default();
+        for raw in ids {
+            let orig = raw.as_str().unwrap_or_default();
+            let id = migrated
+                .iter()
+                .find(|(from, _)| from == orig)
+                .map_or(orig, |(_, to)| to.as_str());
             if answers
                 .get(id)
                 .is_some_and(|v| crate::feature_table::is_general_location(id, v))
             {
-                return true;
+                kept.push(Value::String(id.to_string()));
+            } else {
+                answers.shift_remove(id);
             }
-            answers.shift_remove(id);
-            false
-        });
-        if ids.is_empty() {
+        }
+        if kept.is_empty() {
             return;
         }
         let meta = answers
             .entry(crate::answer_file::META)
             .or_insert_with(|| json!({}));
         if let Some(meta) = meta.as_object_mut() {
-            meta.insert(key.into(), Value::Array(ids));
+            meta.insert(key.into(), Value::Array(kept));
         }
     }
 }
@@ -332,7 +344,7 @@ pub fn stored_in(doc: &Document) -> BTreeMap<usize, Map<String, Value>> {
 /// [`stored_in`], with whether each payload is stored as this port writes it (a user defined
 /// attribute) rather than in Python's own form: only the former is this port's to resume when
 /// its schema 1 fingerprint cannot be reproduced ([`Check::Legacy`]).
-fn stored_with_form(doc: &Document) -> BTreeMap<usize, (Map<String, Value>, bool)> {
+pub(crate) fn stored_with_form(doc: &Document) -> BTreeMap<usize, (Map<String, Value>, bool)> {
     let mut out = BTreeMap::new();
     for id in items_in_file_order(doc, NAME) {
         let Some(text) = descriptive_text(doc, id) else {
@@ -590,8 +602,8 @@ fn stored_answers(
             let mut resumed = match matched {
                 GeometryMatch::Mismatch => return Ok(None),
                 GeometryMatch::Symmetric => {
-                    let held = open(answers, SYMMETRIC).answers;
-                    if held.is_empty() {
+                    let held = open(answers, SYMMETRIC);
+                    if held.answers.is_empty() {
                         return Ok(None);
                     }
                     held
@@ -605,20 +617,23 @@ fn stored_answers(
                     } else {
                         std::borrow::Cow::Owned(Vec::new())
                     };
-                    rematch(answers, &features).answers
+                    rematch(answers, &features)
                 }
                 GeometryMatch::Mapped(faces) => {
                     let Need::Answers(known) = need else {
                         return Ok(Some(answers.clone()));
                     };
                     let features = recognised(loaded, known)?;
-                    rematch_by(answers, &features, Matching::Mapped(&faces)).answers
+                    rematch_by(answers, &features, Matching::Mapped(&faces))
                 }
             };
-            resumed.retain(|id, _| crate::input::known_id(id));
-            restore_blocks(&payload, &mut resumed);
-            resumed.extend(crate::bom::answered_in(&doc, &loaded.definition));
-            return Ok(Some(resumed));
+            without_unknown(&mut resumed);
+            restore_blocks(&payload, &resumed.migrated, &mut resumed.answers);
+            extend_unreused(&mut resumed, &payload);
+            resumed
+                .answers
+                .extend(crate::bom::answered_in(&doc, &loaded.definition));
+            return Ok(Some(resumed.answers));
         }
         let known = match need {
             Need::Answers(known) => known,
@@ -627,7 +642,7 @@ fn stored_answers(
         let features = recognised(loaded, known)?;
         return Ok(report_for_parsed(loaded, Some(&doc), &features)?.map(|r| r.answers));
     }
-    let mut answers = match check(loaded, &payload, form)? {
+    let mut resumed = match check(loaded, &payload, form)? {
         Check::Mismatch => None,
         state @ (Check::Verified | Check::Legacy) => {
             if let Some(answers) = payload.get("answers").and_then(Value::as_object) {
@@ -642,21 +657,24 @@ fn stored_answers(
                     std::borrow::Cow::Owned(Vec::new())
                 };
                 Some(if state == Check::Verified {
-                    rematch(answers, &features).answers
+                    rematch(answers, &features)
                 } else {
-                    by_id(answers, &features, loaded, NO_EVIDENCE).answers
+                    by_id(answers, &features, loaded, NO_EVIDENCE)
                 })
             } else {
                 None
             }
         }
     };
-    if let Some(answers) = &mut answers {
-        answers.retain(|id, _| crate::input::known_id(id));
-        restore_blocks(&payload, answers);
-        answers.extend(crate::bom::answered_in(&doc, &loaded.definition));
+    if let Some(resumed) = &mut resumed {
+        without_unknown(resumed);
+        restore_blocks(&payload, &resumed.migrated, &mut resumed.answers);
+        extend_unreused(resumed, &payload);
+        resumed
+            .answers
+            .extend(crate::bom::answered_in(&doc, &loaded.definition));
     }
-    Ok(answers)
+    Ok(resumed.map(|r| r.answers))
 }
 
 /// What a payload's face evidence (`face_count`, and `faces` of its `schema`) says of a part.
@@ -788,9 +806,31 @@ pub enum Report {
     /// Stored answers were read and matched to this part.
     Resumed(Resumed),
     /// Stored answers were present in the file, but their fingerprint did not match and
-    /// could not be recovered; none were applied, and every saved answer is listed in the
-    /// accompanying [`Resumed::unresolved`]. The message explains why for the user.
+    /// could not be recovered; none were applied. The message explains why for the user.
+    NotReused(String),
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum Outcome {
+    None,
+    Resumed(Resumed),
     NotReused(String, Resumed),
+}
+
+pub(crate) fn outcome_for_parsed(
+    loaded: &LoadedPart,
+    doc: Option<&Document>,
+    features: &[crate::features::Feature],
+) -> Result<Outcome, FeatureError> {
+    let mut outcome = ordinary_outcome_for_parsed(loaded, doc, features)?;
+    if let Outcome::Resumed(resumed) = &mut outcome
+        && let Some(doc) = doc
+    {
+        resumed
+            .answers
+            .extend(crate::bom::answered_in(doc, &loaded.definition));
+    }
+    Ok(outcome)
 }
 
 /// Read saved answers with correspondence and diagnostics, using the already recognised
@@ -802,15 +842,11 @@ pub fn report_outcome_for_parsed(
     doc: Option<&Document>,
     features: &[crate::features::Feature],
 ) -> Result<Report, FeatureError> {
-    let mut report = ordinary_report_for_parsed(loaded, doc, features)?;
-    if let Report::Resumed(resumed) = &mut report
-        && let Some(doc) = doc
-    {
-        resumed
-            .answers
-            .extend(crate::bom::answered_in(doc, &loaded.definition));
-    }
-    Ok(report)
+    Ok(match outcome_for_parsed(loaded, doc, features)? {
+        Outcome::None => Report::None,
+        Outcome::Resumed(resumed) => Report::Resumed(resumed),
+        Outcome::NotReused(note, _) => Report::NotReused(note),
+    })
 }
 
 /// Read saved answers with correspondence and diagnostics, using the already recognised
@@ -821,30 +857,30 @@ pub fn report_for_parsed(
     doc: Option<&Document>,
     features: &[crate::features::Feature],
 ) -> Result<Option<Resumed>, FeatureError> {
-    Ok(match report_outcome_for_parsed(loaded, doc, features)? {
-        Report::Resumed(resumed) => Some(resumed),
-        Report::None | Report::NotReused(..) => None,
+    Ok(match outcome_for_parsed(loaded, doc, features)? {
+        Outcome::Resumed(resumed) => Some(resumed),
+        Outcome::None | Outcome::NotReused(..) => None,
     })
 }
 
-fn ordinary_report_for_parsed(
+fn ordinary_outcome_for_parsed(
     loaded: &LoadedPart,
     doc: Option<&Document>,
     features: &[crate::features::Feature],
-) -> Result<Report, FeatureError> {
+) -> Result<Outcome, FeatureError> {
     let Some((payload, form)) = doc
         .map(stored_with_form)
         .unwrap_or_default()
         .remove(&loaded.binding.part)
     else {
-        return Ok(Report::None);
+        return Ok(Outcome::None);
     };
     let Some(answers) = payload.get("answers").and_then(Value::as_object) else {
-        return Ok(Report::None);
+        return Ok(Outcome::None);
     };
     let mut out = if schema_of(&payload) == Some(3) {
         if payload.get("face_names").is_some() {
-            Report::Resumed(
+            Outcome::Resumed(
                 rematch_answers(
                     loaded,
                     features,
@@ -856,9 +892,9 @@ fn ordinary_report_for_parsed(
             )
         } else {
             match match_geometry(loaded, &payload) {
-                Ok(GeometryMatch::SameOrder) => Report::Resumed(rematch(answers, features)),
+                Ok(GeometryMatch::SameOrder) => Outcome::Resumed(rematch(answers, features)),
                 Ok(GeometryMatch::Mapped(faces)) => {
-                    Report::Resumed(rematch_by(answers, features, Matching::Mapped(&faces)))
+                    Outcome::Resumed(rematch_by(answers, features, Matching::Mapped(&faces)))
                 }
                 Ok(GeometryMatch::Symmetric) => {
                     // The part matches: answers on it as a whole stand, and the answers on
@@ -866,35 +902,37 @@ fn ordinary_report_for_parsed(
                     let mut held = open(answers, SYMMETRIC);
                     if held.answers.is_empty() {
                         held.unverified = None;
-                        Report::NotReused(NOT_REUSED_MESSAGE.into(), held)
+                        Outcome::NotReused(NOT_REUSED_MESSAGE.into(), held)
                     } else {
-                        Report::Resumed(held)
+                        Outcome::Resumed(held)
                     }
                 }
-                Ok(GeometryMatch::Mismatch) | Err(_) => {
-                    Report::NotReused(NOT_REUSED_MESSAGE.into(), all_unresolved(answers, CHANGED_EACH))
-                }
+                Ok(GeometryMatch::Mismatch) | Err(_) => Outcome::NotReused(
+                    NOT_REUSED_MESSAGE.into(),
+                    all_unresolved(answers, CHANGED_EACH),
+                ),
             }
         }
     } else {
         match check(loaded, &payload, form)? {
-            Check::Verified => Report::Resumed(rematch(answers, features)),
-            Check::Legacy => Report::Resumed(by_id(answers, features, loaded, LEGACY)),
-            Check::Mismatch => {
-                Report::NotReused(NOT_REUSED_MESSAGE.into(), all_unresolved(answers, CHANGED_EACH))
-            }
+            Check::Verified => Outcome::Resumed(rematch(answers, features)),
+            Check::Legacy => Outcome::Resumed(by_id(answers, features, loaded, LEGACY)),
+            Check::Mismatch => Outcome::NotReused(
+                NOT_REUSED_MESSAGE.into(),
+                all_unresolved(answers, CHANGED_EACH),
+            ),
         }
     };
     match &mut out {
-        Report::Resumed(resumed) => {
+        Outcome::Resumed(resumed) => {
             without_unknown(resumed);
-            restore_blocks(&payload, &mut resumed.answers);
+            restore_blocks(&payload, &resumed.migrated, &mut resumed.answers);
             extend_unreused(resumed, &payload);
         }
-        Report::NotReused(_, resumed) => {
+        Outcome::NotReused(_, resumed) => {
             extend_unreused(resumed, &payload);
         }
-        Report::None => {}
+        Outcome::None => {}
     }
     Ok(out)
 }
@@ -917,70 +955,122 @@ pub(crate) fn unresolved_item(
     }
 }
 
+fn push_unique_unresolved(list: &mut Vec<UnresolvedAnswer>, item: UnresolvedAnswer) {
+    if !list.iter().any(|u| u.id == item.id && u.answer == item.answer) {
+        list.push(item);
+    }
+}
+
 fn extend_unreused(resumed: &mut Resumed, payload: &Map<String, Value>) {
+    const DEFAULT_REASON: &str =
+        "saved answer not reused earlier: it could not be bound to this part's faces";
     let reasons = map_in(payload, UNREUSED_REASONS);
     for (id, answer) in map_in(payload, UNREUSED) {
-        if !resumed.unresolved.iter().any(|u| u.id == id) {
-            let reason = reasons.get(&id).and_then(Value::as_str).unwrap_or(
-                "saved answer not reused earlier: it could not be bound to this part's faces",
+        let reason = reasons.get(&id).and_then(Value::as_str).unwrap_or(DEFAULT_REASON);
+        push_unique_unresolved(&mut resumed.unresolved, unresolved_item(id, answer, reason));
+    }
+    for item in payload
+        .get(UNREUSED_COLLISIONS)
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        if let Some(id) = item["id"].as_str() {
+            let reason = item["reason"].as_str().unwrap_or(DEFAULT_REASON);
+            push_unique_unresolved(
+                &mut resumed.unresolved,
+                unresolved_item(id.into(), item["answer"].clone(), reason),
             );
-            resumed.unresolved.push(unresolved_item(id, answer, reason));
+        }
+    }
+    let colliding: Vec<String> = resumed
+        .answers
+        .keys()
+        .filter(|id| !id.starts_with('_') && resumed.unresolved.iter().any(|u| u.id == **id))
+        .cloned()
+        .collect();
+    for id in colliding {
+        if let Some(answer) = resumed.answers.shift_remove(&id) {
+            let reason = format!("multiple saved answers for {id}; review required");
+            push_unique_unresolved(&mut resumed.unresolved, unresolved_item(id, answer, reason));
         }
     }
 }
 
-/// The stored answers `analysis` (of `loaded`) did not reuse, to carry in the next payload
-/// ([`UNREUSED`]), alongside their reasons ([`UNREUSED_REASONS`]).
-pub(crate) fn held_back_with_reasons(
-    loaded: &LoadedPart,
-    analysis: &Value,
-) -> (Map<String, Value>, Map<String, Value>) {
-    let (mut held, mut reasons) = (Map::new(), Map::new());
-    if analysis["resume_warning"].is_string()
-        && let Some(payload) = stored(&loaded.bytes).remove(&loaded.binding.part)
-    {
-        (held, reasons) = (map_in(&payload, UNREUSED), map_in(&payload, UNREUSED_REASONS));
-        for (k, v) in payload.get("answers").and_then(Value::as_object).into_iter().flatten() {
-            held.entry(k.clone()).or_insert_with(|| v.clone());
-            reasons.entry(k.clone()).or_insert_with(|| Value::String(CHANGED_EACH.into()));
-        }
-    }
+pub(crate) fn held_entries_for(loaded: &LoadedPart, analysis: &Value) -> Vec<UnresolvedAnswer> {
+    let mut list = Vec::new();
     for u in analysis["resume"]["unresolved"].as_array().into_iter().flatten() {
         if let Some(id) = u["id"].as_str() {
-            held.insert(id.into(), u["answer"].clone());
-            if let Some(r) = u["reason"].as_str() {
-                reasons.insert(id.into(), Value::String(r.to_string()));
-            }
+            let reason = u["reason"].as_str().unwrap_or(CHANGED_EACH);
+            push_unique_unresolved(&mut list, unresolved_item(id.into(), u["answer"].clone(), reason));
         }
     }
-    (held, reasons)
+    if list.is_empty()
+        && analysis["resume_warning"].is_string()
+        && let Some(payload) = stored(&loaded.bytes).remove(&loaded.binding.part)
+    {
+        let mut r = all_unresolved(
+            payload.get("answers").and_then(Value::as_object).unwrap_or(&Map::new()),
+            CHANGED_EACH,
+        );
+        extend_unreused(&mut r, &payload);
+        list = r.unresolved;
+    }
+    list
+}
+
+pub(crate) fn write_held_to_payload(payload: &mut Value, held: &[UnresolvedAnswer]) {
+    let (mut map, mut reasons, mut collisions) = (Map::new(), Map::new(), Vec::new());
+    for u in held {
+        if !map.contains_key(&u.id) {
+            map.insert(u.id.clone(), u.answer.clone());
+            reasons.insert(u.id.clone(), Value::String(u.reason.clone()));
+        } else if map.get(&u.id) != Some(&u.answer) {
+            collisions.push(json!({"id": u.id, "answer": u.answer, "reason": u.reason}));
+        }
+    }
+    if !map.is_empty() {
+        payload[UNREUSED] = Value::Object(map);
+        if !reasons.is_empty() {
+            payload[UNREUSED_REASONS] = Value::Object(reasons);
+        }
+        if !collisions.is_empty() {
+            payload[UNREUSED_COLLISIONS] = Value::Array(collisions);
+        }
+    }
 }
 
 /// The stored answers `analysis` (of `loaded`) did not reuse, to carry in the next payload
 /// ([`UNREUSED`]): the unresolved ones, or every stored one when none were reused.
 pub fn held_back(loaded: &LoadedPart, analysis: &Value) -> Map<String, Value> {
-    held_back_with_reasons(loaded, analysis).0
+    let mut map = Map::new();
+    for u in held_entries_for(loaded, analysis) {
+        map.entry(u.id).or_insert(u.answer);
+    }
+    map
 }
 
-pub(crate) type WriteState = (Option<Map<String, Value>>, Map<String, Value>, Map<String, Value>);
+pub(crate) type WriteState = (Option<Map<String, Value>>, Vec<UnresolvedAnswer>);
 
-/// Resumed answers and unresolved `(answers, reasons)` on `loaded` for a whole-intent write.
+/// Resumed answers (after twin and general-row matching) and unresolved entries on `loaded`
+/// for a whole-intent write.
 pub(crate) fn write_state_for(loaded: &LoadedPart, doc: &Document) -> Result<WriteState, FeatureError> {
     if !stored_with_form(doc).contains_key(&loaded.binding.part) {
-        return Ok((None, Map::new(), Map::new()));
+        return Ok((None, Vec::new()));
     }
-    let outcome = report_outcome_for_parsed(loaded, Some(doc), &recognised(loaded, None)?)?;
-    let (ans, list) = match outcome {
-        Report::None => (None, Vec::new()),
-        Report::Resumed(r) => (Some(r.answers), r.unresolved),
-        Report::NotReused(_, r) => (None, r.unresolved),
-    };
-    let (mut held, mut reasons) = (Map::new(), Map::new());
-    for item in list {
-        reasons.insert(item.id.clone(), Value::String(item.reason));
-        held.insert(item.id, item.answer);
+    if let Ok(analysis) = crate::api::analyse(loaded) {
+        let ans = analysis
+            .get("resume_warning")
+            .is_none()
+            .then(|| analysis["resume"]["answers"].as_object().cloned())
+            .flatten();
+        return Ok((ans, held_entries_for(loaded, &analysis)));
     }
-    Ok((ans, held, reasons))
+    Ok(match outcome_for_parsed(loaded, Some(doc), &recognised(loaded, None)?)? {
+        Outcome::None => (None, Vec::new()),
+        Outcome::Resumed(r) => (Some(r.answers), r.unresolved),
+        Outcome::NotReused(_, r) => (None, r.unresolved),
+    })
 }
 
 /// Evidence kept beside external answers and embedded with stored answers in STEP.

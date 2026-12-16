@@ -204,7 +204,7 @@ pub(super) fn already_removed(
     let unstored: Vec<String> = list
         .clear
         .iter()
-        .filter(|id| !id.starts_with("bom.") && !crate::rules::has_unresolved_id(analysis, id))
+        .filter(|id| !id.starts_with("bom.") && !crate::rules::settles_unresolved(analysis, id))
         .filter(|id| matches!(state.kind(id), Some(Gap { .. })))
         .filter(|id| !also(list, id, &["change", "none", "accept_suggestions"]))
         .cloned()

@@ -418,14 +418,14 @@ pub(super) fn suggestions(ctx: &Ctx<'_>, intent: &Intent, owners: &Owners<'_>) -
 
 /// What a general row's id says it measures: from one support to another, and the hole axis
 /// a location between two holes is along.
-struct Measured {
+pub(super) struct Measured {
     hole: bool,
     from: BTreeSet<i64>,
     to: BTreeSet<i64>,
     axis: Option<u64>,
 }
 
-fn measured(id: &str) -> Option<Measured> {
+pub(super) fn measured(id: &str) -> Option<Measured> {
     let (hole, rest) = match id.strip_prefix("location:holes:") {
         Some(rest) => (true, rest),
         None => (false, id.strip_prefix("length:planes:")?),
@@ -483,7 +483,7 @@ fn parallel_planes(ctx: &Ctx<'_>, a: &BTreeSet<i64>, b: &BTreeSet<i64>) -> bool 
 
 /// Whether the offered row measures what `old` measured: the same located feature or far
 /// plane, along the same line, whatever it is now measured from.
-fn measures_same(ctx: &Ctx<'_>, old: &Measured, offered: &Suggestion) -> bool {
+pub(super) fn measures_same(ctx: &Ctx<'_>, old: &Measured, offered: &Suggestion) -> bool {
     let Some(new) = measured(&offered.question.id) else {
         return false;
     };

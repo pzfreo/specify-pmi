@@ -550,6 +550,12 @@ pub(super) fn validated(
     outcome.entries += same.len() + done.len();
     outcome.unchanged.extend(same);
     outcome.unchanged.extend(done);
+    outcome.unchanged.retain(|entry| {
+        !["fill", "change", "none", "clear"]
+            .iter()
+            .find_map(|s| entry.strip_prefix(s)?.strip_prefix("[\"")?.strip_suffix("\"]"))
+            .is_some_and(|id| crate::rules::settles_unresolved(analysis, id))
+    });
     // A 0.2 answers file carries its face evidence: one saved on another revision of the part
     // is refused, as 0.2's write refused it ("stale answers").
     if let Some(answers) = &list.answers_file
