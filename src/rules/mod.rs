@@ -853,6 +853,9 @@ pub(crate) fn rekey_twin_answers(
             &combined_unresolved,
             &storable,
         );
+        if step_followed.is_empty() && step_unresolved.is_empty() {
+            break;
+        }
         let moved = !step_followed.is_empty();
         for f in step_followed {
             if let Some(prev) = followed.iter_mut().find(|p| p.to == f.from) {
@@ -887,14 +890,14 @@ fn rekey_twins_against(
     Vec<crate::resume::UnresolvedAnswer>,
 ) {
     use crate::resume::unresolved_item;
-    let mut passthrough = Vec::new();
+    let mut passthrough = BTreeSet::new();
     let mut proposals: BTreeMap<String, Vec<(String, Value, bool)>> = BTreeMap::new();
     let mut unresolved = Vec::new();
     for (id, value) in answers {
         let Some((kind, feat)) =
             crate::resume::answer_feature(id).filter(|(k, _)| *k != records::GENERAL_SIZES)
         else {
-            passthrough.push((id.clone(), value.clone()));
+            passthrough.insert(id.clone());
             continue;
         };
         let is_storable = storable(id, value);
@@ -909,14 +912,14 @@ fn rekey_twins_against(
         }
         match matches.as_slice() {
             [target] if !is_storable && stated.contains(target) => {
-                passthrough.push((id.clone(), value.clone()));
+                passthrough.insert(id.clone());
             }
             [target] => proposals
                 .entry((*target).to_string())
                 .or_default()
                 .push((id.clone(), value.clone(), is_storable)),
             [] if !is_storable || all_targets.contains(feat) => {
-                passthrough.push((id.clone(), value.clone()));
+                passthrough.insert(id.clone());
             }
             [] => unresolved.push(unresolved_item(
                 id.clone(),
@@ -930,7 +933,7 @@ fn rekey_twins_against(
             )),
         }
     }
-    let (mut next, mut followed) = (Map::from_iter(passthrough), Vec::new());
+    let (mut mapped, mut followed) = (BTreeMap::new(), Vec::new());
     for (target, entries) in proposals {
         let collides_with_listed = qs
             .iter()
@@ -947,17 +950,17 @@ fn rekey_twins_against(
                     unresolved.push(unresolved_item(orig_id, value, reason.clone()));
                 }
             }
-            [(orig_id, value, true)] => {
+            [(orig_id, _, true)] => {
                 if orig_id != &target {
                     followed.push(Followed {
                         from: orig_id.clone(),
                         to: target.clone(),
                     });
                 }
-                next.insert(target, value.clone());
+                mapped.insert(orig_id.clone(), target);
             }
-            [(orig_id, value, false)] => {
-                next.insert(orig_id.clone(), value.clone());
+            [(orig_id, _, false)] => {
+                mapped.insert(orig_id.clone(), orig_id.clone());
             }
             _ if entries.iter().any(|(_, _, s)| *s) => {
                 let reason = format!("multiple saved answers map to {target}; review required");
@@ -965,7 +968,19 @@ fn rekey_twins_against(
                     unresolved.push(unresolved_item(orig_id, value, reason.clone()));
                 }
             }
-            _ => next.extend(entries.into_iter().map(|(k, v, _)| (k, v))),
+            _ => {
+                for (k, _, _) in entries {
+                    mapped.insert(k.clone(), k);
+                }
+            }
+        }
+    }
+    let mut next = Map::new();
+    for (id, value) in answers {
+        if passthrough.contains(id) {
+            next.insert(id.clone(), value.clone());
+        } else if let Some(new_id) = mapped.remove(id) {
+            next.insert(new_id, value.clone());
         }
     }
     (next, followed, unresolved)
