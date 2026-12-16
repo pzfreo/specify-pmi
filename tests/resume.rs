@@ -3191,3 +3191,106 @@ fn a_dropped_answer_is_named_when_a_newer_record_supersedes_the_kept_one() {
         edited.report.warnings
     );
 }
+
+/// A saved answer left without a row by an edit that renumbered the part's faces can stop
+/// every suggestion of its kind, as any of them may be the one turned down. Clearing its ID takes it
+/// out of the file and brings the suggestions back; other listed answers stay.
+fn clearing_an_answer_without_a_row(kind: &str, other: &str, id: &str) {
+    let revision = |name: &str| load(&common::fixtures().join("revisions").join(name), None);
+    let old = revision("plate_thickened.old.step.gz").unwrap();
+    let new = revision("plate_thickened.new.step.gz").unwrap();
+    let suggested = |a: &Value, kind: &str| -> Vec<(String, Value)> {
+        a["table"]["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|r| r["id"].as_str().unwrap().starts_with(kind) && !r["suggestion"].is_null())
+            .map(|r| (r["id"].as_str().unwrap().into(), r["suggestion"].clone()))
+            .collect()
+    };
+    let bare = specify_pmi::api::analyse(&new).unwrap();
+    assert!(!suggested(&bare, kind).is_empty());
+    assert!(
+        !bare["table"]["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["id"] == id)
+    );
+
+    let saved = json!({id: "none", "part.coating": "None (as machined)"});
+    let payload = resume::payload(&old, saved.as_object().unwrap()).unwrap();
+    let part =
+        specify_pmi::part::load_bytes("edited.step", embed_payload_bytes(&new, &payload)).unwrap();
+    let a = specify_pmi::api::analyse(&part).unwrap();
+    assert!(unresolved_map(&a).contains_key(id));
+    assert_eq!(suggested(&a, kind), []);
+    assert_eq!(suggested(&a, other), suggested(&bare, other));
+
+    let cleared = common::apply_edits(&part, json!({"clear": [id]}));
+    let back = specify_pmi::part::load_bytes("edited.step", cleared.bytes).unwrap();
+    let a = specify_pmi::api::analyse(&back).unwrap();
+    let listed = unresolved_map(&a);
+    assert!(!listed.contains_key(id), "{listed:?}");
+    assert_eq!(listed["part.coating"].0, "None (as machined)");
+    assert_eq!(suggested(&a, kind), suggested(&bare, kind));
+
+    // An ID the file neither lists nor has a row for is still refused, as is an answer to one
+    // without a row.
+    for (list, entry) in [
+        (json!({"clear": ["length:planes:98-99"]}), "clear"),
+        (json!({"clear": [id], "fill": {id: "none"}}), "fill"),
+    ] {
+        let list = specify_pmi::edits::parse_value(list).unwrap();
+        let refused = specify_pmi::writer::apply::apply(&part, &list).unwrap_err();
+        assert!(
+            refused.len() == 1 && refused[0].entry.starts_with(entry),
+            "{refused:?}"
+        );
+    }
+}
+
+#[test]
+fn clearing_a_length_answer_without_a_row_brings_length_suggestions_back() {
+    clearing_an_answer_without_a_row("length:", "location:", "length:planes:2-6");
+}
+
+#[test]
+fn clearing_a_location_answer_without_a_row_brings_location_suggestions_back() {
+    clearing_an_answer_without_a_row("location:", "length:", "location:holes:4-12");
+}
+
+/// The same in a file whose answers are in Python's old form, which only a newly written record
+/// replaces: clearing the last answer there takes it out too, also where another
+/// representation shares the old record's item, which then stays but is not read.
+#[test]
+fn clearing_the_last_answer_of_an_old_python_record_takes_it_out() {
+    let id = "length:planes:1-21";
+    let written = load(
+        &common::fixtures().join("oracle/parts/plate/written.step.gz"),
+        None,
+    )
+    .unwrap();
+    let payload = json!({
+        "schema": 1, "part": 0, "face_count": 22, "faces": "stale", "answers": {id: "none"},
+    });
+    let own = with_payload_bytes(&written.bytes, &payload);
+    let text = String::from_utf8(own.clone()).unwrap();
+    let end = text.rfind("ENDSEC;").unwrap();
+    let shared = format!(
+        "{}#1321=REPRESENTATION('archive',(#1317),#1017);\n{}",
+        &text[..end],
+        &text[end..]
+    );
+    for bytes in [own, shared.into_bytes()] {
+        let part = specify_pmi::part::load_bytes("old.step", bytes).unwrap();
+        let a = specify_pmi::api::analyse(&part).unwrap();
+        assert!(unresolved_map(&a).contains_key(id));
+
+        let cleared = common::apply_edits(&part, json!({"clear": [id]}));
+        let back = specify_pmi::part::load_bytes("old.step", cleared.bytes).unwrap();
+        let a = specify_pmi::api::analyse(&back).unwrap();
+        assert!(a["resume"].get("unresolved").is_none(), "{}", a["resume"]);
+        assert!(a["resume_warning"].is_null(), "{}", a["resume_warning"]);
+    }
+}

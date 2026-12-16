@@ -228,6 +228,7 @@ pub(super) fn is_choice(table: &FeatureTable, id: &str) -> bool {
 /// adds, as a 0.2 answer did.
 pub(super) struct WithChoices<'a> {
     table: &'a FeatureTable,
+    analysis: &'a Json,
     choices: BTreeMap<String, Option<Json>>,
     stored: Map<String, Json>,
     /// Questions the part asks only given the list's other answers (a datum's runout once the
@@ -255,6 +256,9 @@ impl edits::FileState for WithChoices<'_> {
                     suggestion: default.clone().filter(|d| !d.is_null()),
                 })
         })
+    }
+    fn listed(&self, id: &str) -> bool {
+        crate::rules::has_unresolved_id(self.analysis, id)
     }
     fn requirement(&self, number: u64) -> Option<edits::Requirement> {
         self.table.requirement(number)
@@ -537,6 +541,7 @@ pub(super) fn validated(
     let same = same_as_stated(loaded, &mut list, table, analysis, fielded);
     let state = WithChoices {
         table,
+        analysis,
         dependent: dependent_questions(&list, table, analysis),
         choices: choice_questions(table, analysis),
         stored: analysis["resume"]["answers"]

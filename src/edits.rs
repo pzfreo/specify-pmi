@@ -258,6 +258,11 @@ pub struct Requirement {
 pub trait FileState {
     /// The state of feature-and-kind `id`, or `None` for an id the file does not have.
     fn kind(&self, id: &str) -> Option<KindState>;
+    /// Whether `id` is a saved answer the file lists as not applied (`resume.unresolved`). One
+    /// with no row any more can still be cleared.
+    fn listed(&self, _id: &str) -> bool {
+        false
+    }
     /// The requirement numbered `number`, or `None` if the file has none by that number.
     fn requirement(&self, number: u64) -> Option<Requirement>;
     /// Whether the file's other PMI has an item with id `id` (`file_pmi:#1234`).
@@ -915,6 +920,7 @@ pub fn validate(list: &EditList, state: &dyn FileState) -> Outcome {
     for id in &list.clear {
         let entry = key("clear", id);
         match state.kind(id) {
+            None if state.listed(id) => {}
             None => failures.push(unknown_id(entry, id)),
             Some(KindState::DecidedNone { .. } | KindState::StoredChoice { .. }) => {}
             // Nothing stored, as the clear would leave it: it changes nothing.
