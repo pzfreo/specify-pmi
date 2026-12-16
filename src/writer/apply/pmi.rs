@@ -1043,8 +1043,9 @@ pub(super) fn prepared(
     }
     // Saved answers this part did not reuse are carried on, never replaced by the edit, unless
     // the edit names them.
-    // (An attribute kept intact above already carries them.)
-    if preserved_mismatched_answers {
+    // (An attribute kept intact above already carries them, unless a payload written below
+    // supersedes it.)
+    if preserved_mismatched_answers && saved.is_empty() && !unmarked_answers {
         held.clear();
     }
     if !saved.is_empty() || unmarked_answers || !held.is_empty() {
@@ -1118,9 +1119,7 @@ pub(super) fn prepared(
             .flatten()
         {
             if let (Some(id), Some(reason)) = (entry["id"].as_str(), entry["reason"].as_str()) {
-                let storable = !crate::feature_table::is_requirement(id)
-                    || crate::feature_table::leaves_nothing(&entry["value"]);
-                if storable && !answered_ids.contains(id) {
+                if !answered_ids.contains(id) {
                     let value = crate::choices::short_repr(&entry["value"], 6);
                     lines.warnings.push(format!(
                         "saved answer {id} ({value}): {reason}; it was not stored again"

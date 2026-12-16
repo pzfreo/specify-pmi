@@ -644,10 +644,19 @@ fn wasm_accept_defaults_and_settle_skip_unresolved_saved_answers_until_filled() 
         json!({
             "part.material": "6082-T6",
             "part.coating": "None (as machined)",
-            "datum.A": [6],
         })
         .as_object()
         .unwrap(),
+    );
+    // Without listed answers the default path settles `part.locating`, so what is asserted
+    // below is the listed answer's doing.
+    let free = Session::open("spindle-sample.step", &wrote)
+        .unwrap()
+        .settle(&specify_pmi::tolerancing::State::default())
+        .unwrap();
+    assert!(
+        free["state"]["answers"].get("part.locating").is_some(),
+        "{free}"
     );
     let loaded = specify_pmi::part::load_bytes("spindle-sample.step", wrote.clone()).unwrap();
     let mut payload = specify_pmi::resume::payload(&loaded, &Map::new()).unwrap();

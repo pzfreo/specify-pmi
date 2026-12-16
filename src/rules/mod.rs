@@ -2755,7 +2755,13 @@ fn unasked(
             continue;
         };
         // Only one the writer would otherwise store again (P11: what leaves no PMI behind).
-        let storable = !crate::feature_table::is_requirement(id)
+        // One marked as writing no PMI ("general") was stored too.
+        let no_pmi = ctx.analysis["resume"]["answers"][crate::answer_file::META]
+            [crate::feature_table::NO_PMI]
+            .as_array()
+            .is_some_and(|ids| ids.iter().any(|i| i == id));
+        let storable = no_pmi
+            || !crate::feature_table::is_requirement(id)
             || crate::feature_table::leaves_nothing(&entry["value"]);
         if answers.contains_key(id) || !storable {
             continue;

@@ -2505,12 +2505,17 @@ fn whole_intent_save_reanswering_moved_twin_drops_old_id_and_none_answers_keeps_
     );
 
     // Also when the part already has Specify PMI and a marked verified payload (`cleaning` path):
-    let saved_verified =
-        common::apply_edits(&after_none, json!({"fill": {"part.edges": "Deburr only"}}));
+    let saved_verified = common::apply_edits(
+        &after_none,
+        json!({"fill": {"part.edges": "Deburr only", "part.heat_treatment": "None"}}),
+    );
     let verified_with_unreused =
         specify_pmi::part::load_bytes("thick-verified-unreused.step", saved_verified.bytes)
             .unwrap();
+    // What makes the save replace the stored payload: verified answers on a part with PMI.
+    assert!(answers_for(&verified_with_unreused).unwrap().is_some());
     let a_ver = specify_pmi::api::analyse(&verified_with_unreused).unwrap();
+    assert_eq!(a_ver["resume"]["answers"]["part.heat_treatment"], "None");
     let mut add_tol = Map::new();
     add_tol.insert("part.material".into(), json!("6061-T6"));
     add_tol.insert("part.edges".into(), json!("Deburr only"));
@@ -2526,6 +2531,10 @@ fn whole_intent_save_reanswering_moved_twin_drops_old_id_and_none_answers_keeps_
         listed_ver.get("part.surface_finish").map(|(v, _)| v),
         Some(&json!("none")),
         "cleaning save with answers: None deleted listed surface_finish: {listed_ver:?}"
+    );
+    assert_eq!(
+        a_after_ver_none["resume"]["answers"]["part.heat_treatment"],
+        "None"
     );
 }
 
@@ -3016,4 +3025,130 @@ fn edit_list_save_warns_when_dropping_unasked_stored_answer() {
     let saved_payload = stored(&applied.bytes).remove(&0).unwrap();
     assert!(saved_payload["answers"].get("datum.A.flatness").is_none());
     assert!(saved_payload.get(resume::UNREUSED).is_none());
+}
+
+/// An answer kept only in the saved record because it wrote no PMI ("general" on a location) is
+/// named by the save that drops it, in an edit list's warnings and in a whole save's
+/// `not_written` (D11).
+#[test]
+fn a_dropped_general_answer_is_named_by_every_save() {
+    let open = |bytes: Vec<u8>| specify_pmi::part::load_bytes("plate.step", bytes).unwrap();
+    let plate = load(&common::fixtures().join("parts/plate.step"), None).unwrap();
+    let located = common::apply_edits(
+        &plate,
+        json!({"fill": {
+            "part.material": "6061-T6", "part.locating": "± dimensions",
+            "datum.A": [2], "datum.B": [1], "datum.C": [0],
+            "hole.function:holes:12": "general", "hole.location:holes:12": "general",
+        }}),
+    );
+    let cleared = common::apply_edits(&open(located.bytes), json!({"clear": ["part.locating"]}));
+    let part = open(cleared.bytes);
+    let a = specify_pmi::api::analyse(&part).unwrap();
+    assert_eq!(
+        a["resume"]["dropped_answers"][0]["id"],
+        "hole.location:holes:12"
+    );
+    let named = |lines: &[String]| {
+        lines
+            .iter()
+            .any(|w| w.starts_with("saved answer hole.location:holes:12 ('general')"))
+    };
+
+    let edited = common::apply_edits(
+        &part,
+        json!({"fill": {"part.coating": "None (as machined)"}}),
+    );
+    assert!(named(&edited.report.warnings), "{:?}", edited.report);
+
+    let mut given = a["resume"]["answers"].as_object().unwrap().clone();
+    given.insert("part.material".into(), json!("6061-T6"));
+    let intent = apply(&a, Value::Object(given.clone()));
+    let (_, report) = specify_pmi::writer::write_bytes(&part, &intent, Some(&given)).unwrap();
+    assert!(named(&report.not_written), "{report:?}");
+}
+
+/// A symmetric part turned end for end keeps its part-level answers and lists the others; an
+/// unrelated save keeps the listed ones in the file.
+#[test]
+fn an_unrelated_save_of_a_turned_symmetric_part_keeps_its_listed_answers() {
+    let length = "length:planes:0.4-8";
+    let fg = load(
+        &common::fixtures().join("quiddity023/face_grooves.step"),
+        None,
+    )
+    .unwrap();
+    let saved = common::apply_edits(
+        &fg,
+        json!({"fill": {"part.coating": "None (as machined)", length: "none"}}),
+    );
+    let turned =
+        specify_pmi::part::load_bytes("turned.step", flip_face_grooves_end_for_end(&saved.bytes))
+            .unwrap();
+    let a = specify_pmi::api::analyse(&turned).unwrap();
+    assert_eq!(
+        a["resume"]["answers"]["part.coating"], "None (as machined)",
+        "{}",
+        a["resume"]
+    );
+    let listed = (length.to_string(), json!("none"));
+    assert!(unresolved_pairs(&a).contains(&listed));
+
+    let edited = common::apply_edits(&turned, json!({"fill": {"part.material": "6061-T6"}}));
+    let back = specify_pmi::part::load_bytes("turned.step", edited.bytes).unwrap();
+    let a = specify_pmi::api::analyse(&back).unwrap();
+    assert_eq!(a["resume"]["answers"]["part.coating"], "None (as machined)");
+    assert!(unresolved_pairs(&a).contains(&listed), "{}", a["resume"]);
+}
+
+/// A general row's answer that follows its moved reference onto a row with a listed answer
+/// collides with it: neither is applied and both are listed, also after a save.
+#[test]
+fn a_general_answer_following_its_datum_onto_a_listed_answer_lists_both() {
+    let (active, listed) = ("length:planes:1-21", "length:planes:3-21");
+    let plate = load(
+        &common::fixtures().join("parts/general_locations_plate.step"),
+        None,
+    )
+    .unwrap();
+    let based = common::apply_edits(
+        &plate,
+        json!({"fill": {"datum.A": [2], "datum.B": [3], "datum.C": [0]}}),
+    );
+    let based = specify_pmi::part::load_bytes("plate.step", based.bytes).unwrap();
+    let mut payload =
+        resume::payload(&based, json!({active: "none"}).as_object().unwrap()).unwrap();
+    payload[resume::UNREUSED] = json!({listed: "12 ±0.2 from B"});
+    let part =
+        specify_pmi::part::load_bytes("plate.step", embed_payload_bytes(&based, &payload)).unwrap();
+    let a = specify_pmi::api::analyse(&part).unwrap();
+    let both = |a: &Value| {
+        let answers: Vec<Value> = unresolved_pairs(a).into_iter().map(|(_, v)| v).collect();
+        assert!(answers.contains(&json!("none")), "{}", a["resume"]);
+        assert!(
+            answers.contains(&json!("12 ±0.2 from B")),
+            "{}",
+            a["resume"]
+        );
+        for id in [active, listed] {
+            assert!(a["resume"]["answers"].get(id).is_none(), "{}", a["resume"]);
+        }
+    };
+    both(&a);
+    let edited = common::apply_edits(&part, json!({"fill": {"part.material": "6061-T6"}}));
+    both(
+        &specify_pmi::api::analyse(
+            &specify_pmi::part::load_bytes("plate.step", edited.bytes).unwrap(),
+        )
+        .unwrap(),
+    );
+
+    let mut given = a["resume"]["answers"].as_object().unwrap().clone();
+    given.insert("part.material".into(), json!("6061-T6"));
+    let intent = apply(&a, Value::Object(given.clone()));
+    let (bytes, _) = specify_pmi::writer::write_bytes(&part, &intent, Some(&given)).unwrap();
+    both(
+        &specify_pmi::api::analyse(&specify_pmi::part::load_bytes("plate.step", bytes).unwrap())
+            .unwrap(),
+    );
 }

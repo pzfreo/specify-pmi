@@ -605,10 +605,31 @@ fn analyse_with(
     // is (`migrated`): the next save stores the new id.
     if let Some(Value::Object(mut resume)) = analysis.get("resume").cloned()
         && let Some(answers) = resume.get("answers").and_then(Value::as_object)
-        && let Ok((mut rekeyed, followed)) =
+        && let Ok((mut rekeyed, mut followed)) =
             rules::followed_answers(&Value::Object(analysis.clone()), answers)
         && rekeyed != *answers
     {
+        // One that lands on a listed answer's row collides with it: neither is applied, both
+        // are listed.
+        if let Some(Value::Array(listed)) = resume.get_mut("unresolved") {
+            followed.retain(|f| {
+                if !listed.iter().any(|u| u["id"] == f.to.as_str()) {
+                    return true;
+                }
+                if let Some(value) = rekeyed.shift_remove(&f.to) {
+                    let reason = format!("it now answers {}, which has another saved answer", f.to);
+                    warnings.push(format!(
+                        "saved answer {} ({}): {reason}; left open",
+                        f.from,
+                        crate::choices::short_repr(&value, 6)
+                    ));
+                    listed.push(json!({
+                        "id": f.from, "feature": null, "answer": value, "reason": reason,
+                    }));
+                }
+                false
+            });
+        }
         rename_no_pmi(&mut rekeyed, &followed);
         let stored = crate::feature_table::storable(&rekeyed);
         resume.insert("answers".into(), Value::Object(rekeyed));
