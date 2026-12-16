@@ -1045,7 +1045,8 @@ pub(super) fn prepared(
     // the edit names them.
     // (An attribute kept intact above already carries them, unless a payload written below
     // supersedes it.)
-    if preserved_mismatched_answers && saved.is_empty() && !unmarked_answers {
+    let kept_record_is_read = preserved_mismatched_answers && saved.is_empty() && !unmarked_answers;
+    if kept_record_is_read {
         held.clear();
     }
     if !saved.is_empty() || unmarked_answers || !held.is_empty() {
@@ -1112,19 +1113,19 @@ pub(super) fn prepared(
         &answered_ids,
         &context_answers,
     ));
-    if !preserved_mismatched_answers {
+    if !kept_record_is_read {
         for entry in analysis["resume"]["dropped_answers"]
             .as_array()
             .into_iter()
             .flatten()
         {
-            if let (Some(id), Some(reason)) = (entry["id"].as_str(), entry["reason"].as_str()) {
-                if !answered_ids.contains(id) {
-                    let value = crate::choices::short_repr(&entry["value"], 6);
-                    lines.warnings.push(format!(
-                        "saved answer {id} ({value}): {reason}; it was not stored again"
-                    ));
-                }
+            if let (Some(id), Some(reason)) = (entry["id"].as_str(), entry["reason"].as_str())
+                && !answered_ids.contains(id)
+            {
+                let value = crate::choices::short_repr(&entry["value"], 6);
+                lines.warnings.push(format!(
+                    "saved answer {id} ({value}): {reason}; it was not stored again"
+                ));
             }
         }
     }

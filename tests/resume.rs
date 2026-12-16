@@ -3152,3 +3152,42 @@ fn a_general_answer_following_its_datum_onto_a_listed_answer_lists_both() {
             .unwrap(),
     );
 }
+
+/// The same when the turned part's own record is kept but a newer one supersedes it: the answer
+/// left out of the newer one is named.
+#[test]
+fn a_dropped_answer_is_named_when_a_newer_record_supersedes_the_kept_one() {
+    let open = |bytes: Vec<u8>| specify_pmi::part::load_bytes("turned.step", bytes).unwrap();
+    let fg = load(
+        &common::fixtures().join("quiddity023/face_grooves.step"),
+        None,
+    )
+    .unwrap();
+    let saved = common::apply_edits(
+        &fg,
+        json!({"fill": {
+            "part.coating": "None (as machined)",
+            "part.surface_finish": "none",
+            "length:planes:0.4-8": "none",
+        }}),
+    );
+    let turned = open(flip_face_grooves_end_for_end(&saved.bytes));
+    let cast = common::apply_edits(&turned, json!({"fill": {"part.process": "cast"}}));
+    let part = open(cast.bytes);
+    let a = specify_pmi::api::analyse(&part).unwrap();
+    assert_eq!(
+        a["resume"]["dropped_answers"][0]["id"],
+        "part.surface_finish"
+    );
+
+    let edited = common::apply_edits(&part, json!({"fill": {"part.material": "6061-T6"}}));
+    assert!(
+        edited
+            .report
+            .warnings
+            .iter()
+            .any(|w| w.starts_with("saved answer part.surface_finish ('none')")),
+        "{:?}",
+        edited.report.warnings
+    );
+}
