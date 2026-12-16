@@ -1265,3 +1265,163 @@ fn a_stated_plane_length_carries_to_the_matched_row_and_other_lengths_stay_gaps(
     assert_eq!(carried.len(), 1, "{carried:?}");
     assert_eq!((&*carried[0].old, &*carried[0].new), (old_id, new_id));
 }
+
+fn embed_part_payload(loaded: &LoadedPart, payload: &Value) -> Vec<u8> {
+    let doc = Document::parse(loaded.bytes.to_vec()).unwrap();
+    let mut model = haecceity::pmi::PartPmi::default();
+    model.attributes = vec![resume::attribute_set(payload)];
+    let (edit, _) = haecceity::pmi::write(
+        &doc,
+        std::slice::from_ref(&loaded.definition),
+        &[(haecceity::pmi::PartId(0), model)],
+        haecceity::pmi::Mode::Add,
+        haecceity::pmi::write::PresentationPolicy::RemovePresentation,
+    )
+    .unwrap();
+    doc.apply(&edit).unwrap().bytes
+}
+
+#[test]
+fn carry_does_not_overwrite_listed_decisions_in_new_part_or_assembly() {
+    // 1. Single part: OLD states `part.material`, `part.surface_finish` and decides `part.coating`
+    // none; NEW has listed (`unreused`) decisions on `part.surface_finish` and `part.coating`.
+    let old_part = annotated(
+        "revisions/plate_thickened.old.step.gz",
+        json!({
+            "fill": {
+                "part.material": "6061-T6",
+                "part.surface_finish": "Ra 3.2",
+            },
+            "none": ["part.coating"],
+        }),
+    );
+    let new_bare = file("revisions/plate_thickened.new.step.gz")
+        .load(None)
+        .unwrap();
+    let mut new_payload = resume::payload(&new_bare, &serde_json::Map::new()).unwrap();
+    new_payload[resume::UNREUSED] = json!({
+        "part.surface_finish": "none",
+        "part.coating": "Anodised",
+    });
+    let new_part = of_bytes(embed_part_payload(&new_bare, &new_payload));
+
+    let part_outcome = carried(&old_part, &new_part);
+    assert!(
+        part_outcome.report.refused.is_empty(),
+        "{:#?}",
+        part_outcome.report
+    );
+    assert_eq!(part_outcome.report.verdict(), "decide");
+    let out_part = written(&part_outcome);
+    let out_analysis = api::analyse(&out_part).unwrap();
+    assert_eq!(out_analysis["part"]["material"], json!("6061-T6"));
+    assert_eq!(
+        row(&out_analysis["table"], "part.surface_finish")["state"],
+        "gap",
+        "carry overwrote NEW's listed surface_finish"
+    );
+    assert_eq!(
+        row(&out_analysis["table"], "part.coating")["state"],
+        "gap",
+        "carry overwrote NEW's listed coating"
+    );
+    let out_unresolved = out_analysis["resume"]["unresolved"].as_array().unwrap();
+    assert!(
+        out_unresolved
+            .iter()
+            .any(|u| u["id"] == "part.surface_finish" && u["answer"] == "none"),
+        "{out_unresolved:?}"
+    );
+    assert!(
+        out_unresolved
+            .iter()
+            .any(|u| u["id"] == "part.coating" && u["answer"] == "Anodised"),
+        "{out_unresolved:?}"
+    );
+    for (id, old_text, new_listed) in [
+        ("part.surface_finish", "Ra 3.2", "'none'"),
+        ("part.coating", "none", "'Anodised'"),
+    ] {
+        let nc = part_outcome
+            .report
+            .not_carried
+            .iter()
+            .find(|n| n.id.as_deref() == Some(id))
+            .unwrap_or_else(|| {
+                panic!(
+                    "OLD's {id} missing from not_carried: {:#?}",
+                    part_outcome.report.not_carried
+                )
+            });
+        assert!(
+            nc.text.to_lowercase().contains(&old_text.to_lowercase()),
+            "not_carried for {id} missing OLD value {old_text}: {nc:?}"
+        );
+        assert!(
+            nc.reason.contains(new_listed),
+            "not_carried for {id} missing NEW listed value {new_listed}: {nc:?}"
+        );
+    }
+
+    // 2. Assembly: OLD's `plate` states `part.material`, `bom.description`, and
+    // `part.surface_finish`; NEW's `plate` has listed decisions for all three.
+    let asm_part0 = file("parts/assembly.step").load(Some(0)).unwrap();
+    let old_asm = common::apply_edits(
+        &asm_part0,
+        json!({
+            "fill": {
+                "part.material": "Steel",
+                "bom.description": "Mounting plate",
+                "part.surface_finish": "Ra 3.2",
+            }
+        }),
+    );
+    let mut asm_payload = resume::payload(&asm_part0, &serde_json::Map::new()).unwrap();
+    asm_payload[resume::UNREUSED] = json!({
+        "part.material": "none",
+        "bom.description": "none",
+        "part.surface_finish": "none",
+    });
+    let new_asm = of_bytes(embed_part_payload(&asm_part0, &asm_payload));
+
+    let asm_outcome = carried(&of_bytes(old_asm.bytes), &new_asm);
+    assert!(
+        asm_outcome.report.refused.is_empty(),
+        "{:#?}",
+        asm_outcome.report
+    );
+    assert_eq!(asm_outcome.report.verdict(), "decide");
+    let out_asm_part0 = of_bytes(asm_outcome.bytes.unwrap()).load(Some(0)).unwrap();
+    let out_asm_analysis = api::analyse(&out_asm_part0).unwrap();
+    for id in ["part.material", "bom.description", "part.surface_finish"] {
+        assert_eq!(
+            row(&out_asm_analysis["table"], id)["state"],
+            "gap",
+            "assembly carry overwrote NEW's listed {id}"
+        );
+        assert!(
+            out_asm_analysis["resume"]["unresolved"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|u| u["id"] == id && u["answer"] == "none"),
+            "assembly carry lost NEW's listed {id}: {}",
+            out_asm_analysis["resume"]
+        );
+        let nc = asm_outcome
+            .report
+            .not_carried
+            .iter()
+            .find(|n| n.part.as_deref() == Some("plate") && n.id.as_deref() == Some(id))
+            .unwrap_or_else(|| {
+                panic!(
+                    "assembly OLD's {id} missing from not_carried: {:#?}",
+                    asm_outcome.report.not_carried
+                )
+            });
+        assert!(
+            nc.reason.contains("'none'"),
+            "assembly not_carried for {id}: {nc:?}"
+        );
+    }
+}

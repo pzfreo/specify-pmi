@@ -731,6 +731,7 @@ pub fn accept_suggestions(
     for (id, value) in proposals {
         let key = id.strip_prefix("bom.").unwrap_or("");
         if !answers.contains_key(id)
+            && !crate::rules::has_unresolved_id(analysis, id)
             && analysis["bom"][key]["source"] != "answered"
             && let Some(value) = value
             && !value.as_str().is_some_and(|s| s.trim().is_empty())
@@ -1482,6 +1483,14 @@ pub(crate) struct KeptField {
     pub new: Value,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct NotCarriedField {
+    pub new_part: String,
+    pub key: String,
+    pub old: Value,
+    pub reason: String,
+}
+
 /// `carry`'s BOM for an assembly (ADR P11, carry forward).
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Carried {
@@ -1494,6 +1503,7 @@ pub(crate) struct Carried {
     /// The old history (and so its item numbers and retired numbers) went with them.
     pub numbers: bool,
     pub kept: Vec<KeptField>,
+    pub not_carried: Vec<NotCarriedField>,
 }
 
 /// Whether a BOM row's field is stated by the file (not a default or a guess).
@@ -1557,6 +1567,7 @@ pub(crate) fn carry_assembly(
         &geometry,
         &vec![None; new.len()],
     )?;
+    let new_stored = crate::resume::stored(new_bytes);
     let mut materials: Vec<(usize, String)> = Vec::new();
     for (i, e) in matched.entries.iter().enumerate() {
         let new_name = new[i].name.clone();
@@ -1566,6 +1577,15 @@ pub(crate) fn carry_assembly(
             out.fields.push((new_name, fields));
             continue;
         }
+        let new_analysis = new_stored
+            .contains_key(&new[i].binding.part)
+            .then(|| crate::api::analyse(&new[i]).ok())
+            .flatten();
+        let blocked_reason = |target_id: &str| {
+            new_analysis
+                .as_ref()
+                .and_then(|a| crate::rules::unresolved_carry_reason(a, target_id))
+        };
         let old_row = old_rows.iter().find(|r| number(r) == Some(e.number));
         let old_name = old_row
             .and_then(|r| r.name.value.as_str().map(str::to_owned))
@@ -1593,12 +1613,22 @@ pub(crate) fn carry_assembly(
             match stated(key) {
                 Some(now) => keep(format!("bom.{key}"), value.clone(), now),
                 None => {
-                    let value = if key == "optional" {
-                        json!(if value == true { "yes" } else { "no" })
+                    let id = format!("bom.{key}");
+                    if let Some(reason) = blocked_reason(&id) {
+                        out.not_carried.push(NotCarriedField {
+                            new_part: new_name.clone(),
+                            key: id,
+                            old: value.clone(),
+                            reason,
+                        });
                     } else {
-                        value.clone()
-                    };
-                    fields.insert(key.clone(), value);
+                        let value = if key == "optional" {
+                            json!(if value == true { "yes" } else { "no" })
+                        } else {
+                            value.clone()
+                        };
+                        fields.insert(key.clone(), value);
+                    }
                 }
             }
         }
@@ -1609,6 +1639,13 @@ pub(crate) fn carry_assembly(
         if let Some(material) = material {
             if let Some(now) = stated("material") {
                 keep("part.material".into(), json!(material), now);
+            } else if let Some(reason) = blocked_reason("part.material") {
+                out.not_carried.push(NotCarriedField {
+                    new_part: new_name.clone(),
+                    key: "part.material".into(),
+                    old: json!(material),
+                    reason,
+                });
             } else {
                 // The BOM reads stated material only. A stored decision also closes the gap.
                 let decided = crate::resume::answers_for(&new[i])

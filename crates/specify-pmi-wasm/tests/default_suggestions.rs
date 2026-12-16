@@ -632,3 +632,114 @@ fn accepting_defaults_over_a_written_file_keeps_the_choice_it_stores() {
         json!("positions")
     );
 }
+
+#[test]
+fn wasm_accept_defaults_and_settle_skip_unresolved_saved_answers_until_filled() {
+    use haecceity::p21::{Attribute, Document, Edit, RawEntity, simple};
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures");
+    let raw = std::fs::read(root.join("spindle-sample.step")).unwrap();
+    let base = Session::open("spindle-sample.step", &raw).unwrap();
+    let wrote = written(
+        &base,
+        json!({
+            "part.material": "6082-T6",
+            "part.coating": "None (as machined)",
+        })
+        .as_object()
+        .unwrap(),
+    );
+    // Without listed answers the default path settles `part.locating`, so what is asserted
+    // below is the listed answer's doing.
+    let free = Session::open("spindle-sample.step", &wrote)
+        .unwrap()
+        .settle(&specify_pmi::tolerancing::State::default())
+        .unwrap();
+    assert!(
+        free["state"]["answers"].get("part.locating").is_some(),
+        "{free}"
+    );
+    let loaded = specify_pmi::part::load_bytes("spindle-sample.step", wrote.clone()).unwrap();
+    let mut payload = specify_pmi::resume::payload(&loaded, &Map::new()).unwrap();
+    payload[specify_pmi::resume::UNREUSED] = json!({
+        "part.surface_finish": "none",
+        "part.locating": "position tolerances",
+    });
+    let doc = Document::parse(wrote).unwrap();
+    let mut edit_doc = Edit::new();
+    let mut replaced = 0;
+    for id in doc.ids() {
+        if let Some(RawEntity::Simple {
+            name, attributes, ..
+        }) = doc.get(id)
+            && (name == "DESCRIPTIVE_REPRESENTATION_ITEM" || name == "COMPOUND_REPRESENTATION_ITEM")
+            && matches!(attributes.first(), Some(Attribute::String(s)) if s == specify_pmi::resume::NAME)
+        {
+            edit_doc.replace(
+                id,
+                simple(
+                    "DESCRIPTIVE_REPRESENTATION_ITEM",
+                    vec![
+                        Attribute::String(specify_pmi::resume::NAME.into()),
+                        Attribute::String(specify_pmi::resume::encode(&payload)),
+                    ],
+                ),
+            );
+            replaced += 1;
+        }
+    }
+    assert_eq!(replaced, 1);
+    let with_unreused = doc.apply(&edit_doc).unwrap().bytes;
+    let session = Session::open("spindle-sample.step", &with_unreused).unwrap();
+
+    // 1. `accept_defaults` neither writes `"Ra 3.2"` nor overwrites `part.locating`:
+    let accepted = accept_defaults(&session, &Map::new()).unwrap();
+    assert!(
+        !accepted.contains_key("part.surface_finish"),
+        "{accepted:?}"
+    );
+    assert!(!accepted.contains_key("part.locating"), "{accepted:?}");
+    assert!(
+        accepted.contains_key("part.general_tolerance"),
+        "{accepted:?}"
+    );
+
+    // 2. `settle` (default path) also leaves unresolved `part.locating` untouched:
+    let settled = session
+        .settle(&specify_pmi::tolerancing::State::default())
+        .unwrap();
+    assert!(
+        settled["state"]["answers"].get("part.locating").is_none(),
+        "{settled}"
+    );
+
+    // 3. `edit` with `accept_suggestions` writes nothing for `part.surface_finish`, while an
+    // explicit `fill` replaces the saved answer and clears it from `unresolved`:
+    let bulk = session.edit(
+        &json!({"accept_suggestions": ["part.general_tolerance", "part.surface_finish"]})
+            .to_string(),
+    );
+    assert_eq!(bulk["written"], json!(true), "{bulk}");
+    let after_bulk: Vec<u8> = serde_json::from_value(bulk["bytes"].clone()).unwrap();
+    let s2 = Session::open("spindle-sample.step", &after_bulk).unwrap();
+    assert!(s2.analysis()["part"].get("surface_finish").is_none());
+    assert!(
+        s2.analysis()["resume"]["unresolved"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|u| u["id"] == "part.surface_finish")
+    );
+
+    let filled = s2.edit(&json!({"fill": {"part.surface_finish": "Ra 1.6"}}).to_string());
+    assert_eq!(filled["written"], json!(true), "{filled}");
+    let after_fill: Vec<u8> = serde_json::from_value(filled["bytes"].clone()).unwrap();
+    let s3 = Session::open("spindle-sample.step", &after_fill).unwrap();
+    assert_eq!(s3.analysis()["part"]["surface_finish"], json!("Ra 1.6"));
+    assert!(
+        !s3.analysis()["resume"]["unresolved"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|u| u["id"] == "part.surface_finish")
+    );
+}

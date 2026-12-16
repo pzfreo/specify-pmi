@@ -1039,6 +1039,12 @@ fn carry_part(old: &LoadedPart, new: &LoadedPart) -> Result<Outcome, Error> {
             }
             continue;
         }
+        if let Some(why) = crate::rules::unresolved_carry_reason(&new_analysis, &target.id) {
+            let mut n = not_carried_row(row, why);
+            n.text = text(&reader.text(row));
+            report.not_carried.push(n);
+            continue;
+        }
         if row.state == State::DecidedNone {
             list.none.insert(target.id.clone());
             report.decided_none.push(Carried {
@@ -1601,6 +1607,23 @@ fn carry_assembly(old: &File, new: &File) -> Result<Outcome, Error> {
                     report,
                 });
             }
+        }
+    }
+    for nc in carried.not_carried {
+        if !report.not_carried.iter().any(|n| {
+            n.part.as_deref() == Some(nc.new_part.as_str())
+                && n.id.as_deref() == Some(nc.key.as_str())
+        }) {
+            report.not_carried.push(NotCarried {
+                id: Some(nc.key.clone()),
+                number: None,
+                kind: nc.key,
+                r#type: String::new(),
+                faces: Vec::new(),
+                text: text(&nc.old),
+                part: Some(nc.new_part),
+                reason: nc.reason,
+            });
         }
     }
     report.written = true;

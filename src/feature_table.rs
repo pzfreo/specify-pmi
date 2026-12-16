@@ -160,6 +160,7 @@ impl FeatureTable {
             .filter(|q| is_id(&q.id))
             .map(|q| (q.id.as_str(), q))
             .collect();
+        let by_id: BTreeMap<_, _> = questions.iter().map(|q| (q.id.as_str(), q)).collect();
         self.rows.retain_mut(|row| {
             row.open = open.contains(row.id.as_str());
             if is_id(&row.id) && row.state == State::Gap {
@@ -167,6 +168,13 @@ impl FeatureTable {
                     return false;
                 };
                 row.suggestion = q.default.clone();
+            } else if row.state == State::Gap
+                && (by_id
+                    .get(row.id.as_str())
+                    .is_some_and(|q| q.default.is_none())
+                    || row_has_unresolved(row, answers, analysis))
+            {
+                row.suggestion = Some(Value::Null);
             }
             true
         });
@@ -327,6 +335,13 @@ impl FeatureTable {
         }
         self.file_pmi.retain(|item| !claimed.contains(item));
     }
+}
+
+fn row_has_unresolved(row: &Row, answers: &Map<String, Value>, analysis: &Value) -> bool {
+    !answers.contains_key(&row.id)
+        && crate::rules::unresolved_blocking_row(analysis, &row.id)
+            .iter()
+            .any(|(u_id, _, _)| !answers.contains_key(u_id))
 }
 
 /// Whether an answer or suggestion means "nothing is needed": absent, empty, or a choice
@@ -1763,7 +1778,10 @@ pub(crate) fn name_file_pmi(table: &mut FeatureTable, located: &[crate::characte
 /// `analysis` with the file's PMI set aside, so its questions are every feature-and-kind the
 /// part has (a stated feature is not asked, but keeps its row), and `answers` with the file's
 /// datums standing for their questions, so the controls are on the faces the file gives them.
-fn set_aside(analysis: &Value, answers: &Map<String, Value>) -> (Value, Map<String, Value>) {
+pub(crate) fn set_aside(
+    analysis: &Value,
+    answers: &Map<String, Value>,
+) -> (Value, Map<String, Value>) {
     let mut bare = analysis.clone();
     // A file datum stated by its plane (one set up by targets on several faces, NIST CTC-02's
     // B) keeps its plane, so the rules take its faces as that datum.

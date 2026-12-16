@@ -175,6 +175,7 @@ pub(super) fn already_removed(
     loaded: &LoadedPart,
     list: &mut EditList,
     state: &dyn edits::FileState,
+    analysis: &Json,
 ) -> Vec<String> {
     use edits::KindState::{DecidedNone, Gap};
     let mut out = Vec::new();
@@ -203,7 +204,7 @@ pub(super) fn already_removed(
     let unstored: Vec<String> = list
         .clear
         .iter()
-        .filter(|id| !id.starts_with("bom."))
+        .filter(|id| !id.starts_with("bom.") && !crate::rules::settles_unresolved(analysis, id))
         .filter(|id| matches!(state.kind(id), Some(Gap { .. })))
         .filter(|id| !also(list, id, &["change", "none", "accept_suggestions"]))
         .cloned()

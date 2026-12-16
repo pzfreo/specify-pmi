@@ -310,7 +310,26 @@ The write report names any omitted dimension with its nominal, faces and reason 
 `not_written`. Its general-dimension count includes the dimensions added by the save.
 
 Only answers that leave no PMI behind are stored in the file: "none" answers and choices that
-are not requirements (`part.locating`). `resume.answers` holds those. Stored answers that
+are not requirements (`part.locating`). `resume.answers` holds those. Where identical hole
+patterns or turned diameters share a question row and a kernel upgrade changes which twin names
+the row, a saved answer moves to the shared row (`resume.followed`) when a unique question matches
+by `Question.parts` and kind; ambiguous or colliding twin answers are never guessed and are listed
+in `resume.unresolved` instead. When a stored payload's geometry does not match (correspondence
+says `Changed`, or a real geometry edit), no saved answer is applied (`resume.answers` is `{}`),
+`resume_warning` says why, and **every** saved answer (part-level ones included) is listed in
+`resume.unresolved` with its saved value and reason. Every entry in `resume.unresolved` stays in
+the STEP payload (`unreused` with `unreused_reasons`) across any save—and edit-list saves report
+each remaining one in `warnings`—until the user explicitly answers that question again (`fill`,
+`none`, `change` or `clear`), which clears its unresolved status in review and on disk. Questions
+with an unanswered `resume.unresolved` entry offer no default (`default: null`, table
+`suggestion: null`, `attention: "required"`) and are skipped by every accept-all path
+(`--accept-defaults`, `with_all_defaults`, edit-list `accept_suggestions`, session approval, WASM
+`acceptDefaults` / `settle`, and the UI) under both their old ID and their current one; `carry`
+likewise leaves any question with an unresolved saved answer in `NEW` untouched, reporting both
+`OLD`'s uncarried requirement and `NEW`'s listed answer in `not_carried`. Stored answers whose
+question is not asked (`resume.dropped_answers`) are still dropped on the next save, and edit-list
+saves name each dropped answer in `warnings` just as whole-intent saves name it in `not_written`.
+Stored answers that
 repeat the file's PMI (as Specify 0.2 stored every answer) are ignored on reading and dropped
 at the next save. A stored answer whose PMI is no longer in the file leaves a gap: the deletion
 stands, and the analysis warns about it once ("saved answer {id} ({value}): no requirement for

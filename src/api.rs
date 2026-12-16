@@ -393,12 +393,13 @@ fn analyse_with(
         .map_err(|e| unreadable(&e))?;
     let newer_schema = resume::newer_schema_in(&doc, loaded.binding.part);
     let (resumed, resume_warning) =
-        match resume::report_outcome_for_parsed(loaded, Some(&doc), &features)
-            .map_err(|e| refused(&e))?
-        {
-            resume::Report::None => (None, None),
-            resume::Report::Resumed(resumed) => (Some(resumed), None),
-            resume::Report::NotReused(note) => (None, Some(note)),
+        match resume::outcome_for_parsed(loaded, Some(&doc), &features).map_err(|e| refused(&e))? {
+            resume::Outcome::None => (None, None),
+            resume::Outcome::Resumed(resumed) => (Some(resumed), None),
+            resume::Outcome::NotReused(note, resumed) => (
+                (!resumed.answers.is_empty() || !resumed.unresolved.is_empty()).then_some(resumed),
+                Some(note),
+            ),
         };
     let process = crate::process::read(&doc, loaded.definition.product_definition);
     let read_here;
@@ -497,9 +498,33 @@ fn analyse_with(
         warnings.push(note.clone());
         analysis.insert("resume_warning".into(), Value::String(note));
     }
+    let mut table = table;
     if let Some(mut resumed) = resumed {
+        let mut nothing = crate::feature_table::wrote_nothing(&resumed.answers);
+        let (mut twin_followed, mut twin_changed) = (Vec::new(), false);
+        if let Ok(rekey) = rules::rekey_twin_answers(
+            &Value::Object(analysis.clone()),
+            &table,
+            &resumed.answers,
+            &resumed.unresolved,
+            &nothing,
+        ) {
+            twin_changed = !rekey.followed.is_empty() || !rekey.unresolved.is_empty();
+            resumed.answers = rekey.answers;
+            twin_followed = rekey.followed;
+            rename_no_pmi(&mut resumed.answers, &twin_followed);
+            nothing = crate::feature_table::wrote_nothing(&resumed.answers);
+            for item in rekey.unresolved {
+                if !resumed
+                    .unresolved
+                    .iter()
+                    .any(|u| u.id == item.id && u.answer == item.answer)
+                {
+                    resumed.unresolved.push(item);
+                }
+            }
+        }
         let mut kept = Map::new();
-        let nothing = crate::feature_table::wrote_nothing(&resumed.answers);
         for (id, answer) in &resumed.answers {
             let row = table.row(id);
             let keep = id.starts_with('_')
@@ -538,6 +563,16 @@ fn analyse_with(
             }
         }
         resumed.answers = kept;
+        if twin_changed {
+            let stored = crate::feature_table::storable(&resumed.answers);
+            table = crate::feature_table::build_with_depths(
+                &Value::Object(analysis.clone()),
+                &stated_settings,
+                &stored,
+                &depths,
+            )
+            .unwrap_or(table);
+        }
         if let Some(why) = &resumed.unverified {
             warnings.push(format!("saved answers: {why}"));
         }
@@ -547,15 +582,20 @@ fn analyse_with(
                 unresolved.id, unresolved.reason
             ));
         }
-        analysis.insert(
-            "resume".into(),
-            serde_json::to_value(resumed).map_err(|e| refused(&e))?,
-        );
+        let mut resume_val = serde_json::to_value(resumed).map_err(|e| refused(&e))?;
+        if !twin_followed.is_empty() {
+            resume_val["followed"] = Value::Array(
+                twin_followed
+                    .iter()
+                    .map(|f| json!([f.from, f.to]))
+                    .collect(),
+            );
+        }
+        analysis.insert("resume".into(), resume_val);
     }
     // A row is open exactly when the questions count it open: the table's rows come from every
     // default (a follow-up, a hole's frame, has its row before it is asked), and the questions
     // read the file's datums as the file has them.
-    let mut table = table;
     analysis.insert(
         "table".into(),
         serde_json::to_value(&table).map_err(|e| refused(&e))?,
@@ -565,14 +605,41 @@ fn analyse_with(
     // is (`migrated`): the next save stores the new id.
     if let Some(Value::Object(mut resume)) = analysis.get("resume").cloned()
         && let Some(answers) = resume.get("answers").and_then(Value::as_object)
-        && let Ok((rekeyed, followed)) =
+        && let Ok((mut rekeyed, mut followed)) =
             rules::followed_answers(&Value::Object(analysis.clone()), answers)
         && rekeyed != *answers
     {
+        // One that lands on a listed answer's row collides with it: neither is applied, both
+        // are listed.
+        if let Some(Value::Array(listed)) = resume.get_mut("unresolved") {
+            followed.retain(|f| {
+                if !listed.iter().any(|u| u["id"] == f.to.as_str()) {
+                    return true;
+                }
+                if let Some(value) = rekeyed.shift_remove(&f.to) {
+                    let reason = format!("it now answers {}, which has another saved answer", f.to);
+                    warnings.push(format!(
+                        "saved answer {} ({}): {reason}; left open",
+                        f.from,
+                        crate::choices::short_repr(&value, 6)
+                    ));
+                    listed.push(json!({
+                        "id": f.from, "feature": null, "answer": value, "reason": reason,
+                    }));
+                }
+                false
+            });
+        }
+        rename_no_pmi(&mut rekeyed, &followed);
         let stored = crate::feature_table::storable(&rekeyed);
         resume.insert("answers".into(), Value::Object(rekeyed));
         if !followed.is_empty() {
-            let pairs = followed.iter().map(|f| json!([f.from, f.to])).collect();
+            let mut pairs = resume
+                .get("followed")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            pairs.extend(followed.iter().map(|f| json!([f.from, f.to])));
             resume.insert("followed".into(), Value::Array(pairs));
         }
         analysis.insert("resume".into(), Value::Object(resume));
@@ -969,4 +1036,24 @@ pub fn mesh_file(step: &Path, part: Option<usize>) -> Result<Value> {
 /// {at, out, clear}}` (see `anchors`), the reach scaled by the part's exact diagonal.
 pub fn anchors(loaded: &LoadedPart, groups: &[Vec<usize>]) -> Map<String, Value> {
     anchors::anchors(loaded, groups, anchors::diagonal(loaded))
+}
+
+fn rename_no_pmi(answers: &mut Map<String, Value>, followed: &[rules::Followed]) {
+    if followed.is_empty() {
+        return;
+    }
+    if let Some(ids) = answers
+        .get_mut(crate::answer_file::META)
+        .and_then(Value::as_object_mut)
+        .and_then(|m| m.get_mut(crate::feature_table::NO_PMI))
+        .and_then(Value::as_array_mut)
+    {
+        for entry in ids {
+            if let Some(cur) = entry.as_str()
+                && let Some(f) = followed.iter().find(|f| f.from == cur)
+            {
+                *entry = Value::String(f.to.clone());
+            }
+        }
+    }
 }

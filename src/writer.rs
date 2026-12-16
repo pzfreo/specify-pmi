@@ -1309,10 +1309,12 @@ fn write_verified(
     // part) is only a general tolerance the intent replaces.
     let mut bookkeeping = std::collections::BTreeMap::new();
     let mut cleaning = Vec::new();
-    for (loaded, intent, _) in jobs {
+    for &(loaded, intent, answers) in jobs {
         let part = loaded.binding.part;
         let resumed = resume::has_answers(loaded).map_err(|e| WriteError::Failed(e.to_string()))?;
-        if resumed && original.has_pmi(part) {
+        let has_saved = resumed
+            || (answers.is_some() && resume::stored_with_form(&original.doc).contains_key(&part));
+        if has_saved && original.has_pmi(part) {
             scoped.push(part);
             cleaning.push(part);
             let before = &original.read.parts[part];
@@ -1465,9 +1467,13 @@ fn write_verified(
                 lines.written.push(format!("BOM {key} {value}"));
             }
         }
-        let payload = match answers {
-            Some(answers) => {
-                let mut saved = answers.clone();
+        let preserve_without_answers = answers.is_none()
+            && (mode == Mode::Replace || cleaning.contains(&loaded.binding.part))
+            && resume::stored_with_form(&original.doc).contains_key(&loaded.binding.part);
+        let empty_answers = Map::new();
+        let payload = match answers.or_else(|| preserve_without_answers.then_some(&empty_answers)) {
+            Some(given_answers) => {
+                let mut saved = given_answers.clone();
                 saved.remove(crate::answer_file::META);
                 saved.remove(crate::characteristics::CARRY);
                 saved.remove(crate::bom::CARRY);
@@ -1476,8 +1482,9 @@ fn write_verified(
                 // What the file stored already stays unless answered anew: leaving an answer
                 // out removes nothing.
                 // Read as resuming reads them (matched to today's features).
-                let mut kept: Map<String, Json> = resume::answers_for(loaded)
-                    .map_err(failed)?
+                let (old_answers, mut held) =
+                    resume::write_state_for(loaded, &original.doc).map_err(failed)?;
+                let mut kept: Map<String, Json> = old_answers
                     .as_ref()
                     .map(|old| {
                         crate::feature_table::storable(old)
@@ -1533,25 +1540,50 @@ fn write_verified(
                     })
                     .map(|(id, _)| Json::from(id.as_str()))
                     .collect();
+                let saved_input = saved;
                 let saved = kept;
-                let mut payload = resume::payload(loaded, &saved).map_err(failed)?;
-                if !no_pmi.is_empty() {
-                    payload[crate::feature_table::NO_PMI] = Json::Array(no_pmi);
+                held.retain(|u| !saved_input.contains_key(&u.id));
+                if !held.is_empty()
+                    && !saved_input.is_empty()
+                    && let Ok(analysis) = crate::api::analyse(loaded)
+                {
+                    let answered_set: std::collections::BTreeSet<String> =
+                        saved_input.keys().cloned().collect();
+                    held.retain(|u| {
+                        !crate::rules::unresolved_id_resolved_by(
+                            &analysis,
+                            &u.id,
+                            &answered_set,
+                            &saved_input,
+                        )
+                    });
                 }
                 // Carry blocks on questions not asked now (#126) are kept beside the answers,
                 // never inside them: older builds refuse `_specify` among answers.
-                let blocks = crate::answer_file::unresolved(answers);
-                if !blocks.is_empty() {
-                    payload[resume::UNRESOLVED] = Json::Object(blocks);
+                let blocks = match answers {
+                    Some(a) => crate::answer_file::unresolved(a),
+                    None => old_answers
+                        .as_ref()
+                        .map(crate::answer_file::unresolved)
+                        .unwrap_or_default(),
+                };
+                if answers.is_none() && saved.is_empty() && held.is_empty() && blocks.is_empty() {
+                    None
+                } else {
+                    let mut payload = resume::payload(loaded, &saved).map_err(failed)?;
+                    resume::write_held_to_payload(&mut payload, &held);
+                    if !no_pmi.is_empty() {
+                        payload[crate::feature_table::NO_PMI] = Json::Array(no_pmi);
+                    }
+                    if !blocks.is_empty() {
+                        payload[resume::UNRESOLVED] = Json::Object(blocks);
+                    }
+                    payload["pmi_scope"] = Json::String(PMI_PROVENANCE.into());
+                    pmi.attributes.push(resume::attribute_set(&payload));
+                    Some(payload)
                 }
-                // The payload Specify writes now is the one to read when the file also holds an
-                // older one it cannot replace (another tool's unmarked copy): `pmi_scope` marks
-                // it, on every save, so that saves stay byte-stable.
-                payload["pmi_scope"] = Json::String(PMI_PROVENANCE.into());
-                pmi.attributes.push(resume::attribute_set(&payload));
-                Some(payload)
             }
-            _ => None,
+            None => None,
         };
         pmi.attributes.extend_from_slice(extra);
         crate::characteristics::allocate(

@@ -54,10 +54,19 @@ fn is_hole_or_diameter(id: &str) -> bool {
     id.starts_with("hole.function:") || id.starts_with("diameter.fit:")
 }
 
+fn saved_unresolved(question: &Value) -> bool {
+    question.get("default").is_none_or(Value::is_null)
+        && question["reason"]
+            .as_str()
+            .is_some_and(|r| r.starts_with("saved answer ") || r.starts_with("carried answer "))
+}
+
 /// A question's default as the editor applies it: ± locating where Specify's own is position
 /// tolerances. `question` is a presented question (`api::review`'s `questions`).
 pub fn editor_default(question: &Value) -> Value {
-    if question["id"] == LOCATING {
+    if saved_unresolved(question) {
+        Value::Null
+    } else if question["id"] == LOCATING && !question["default"].is_null() {
         Value::String(PLUS_MINUS.into())
     } else {
         question.get("default").cloned().unwrap_or(Value::Null)
@@ -74,11 +83,16 @@ pub fn default_path_answers(
         let Some(id) = question["id"].as_str() else {
             continue;
         };
-        if answers.contains_key(id) || crate::answer_file::blocked(answers, id) {
+        if answers.contains_key(id)
+            || crate::answer_file::blocked(answers, id)
+            || saved_unresolved(question)
+        {
             continue;
         }
         if id == LOCATING {
-            added.insert(id.into(), editor_default(question));
+            if !question["default"].is_null() {
+                added.insert(id.into(), editor_default(question));
+            }
         } else if id.starts_with("hole.function:") && question["default"].is_null() {
             // A hole with no default is one whose "general" Save cannot write (no dimensions
             // planned): it stays open.

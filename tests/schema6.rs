@@ -615,7 +615,10 @@ fn published_body_level_frames_reconstruct_the_physical_supports() {
 fn published_profile_bounds_measure_the_body_in_their_stated_basis() {
     for (case, count) in [
         ("corpus/cadgenbench/threaded_connector_109", 10),
-        ("corpus/cadgenbench_inputs/cgb217", 4),
+        // Five since quiddity 0.7.3-rc.1: its corrected face areas (#726) read faces
+        // 321.330.332.334.336.338.340.342 as a turned step, not a boss, as quiddity's evidence
+        // already said; the turned step publishes a profile (Paul accepted the correction).
+        ("corpus/cadgenbench_inputs/cgb217", 5),
     ] {
         let Some(path) = common::case(case).input() else {
             continue;

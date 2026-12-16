@@ -22,6 +22,32 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 
 ### Changed
 
+- **quiddity and haecceity 0.7.3-rc.2** (from 0.7.2). Face areas a part's STEP integrated on a
+  neighbouring face's master pcurve are corrected (quiddity #726), and centroids and body volumes
+  move with them. serde_json 1.0.157 (RUSTSEC-2026-0649, -0650, -0659) and serde 1.0.230.
+  Files saved by an earlier Specify (0.4.0 and later were checked):
+  - **Some parts ask for their saved answers again.** Where the corrections change a part's faces or
+    volume (in the corpus: cgb202, cgb203, cgb217, cgb243, linkrods and both CTC-05 files), quiddity
+    reports the part as changed. Specify cannot tell that from a real edit, so it applies none of
+    the answers kept only in the saved record. These have to be given again: every "none" (such as
+    no coating, no heat treatment, no notes, no flatness or runout) and every suggestion that was
+    turned down. What the file states as PMI still stands and is not asked again. Nothing is lost:
+    `resume_warning` says so, each saved answer is listed by ID and value in `resume.unresolved`, an
+    edit-list save names them, and they stay in the file until their question is answered. No
+    accept-all path fills such a question, so "Ra 3.2" turned down on cgb203 is not written.
+  - Where matching hole patterns or turned diameters share a row and quiddity now lists another
+    member first, the row's ID changes (in the corpus: FTC-10 and both CTC-04 files). A saved
+    answer on a member now moves to the shared row (`resume.followed`) when a unique question
+    matches by `Question.parts` and kind, so on CTC-04 rd positions turned down on twin rows stay
+    `decided_none`. When multiple questions match or saved answers collide, none is guessed: each is
+    listed in `resume.unresolved`, kept in the file across saves with a warning until answered, and
+    blocked from auto-accepting suggestions under both its old ID and its new one.
+  - A saved answer whose question is no longer asked is still not stored again (#126). An edit-list
+    save now names each one in its warnings, "general" included.
+
+- **WASM size ceiling raised to 25 MiB** (26,214,400 bytes, from 20,000,000). With quiddity
+  0.7.3-rc.1 the optimized WASM measures 20,043,206 bytes in CI, 306,655 more than before it.
+
 - **Built on quiddity and haecceity 0.7.2**. What changes in Specify's output:
   - **Revisions pair by what survived** (quiddity#427). A revision changed nearly everywhere is aligned from what survived it (cylinder axes, a hole pattern's axis) before its features are paired. A plate made 2 mm thicker now pairs its 9 holes one to one ("✅ 9 holes changed": depth 10 → 12) and its only PMI edit is the thickness; before, its holes were "still there, but alike" and could not be paired. A face pushed out 5 mm is reported `adapted` (was `moved`), its 5 mm offset kept. A requirement follows its faces to their new numbers (the 22 on `plate_removed`: #6 → #4).
   - **Callouts are drawn at one text height per part** (quiddity#430). Feature control frames and datum flags were drawn at 5/6 of it and are now 20% larger; a long thread or knurl callout is no longer shrunk to fit, and is broken after each "; " if it would not fit.

@@ -272,8 +272,10 @@ setting aside answers by a list of answer kinds. The result is `resume::Resumed`
   a unique same-family feature containing their saved faces (`migrated` lists old/new IDs),
   exactly as on reopening a STEP (docs/design.md, "Saved answers across kernel upgrades").
   On reopening a STEP whose stored answers do not match the part and cannot be recovered,
-  `analysis.resume_warning` and `review().problems` (`code: "saved_answers_not_reused"`) report
-  that the saved answers were not reused rather than dropping them silently.
+  `analysis.resume.answers` is `{}`, every saved answer is listed in `analysis.resume.unresolved`
+  (and kept in the file across saves until answered again, blocking `acceptDefaults`, `settle` and
+  `accept_suggestions`), and `analysis.resume_warning` plus `review().problems`
+  (`code: "saved_answers_not_reused"`) report that the saved answers were not reused.
 - Without evidence (a project saved before it kept evidence), the answers are trusted by
   ID: a feature answer is kept when the part has a feature with that ID, a datum when its
   faces exist on the part, and the rest are in `unresolved`. `unverified` says the match was
@@ -378,7 +380,7 @@ on 2026-10-16:
 | Raw, optimized | 10,197,823 | 9.73 |
 | gzip, level 9 | 3,157,943 | 3.01 |
 | Brotli, quality 11 | 2,148,100 | 2.05 |
-| Raw ceiling | 20,000,000 | 19.07 |
+| Raw ceiling | 26,214,400 | 25.00 |
 
 These measure `specify_pmi_wasm_bg.wasm`, excluding the small JS/TypeScript/metadata files.
 CI and releases print current measurements and the remaining size headroom; sizes can change
@@ -474,6 +476,8 @@ On 2026-11-24 it was raised to 18,000,000 bytes, approved by Paul, at 0.3.0-rc.2
 measured 16,988,345 bytes on Linux CI (11,655 under).
 On 2026-11-27 it was raised to 20,000,000 bytes, approved by Paul, for Quiddity 0.6.0 and the
 Save read cache, which together measured 17,923,913 bytes (76,087 under).
+On 2026-12-15 Paul raised it to 26,214,400 bytes (25 MiB), when quiddity 0.7.3-rc.1 (PR #456)
+measured 20,043,206 bytes in CI (43,206 over).
 Raising it requires a deliberate, reviewed JSON edit; the size checker never
 updates the budget automatically. When rebaselining, record the three measurements and
 tool versions together and explain the increase in the changelog.

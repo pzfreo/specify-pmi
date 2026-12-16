@@ -97,12 +97,19 @@ pub fn problems(analysis: &Value, answers: &Map<String, Value>) -> Result<Vec<Va
         diagnostic["code"] = Value::from("dimensions_not_planned");
         out.push(diagnostic);
     }
+    let answered: std::collections::BTreeSet<String> = answers
+        .keys()
+        .filter(|k| !k.starts_with('_'))
+        .cloned()
+        .collect();
     for saved in analysis["resume"]["unresolved"]
         .as_array()
         .into_iter()
         .flatten()
     {
-        if let (Some(id), Some(reason)) = (saved["id"].as_str(), saved["reason"].as_str()) {
+        if let (Some(id), Some(reason)) = (saved["id"].as_str(), saved["reason"].as_str())
+            && !crate::rules::unresolved_id_resolved_by(analysis, id, &answered, answers)
+        {
             let mut diagnostic = problem(
                 "warning",
                 format!("Saved answer {id}: {reason}; review the open questions."),

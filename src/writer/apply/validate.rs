@@ -149,6 +149,7 @@ pub(super) fn answers_refused(
         let suggestion = table
             .row(id)
             .and_then(|r| r.suggestion.clone())
+            .filter(|v| !v.is_null())
             .or_else(|| choices_asked.get(id).cloned().flatten())
             .or_else(|| dependent.get(id).cloned().flatten());
         if let Some(s) = suggestion {
@@ -543,12 +544,23 @@ pub(super) fn validated(
             .cloned()
             .unwrap_or_default(),
     };
-    let done = already_removed(loaded, &mut list, &state);
+    let done = already_removed(loaded, &mut list, &state, analysis);
     let mut outcome = edits::validate(&list, &state);
     outcome.failures.extend(cited);
     outcome.entries += same.len() + done.len();
     outcome.unchanged.extend(same);
     outcome.unchanged.extend(done);
+    outcome.unchanged.retain(|entry| {
+        !["fill", "change", "none", "clear"]
+            .iter()
+            .find_map(|s| {
+                entry
+                    .strip_prefix(s)?
+                    .strip_prefix("[\"")?
+                    .strip_suffix("\"]")
+            })
+            .is_some_and(|id| crate::rules::settles_unresolved(analysis, id))
+    });
     // A 0.2 answers file carries its face evidence: one saved on another revision of the part
     // is refused, as 0.2's write refused it ("stale answers").
     if let Some(answers) = &list.answers_file
