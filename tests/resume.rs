@@ -3261,7 +3261,8 @@ fn clearing_a_location_answer_without_a_row_brings_location_suggestions_back() {
 }
 
 /// The same in a file whose answers are in Python's old form, which only a newly written record
-/// replaces: clearing the last answer there takes it out too.
+/// replaces: clearing the last answer there takes it out too, also where another
+/// representation shares the old record's item, which then stays but is not read.
 #[test]
 fn clearing_the_last_answer_of_an_old_python_record_takes_it_out() {
     let id = "length:planes:1-21";
@@ -3273,15 +3274,23 @@ fn clearing_the_last_answer_of_an_old_python_record_takes_it_out() {
     let payload = json!({
         "schema": 1, "part": 0, "face_count": 22, "faces": "stale", "answers": {id: "none"},
     });
-    let part =
-        specify_pmi::part::load_bytes("old.step", with_payload_bytes(&written.bytes, &payload))
-            .unwrap();
-    let a = specify_pmi::api::analyse(&part).unwrap();
-    assert!(unresolved_map(&a).contains_key(id));
+    let own = with_payload_bytes(&written.bytes, &payload);
+    let text = String::from_utf8(own.clone()).unwrap();
+    let end = text.rfind("ENDSEC;").unwrap();
+    let shared = format!(
+        "{}#1321=REPRESENTATION('archive',(#1317),#1017);\n{}",
+        &text[..end],
+        &text[end..]
+    );
+    for bytes in [own, shared.into_bytes()] {
+        let part = specify_pmi::part::load_bytes("old.step", bytes).unwrap();
+        let a = specify_pmi::api::analyse(&part).unwrap();
+        assert!(unresolved_map(&a).contains_key(id));
 
-    let cleared = common::apply_edits(&part, json!({"clear": [id]}));
-    let back = specify_pmi::part::load_bytes("old.step", cleared.bytes).unwrap();
-    let a = specify_pmi::api::analyse(&back).unwrap();
-    assert!(a["resume"].get("unresolved").is_none(), "{}", a["resume"]);
-    assert!(a["resume_warning"].is_null(), "{}", a["resume_warning"]);
+        let cleared = common::apply_edits(&part, json!({"clear": [id]}));
+        let back = specify_pmi::part::load_bytes("old.step", cleared.bytes).unwrap();
+        let a = specify_pmi::api::analyse(&back).unwrap();
+        assert!(a["resume"].get("unresolved").is_none(), "{}", a["resume"]);
+        assert!(a["resume_warning"].is_null(), "{}", a["resume_warning"]);
+    }
 }

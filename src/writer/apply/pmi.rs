@@ -1070,7 +1070,7 @@ pub(super) fn prepared(
         if !no_pmi.is_empty() {
             payload[crate::feature_table::NO_PMI] = Json::Array(no_pmi);
         }
-        if unmarked_answers || preserved_mismatched_answers {
+        if unmarked_answers || preserved_mismatched_answers || clears_python_record {
             payload["pmi_scope"] = Json::String(crate::writer::PMI_PROVENANCE.into());
         }
         pmi.attributes.push(crate::resume::attribute_set(&payload));
