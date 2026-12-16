@@ -22,7 +22,7 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 
 ### Changed
 
-- **quiddity and haecceity 0.7.3-rc.2** (from 0.7.2). Face areas a part's STEP integrated on a
+- **quiddity and haecceity 0.7.3** (from 0.7.2). Face areas a part's STEP integrated on a
   neighbouring face's master pcurve are corrected (quiddity #726), and centroids and body volumes
   move with them. serde_json 1.0.157 (RUSTSEC-2026-0649, -0650, -0659) and serde 1.0.230.
   Files saved by an earlier Specify (0.4.0 and later were checked):
