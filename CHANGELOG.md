@@ -6,6 +6,23 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 
 ## Unreleased
 
+## 0.5.0 (2026-12-16)
+
+### Upgrading from 0.4.0
+
+- **Saved answers:** some parts ask for their "none" and turned-down answers again. Of 54 test parts
+  saved by 0.4.0, 8 do; the other 46 keep every answer. See "Some parts ask for their saved answers
+  again" below.
+- **Command line:** `specify-core` is removed; run `specify-pmi`. `diff` and `carry` give `decide`
+  where a face under a requirement changed, and `diff` where a requirement was removed (#408).
+- **JSON:** a `check` entry of `diff`'s report about a face has a `face` object and no `feature`.
+  `resume.unresolved` now also lists the answers not reused on a changed part, and
+  `resume.followed` the ones that moved to a shared row's new ID.
+- **Answer IDs:** a row shared by identical hole patterns or turned diameters can take another
+  member's ID; saved answers follow where exactly one question matches. `hole.general_sizes` is new.
+- **Rust:** `cli::alias_main`, `cli::ALIAS_NOTICE` and `existing::NOTE_KINDS` are removed.
+  `revision::Check` gains `face` and `part::LoadError::NoFaces` gains `more`.
+
 ### Added
 
 - **A toleranced centre distance between two holes** (#421). An added `distance` can be measured
@@ -27,8 +44,8 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
   move with them. serde_json 1.0.157 (RUSTSEC-2026-0649, -0650, -0659) and serde 1.0.230.
   Files saved by an earlier Specify (0.4.0 and later were checked):
   - **Some parts ask for their saved answers again.** Where the corrections change a part's faces or
-    volume (in the corpus: cgb202, cgb203, cgb217, cgb243, linkrods and both CTC-05 files), quiddity
-    reports the part as changed. Specify cannot tell that from a real edit, so it applies none of
+    volume (in the corpus: cgb202, cgb203, cgb217, cgb243, linkrods, both
+    CTC-05 files and, saved by 0.4.0, 13975), quiddity reports the part as changed. Specify cannot tell that from a real edit, so it applies none of
     the answers kept only in the saved record. These have to be given again: every "none" (such as
     no coating, no heat treatment, no notes, no flatness or runout) and every suggestion that was
     turned down. What the file states as PMI still stands and is not asked again. Nothing is lost:
@@ -45,8 +62,8 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
   - A saved answer whose question is no longer asked is still not stored again (#126). An edit-list
     save now names each one in its warnings, "general" included.
 
-- **WASM size ceiling raised to 25 MiB** (26,214,400 bytes, from 20,000,000). With quiddity
-  0.7.3-rc.1 the optimized WASM measures 20,043,206 bytes in CI, 306,655 more than before it.
+- **WASM size ceiling raised to 25 MiB** (26,214,400 bytes, from 20,000,000). The optimized WASM is
+  about 20.1 MB.
 
 - **Built on quiddity and haecceity 0.7.2**. What changes in Specify's output:
   - **Revisions pair by what survived** (quiddity#427). A revision changed nearly everywhere is aligned from what survived it (cylinder axes, a hole pattern's axis) before its features are paired. A plate made 2 mm thicker now pairs its 9 holes one to one ("✅ 9 holes changed": depth 10 → 12) and its only PMI edit is the thickness; before, its holes were "still there, but alike" and could not be paired. A face pushed out 5 mm is reported `adapted` (was `moved`), its 5 mm offset kept. A requirement follows its faces to their new numbers (the 22 on `plate_removed`: #6 → #4).
@@ -89,7 +106,7 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 - **A requirement another tool tagged with a UUID can be removed** (#413). Real files carry UUID records as `V4_UUID_ATTRIBUTE` or `V5_UUID_ATTRIBUTE` naming a set of items (`UUID_SET_ITEM((#n))`); Specify recognised only the abstract `UUID_ATTRIBUTE` with a single reference. Removing one of Specify's own requirements that carried such a record was refused ("v5_uuid_attribute references removed"); the record now goes with the requirement. A record that also names items that stay is kept, and the removal is refused as before.
 - **A reopened file's balloons stand where they stood before Save, at the same size, whichever Specify saved it** (#389). The view takes each callout's role and text placement from haecceity's read-back of the file; before, it matched callouts by their strokes, which failed on a file saved under quiddity 0.7.0 and reopened under 0.7.1. Every layout, Save and read-back now keeps a clear space beside each callout's text start (quiddity#435), and the balloon is drawn in it, so balloons no longer move or shrink after Save and reopen.
 - **A note is read on faces only through a link the file states** (#393). The old text route's notes (a shape aspect named for its kind, linked to nothing) are no longer read from file order. Internal-thread notes in files saved by specify-core 0.2.x (Python) were written that way, so they are no longer read: such a hole reopens as a question (`tapped:M5` suggested), not as a stated thread.
-- **A file with no solid that carries PMI says so** (#457): "no shape with faces; " followed by haecceity's words that its PMI is readable without geometry. Before, it said only "no shape with faces".
+- **A file with no solid that carries PMI says so** (quiddity#457): "no shape with faces; " followed by haecceity's words that its PMI is readable without geometry. Before, it said only "no shape with faces".
 - **`carry` lists a copied tolerance on a feature that moved or changed size to check** (#412), as it does a row's requirement: a ⌭ on a boss going ⌀20 → ⌀26 was carried as ok.
 - **Balloons and fallback labels follow the drawn callouts' rules** (#390).
   - One balloon size for the part, from the callouts the Show menu draws: a hidden callout no longer sizes the balloons. Unticking "In the file" on the enclosure resized three balloons to the frames still drawn.
