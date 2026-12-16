@@ -11,9 +11,9 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 ### Upgrading from 0.4.0
 
 - **Saved answers:** some parts ask again for the answers that wrote no PMI ("none", turned-down
-  suggestions, choices such as how holes are located). Of 54 test parts
-  saved by 0.4.0, 8 list them for review; the other 46 reuse every answer. See "Some parts ask for their saved answers
-  again" below.
+  suggestions, choices such as how holes are located). Of 54 test parts saved by 0.4.0, 8 list them
+  for review; the other 46 reuse every answer. See "Some parts ask for their saved answers again"
+  below.
 - **Command line:** `specify-core` is removed; run `specify-pmi`. `diff` and `carry` give `decide`
   where a face under a requirement changed, and `diff` where a requirement was removed (#408).
 - **JSON:** a `check` entry of `diff`'s report about a face has a `face` object and no `feature`.
@@ -24,9 +24,6 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 - **Rust:** `cli::alias_main`, `cli::ALIAS_NOTICE` and `existing::NOTE_KINDS` are removed.
   `revision::Check` gains `face` and `part::LoadError::NoFaces` gains `more`.
 - **Python:** `specify_pmi.cli.run_alias` is removed.
-- **Known issue, new since 0.4.0:** a saved length answer whose row no longer exists on a changed part
-  stops suggestions for every length on it, and `clear` refuses its ID. Each length can still be
-  filled.
 
 ### Added
 
