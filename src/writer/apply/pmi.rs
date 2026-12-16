@@ -1049,7 +1049,13 @@ pub(super) fn prepared(
     if kept_record_is_read {
         held.clear();
     }
-    if !saved.is_empty() || unmarked_answers || !held.is_empty() {
+    // Python's own form of stored answers goes only when a record is written in its place, so a
+    // clear that leaves nothing to store writes an empty one.
+    let clears_python_record = !list.clear.is_empty()
+        && crate::resume::stored_with_form(&original.doc)
+            .get(&loaded.binding.part)
+            .is_some_and(|(_, attribute)| !attribute);
+    if !saved.is_empty() || unmarked_answers || !held.is_empty() || clears_python_record {
         let mut payload =
             crate::resume::payload(loaded, &saved).map_err(|e| whole(e.to_string()))?;
         crate::resume::write_held_to_payload(&mut payload, &held);

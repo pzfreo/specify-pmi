@@ -3192,8 +3192,8 @@ fn a_dropped_answer_is_named_when_a_newer_record_supersedes_the_kept_one() {
     );
 }
 
-/// A saved answer left without a row by an edit that renumbered the part's faces stops every
-/// suggestion of its kind, as any of them may be the one turned down. Clearing its ID takes it
+/// A saved answer left without a row by an edit that renumbered the part's faces can stop
+/// every suggestion of its kind, as any of them may be the one turned down. Clearing its ID takes it
 /// out of the file and brings the suggestions back; other listed answers stay.
 fn clearing_an_answer_without_a_row(kind: &str, other: &str, id: &str) {
     let revision = |name: &str| load(&common::fixtures().join("revisions").join(name), None);
@@ -3252,10 +3252,36 @@ fn clearing_an_answer_without_a_row(kind: &str, other: &str, id: &str) {
 
 #[test]
 fn clearing_a_length_answer_without_a_row_brings_length_suggestions_back() {
-    clearing_an_answer_without_a_row("length:", "location:", "length:planes:6-2");
+    clearing_an_answer_without_a_row("length:", "location:", "length:planes:2-6");
 }
 
 #[test]
 fn clearing_a_location_answer_without_a_row_brings_location_suggestions_back() {
     clearing_an_answer_without_a_row("location:", "length:", "location:holes:4-12");
+}
+
+/// The same in a file whose answers are in Python's old form, which only a newly written record
+/// replaces: clearing the last answer there takes it out too.
+#[test]
+fn clearing_the_last_answer_of_an_old_python_record_takes_it_out() {
+    let id = "length:planes:1-21";
+    let written = load(
+        &common::fixtures().join("oracle/parts/plate/written.step.gz"),
+        None,
+    )
+    .unwrap();
+    let payload = json!({
+        "schema": 1, "part": 0, "face_count": 22, "faces": "stale", "answers": {id: "none"},
+    });
+    let part =
+        specify_pmi::part::load_bytes("old.step", with_payload_bytes(&written.bytes, &payload))
+            .unwrap();
+    let a = specify_pmi::api::analyse(&part).unwrap();
+    assert!(unresolved_map(&a).contains_key(id));
+
+    let cleared = common::apply_edits(&part, json!({"clear": [id]}));
+    let back = specify_pmi::part::load_bytes("old.step", cleared.bytes).unwrap();
+    let a = specify_pmi::api::analyse(&back).unwrap();
+    assert!(a["resume"].get("unresolved").is_none(), "{}", a["resume"]);
+    assert!(a["resume_warning"].is_null(), "{}", a["resume_warning"]);
 }

@@ -320,8 +320,8 @@ says `Changed`, or a real geometry edit), no saved answer is applied (`resume.an
 `resume.unresolved` with its saved value and reason. Every entry in `resume.unresolved` stays in
 the STEP payload (`unreused` with `unreused_reasons`) across any save—and edit-list saves report
 each remaining one in `warnings`—until the user explicitly answers that question again (`fill`,
-`none`, `change` or `clear`), which clears its unresolved status in review and on disk. One with no row any more is taken out with
-`clear`; until then a length or location stops suggestions of its kind. Questions
+`none`, `change` or `clear`), which clears its unresolved status in review and on disk. One with no row any more is
+taken out with `clear`; until then a length or location can stop suggestions of its kind. Questions
 with an unanswered `resume.unresolved` entry offer no default (`default: null`, table
 `suggestion: null`, `attention: "required"`) and are skipped by every accept-all path
 (`--accept-defaults`, `with_all_defaults`, edit-list `accept_suggestions`, session approval, WASM
