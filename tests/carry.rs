@@ -1295,7 +1295,9 @@ fn carry_does_not_overwrite_listed_decisions_in_new_part_or_assembly() {
             "none": ["part.coating"],
         }),
     );
-    let new_bare = file("revisions/plate_thickened.new.step.gz").load(None).unwrap();
+    let new_bare = file("revisions/plate_thickened.new.step.gz")
+        .load(None)
+        .unwrap();
     let mut new_payload = resume::payload(&new_bare, &serde_json::Map::new()).unwrap();
     new_payload[resume::UNREUSED] = json!({
         "part.surface_finish": "none",
@@ -1304,7 +1306,11 @@ fn carry_does_not_overwrite_listed_decisions_in_new_part_or_assembly() {
     let new_part = of_bytes(embed_part_payload(&new_bare, &new_payload));
 
     let part_outcome = carried(&old_part, &new_part);
-    assert!(part_outcome.report.refused.is_empty(), "{:#?}", part_outcome.report);
+    assert!(
+        part_outcome.report.refused.is_empty(),
+        "{:#?}",
+        part_outcome.report
+    );
     assert_eq!(part_outcome.report.verdict(), "decide");
     let out_part = written(&part_outcome);
     let out_analysis = api::analyse(&out_part).unwrap();
@@ -1379,7 +1385,11 @@ fn carry_does_not_overwrite_listed_decisions_in_new_part_or_assembly() {
     let new_asm = of_bytes(embed_part_payload(&asm_part0, &asm_payload));
 
     let asm_outcome = carried(&of_bytes(old_asm.bytes), &new_asm);
-    assert!(asm_outcome.report.refused.is_empty(), "{:#?}", asm_outcome.report);
+    assert!(
+        asm_outcome.report.refused.is_empty(),
+        "{:#?}",
+        asm_outcome.report
+    );
     assert_eq!(asm_outcome.report.verdict(), "decide");
     let out_asm_part0 = of_bytes(asm_outcome.bytes.unwrap()).load(Some(0)).unwrap();
     let out_asm_analysis = api::analyse(&out_asm_part0).unwrap();
@@ -1409,6 +1419,9 @@ fn carry_does_not_overwrite_listed_decisions_in_new_part_or_assembly() {
                     asm_outcome.report.not_carried
                 )
             });
-        assert!(nc.reason.contains("'none'"), "assembly not_carried for {id}: {nc:?}");
+        assert!(
+            nc.reason.contains("'none'"),
+            "assembly not_carried for {id}: {nc:?}"
+        );
     }
 }

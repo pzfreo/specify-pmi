@@ -1778,7 +1778,10 @@ pub(crate) fn name_file_pmi(table: &mut FeatureTable, located: &[crate::characte
 /// `analysis` with the file's PMI set aside, so its questions are every feature-and-kind the
 /// part has (a stated feature is not asked, but keeps its row), and `answers` with the file's
 /// datums standing for their questions, so the controls are on the faces the file gives them.
-pub(crate) fn set_aside(analysis: &Value, answers: &Map<String, Value>) -> (Value, Map<String, Value>) {
+pub(crate) fn set_aside(
+    analysis: &Value,
+    answers: &Map<String, Value>,
+) -> (Value, Map<String, Value>) {
     let mut bare = analysis.clone();
     // A file datum stated by its plane (one set up by targets on several faces, NIST CTC-02's
     // B) keeps its plane, so the rules take its faces as that datum.

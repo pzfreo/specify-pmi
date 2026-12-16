@@ -740,7 +740,11 @@ fn browser_reports_saved_answers_not_reused_when_part_changed() {
     for (label, payload) in [("schema2", bad_s2), ("schema3", bad_s3)] {
         let session = Session::open("changed.step", &rewrite(&payload)).unwrap();
         let snapshot = session.snapshot();
-        assert_eq!(snapshot["analysis"]["resume"]["answers"], json!({}), "{label}");
+        assert_eq!(
+            snapshot["analysis"]["resume"]["answers"],
+            json!({}),
+            "{label}"
+        );
         assert_eq!(
             snapshot["analysis"]["resume"]["unresolved"]
                 .as_array()

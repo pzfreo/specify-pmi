@@ -1313,8 +1313,7 @@ fn write_verified(
         let part = loaded.binding.part;
         let resumed = resume::has_answers(loaded).map_err(|e| WriteError::Failed(e.to_string()))?;
         let has_saved = resumed
-            || (answers.is_some()
-                && resume::stored_with_form(&original.doc).contains_key(&part));
+            || (answers.is_some() && resume::stored_with_form(&original.doc).contains_key(&part));
         if has_saved && original.has_pmi(part) {
             scoped.push(part);
             cleaning.push(part);

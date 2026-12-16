@@ -938,7 +938,11 @@ fn ordinary_outcome_for_parsed(
 }
 
 fn map_in(payload: &Map<String, Value>, key: &str) -> Map<String, Value> {
-    payload.get(key).and_then(Value::as_object).cloned().unwrap_or_default()
+    payload
+        .get(key)
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default()
 }
 
 pub(crate) fn unresolved_item(
@@ -956,7 +960,10 @@ pub(crate) fn unresolved_item(
 }
 
 fn push_unique_unresolved(list: &mut Vec<UnresolvedAnswer>, item: UnresolvedAnswer) {
-    if !list.iter().any(|u| u.id == item.id && u.answer == item.answer) {
+    if !list
+        .iter()
+        .any(|u| u.id == item.id && u.answer == item.answer)
+    {
         list.push(item);
     }
 }
@@ -966,7 +973,10 @@ fn extend_unreused(resumed: &mut Resumed, payload: &Map<String, Value>) {
         "saved answer not reused earlier: it could not be bound to this part's faces";
     let reasons = map_in(payload, UNREUSED_REASONS);
     for (id, answer) in map_in(payload, UNREUSED) {
-        let reason = reasons.get(&id).and_then(Value::as_str).unwrap_or(DEFAULT_REASON);
+        let reason = reasons
+            .get(&id)
+            .and_then(Value::as_str)
+            .unwrap_or(DEFAULT_REASON);
         push_unique_unresolved(&mut resumed.unresolved, unresolved_item(id, answer, reason));
     }
     for item in payload
@@ -999,10 +1009,17 @@ fn extend_unreused(resumed: &mut Resumed, payload: &Map<String, Value>) {
 
 pub(crate) fn held_entries_for(loaded: &LoadedPart, analysis: &Value) -> Vec<UnresolvedAnswer> {
     let mut list = Vec::new();
-    for u in analysis["resume"]["unresolved"].as_array().into_iter().flatten() {
+    for u in analysis["resume"]["unresolved"]
+        .as_array()
+        .into_iter()
+        .flatten()
+    {
         if let Some(id) = u["id"].as_str() {
             let reason = u["reason"].as_str().unwrap_or(CHANGED_EACH);
-            push_unique_unresolved(&mut list, unresolved_item(id.into(), u["answer"].clone(), reason));
+            push_unique_unresolved(
+                &mut list,
+                unresolved_item(id.into(), u["answer"].clone(), reason),
+            );
         }
     }
     if list.is_empty()
@@ -1010,7 +1027,10 @@ pub(crate) fn held_entries_for(loaded: &LoadedPart, analysis: &Value) -> Vec<Unr
         && let Some(payload) = stored(&loaded.bytes).remove(&loaded.binding.part)
     {
         let mut r = all_unresolved(
-            payload.get("answers").and_then(Value::as_object).unwrap_or(&Map::new()),
+            payload
+                .get("answers")
+                .and_then(Value::as_object)
+                .unwrap_or(&Map::new()),
             CHANGED_EACH,
         );
         extend_unreused(&mut r, &payload);
@@ -1054,7 +1074,10 @@ pub(crate) type WriteState = (Option<Map<String, Value>>, Vec<UnresolvedAnswer>)
 
 /// Resumed answers (after twin and general-row matching) and unresolved entries on `loaded`
 /// for a whole-intent write.
-pub(crate) fn write_state_for(loaded: &LoadedPart, doc: &Document) -> Result<WriteState, FeatureError> {
+pub(crate) fn write_state_for(
+    loaded: &LoadedPart,
+    doc: &Document,
+) -> Result<WriteState, FeatureError> {
     if !stored_with_form(doc).contains_key(&loaded.binding.part) {
         return Ok((None, Vec::new()));
     }
@@ -1066,11 +1089,13 @@ pub(crate) fn write_state_for(loaded: &LoadedPart, doc: &Document) -> Result<Wri
             .flatten();
         return Ok((ans, held_entries_for(loaded, &analysis)));
     }
-    Ok(match outcome_for_parsed(loaded, Some(doc), &recognised(loaded, None)?)? {
-        Outcome::None => (None, Vec::new()),
-        Outcome::Resumed(r) => (Some(r.answers), r.unresolved),
-        Outcome::NotReused(_, r) => (None, r.unresolved),
-    })
+    Ok(
+        match outcome_for_parsed(loaded, Some(doc), &recognised(loaded, None)?)? {
+            Outcome::None => (None, Vec::new()),
+            Outcome::Resumed(r) => (Some(r.answers), r.unresolved),
+            Outcome::NotReused(_, r) => (None, r.unresolved),
+        },
+    )
 }
 
 /// Evidence kept beside external answers and embedded with stored answers in STEP.

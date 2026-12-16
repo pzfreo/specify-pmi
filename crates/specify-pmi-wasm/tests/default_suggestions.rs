@@ -662,8 +662,7 @@ fn wasm_accept_defaults_and_settle_skip_unresolved_saved_answers_until_filled() 
         if let Some(RawEntity::Simple {
             name, attributes, ..
         }) = doc.get(id)
-            && (name == "DESCRIPTIVE_REPRESENTATION_ITEM"
-                || name == "COMPOUND_REPRESENTATION_ITEM")
+            && (name == "DESCRIPTIVE_REPRESENTATION_ITEM" || name == "COMPOUND_REPRESENTATION_ITEM")
             && matches!(attributes.first(), Some(Attribute::String(s)) if s == specify_pmi::resume::NAME)
         {
             edit_doc.replace(
@@ -685,9 +684,15 @@ fn wasm_accept_defaults_and_settle_skip_unresolved_saved_answers_until_filled() 
 
     // 1. `accept_defaults` neither writes `"Ra 3.2"` nor overwrites `part.locating`:
     let accepted = accept_defaults(&session, &Map::new()).unwrap();
-    assert!(!accepted.contains_key("part.surface_finish"), "{accepted:?}");
+    assert!(
+        !accepted.contains_key("part.surface_finish"),
+        "{accepted:?}"
+    );
     assert!(!accepted.contains_key("part.locating"), "{accepted:?}");
-    assert!(accepted.contains_key("part.general_tolerance"), "{accepted:?}");
+    assert!(
+        accepted.contains_key("part.general_tolerance"),
+        "{accepted:?}"
+    );
 
     // 2. `settle` (default path) also leaves unresolved `part.locating` untouched:
     let settled = session

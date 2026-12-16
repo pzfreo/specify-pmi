@@ -810,11 +810,9 @@ fn cgb217_fingerprint_4_reads_changed_once_against_the_current_fingerprints() {
     payload["answers"] = saved.clone();
     payload["part"] = json!(0);
     payload["pmi_scope"] = json!(specify_pmi::writer::PMI_PROVENANCE);
-    let reopened = specify_pmi::part::load_bytes(
-        "cgb217-fp4.step",
-        embed_payload_bytes(&loaded, &payload),
-    )
-    .unwrap();
+    let reopened =
+        specify_pmi::part::load_bytes("cgb217-fp4.step", embed_payload_bytes(&loaded, &payload))
+            .unwrap();
     assert!(answers_for(&reopened).unwrap().is_none());
     let (analysis, warnings) = specify_pmi::api::analyse_reporting(&reopened).unwrap();
     assert_eq!(
@@ -1936,26 +1934,46 @@ fn ctc04_edit_list_save_and_reopen_preserves_unresolved_decisions_and_warns() {
     let listed = unresolved_map(&analysis);
     assert_eq!(listed.get(twin_a).map(|(v, _)| v), Some(&json!("none")));
     assert_eq!(listed.get(shared_row).map(|(v, _)| v), Some(&json!("0.5")));
-    assert!(open_warnings.iter().any(|w| w.contains(twin_a)), "{open_warnings:?}");
-    assert!(open_warnings.iter().any(|w| w.contains(shared_row)), "{open_warnings:?}");
+    assert!(
+        open_warnings.iter().any(|w| w.contains(twin_a)),
+        "{open_warnings:?}"
+    );
+    assert!(
+        open_warnings.iter().any(|w| w.contains(shared_row)),
+        "{open_warnings:?}"
+    );
 
     // Unrelated edit-list save warns about both unresolved answers and keeps both in the file.
-    let edited = common::apply_edits(&with_collision, json!({"fill": {"part.material": "6061-T6"}}));
+    let edited = common::apply_edits(
+        &with_collision,
+        json!({"fill": {"part.material": "6061-T6"}}),
+    );
     assert!(
         edited.report.warnings.iter().any(|w| w.contains(twin_a)),
         "missing warning for {twin_a}: {:?}",
         edited.report.warnings
     );
     assert!(
-        edited.report.warnings.iter().any(|w| w.contains(shared_row)),
+        edited
+            .report
+            .warnings
+            .iter()
+            .any(|w| w.contains(shared_row)),
         "missing warning for {shared_row}: {:?}",
         edited.report.warnings
     );
-    let reopened = specify_pmi::part::load_bytes("ctc04-after-unrelated.step", edited.bytes).unwrap();
+    let reopened =
+        specify_pmi::part::load_bytes("ctc04-after-unrelated.step", edited.bytes).unwrap();
     let (again, _) = specify_pmi::api::analyse_reporting(&reopened).unwrap();
     let listed_again = unresolved_map(&again);
-    assert_eq!(listed_again.get(twin_a).map(|(v, _)| v), Some(&json!("none")));
-    assert_eq!(listed_again.get(shared_row).map(|(v, _)| v), Some(&json!("0.5")));
+    assert_eq!(
+        listed_again.get(twin_a).map(|(v, _)| v),
+        Some(&json!("none"))
+    );
+    assert_eq!(
+        listed_again.get(shared_row).map(|(v, _)| v),
+        Some(&json!("0.5"))
+    );
 
     // Answering the shared question explicitly resolves the collision and removes both from unresolved.
     let resolved = common::apply_edits(&reopened, json!({"none": [shared_row]}));
@@ -1969,14 +1987,18 @@ fn ctc04_edit_list_save_and_reopen_preserves_unresolved_decisions_and_warns() {
         resolved.report.warnings
     );
     let final_part = specify_pmi::part::load_bytes("ctc04-resolved.step", resolved.bytes).unwrap();
-    let (final_analysis, final_warnings) = specify_pmi::api::analyse_reporting(&final_part).unwrap();
+    let (final_analysis, final_warnings) =
+        specify_pmi::api::analyse_reporting(&final_part).unwrap();
     assert!(
         final_analysis["resume"].get("unresolved").is_none(),
         "still unresolved after answering: {}",
         final_analysis["resume"]
     );
     assert!(final_warnings.is_empty(), "{final_warnings:?}");
-    assert_eq!(final_analysis["resume"]["answers"][shared_row], json!("none"));
+    assert_eq!(
+        final_analysis["resume"]["answers"][shared_row],
+        json!("none")
+    );
 }
 
 #[test]
@@ -2054,7 +2076,10 @@ fn cgb217_040_decisions_survive_in_file_across_saves_until_reanswered() {
     let (a3, _) = specify_pmi::api::analyse_reporting(&after_partial).unwrap();
     assert_eq!(a3["part"]["surface_finish"], json!("Ra 1.6"));
     let remaining = unresolved_map(&a3);
-    assert!(!remaining.contains_key("part.surface_finish"), "{remaining:?}");
+    assert!(
+        !remaining.contains_key("part.surface_finish"),
+        "{remaining:?}"
+    );
     assert_eq!(remaining.len(), expected.len() - 1, "{remaining:?}");
     for (id, val) in expected {
         if id != "part.surface_finish" {
@@ -2086,12 +2111,21 @@ fn accept_all_paths_do_not_write_unresolved_questions_under_old_or_new_id() {
     let (analysis, _) = specify_pmi::api::analyse_reporting(&part).unwrap();
 
     // 1. `rules::with_all_defaults` and `api::apply(..., true)` (`--accept-defaults`):
-    let given = json!({"part.material": "6061-T6"}).as_object().unwrap().clone();
+    let given = json!({"part.material": "6061-T6"})
+        .as_object()
+        .unwrap()
+        .clone();
     let defaults = specify_pmi::rules::with_all_defaults(&analysis, &given).unwrap();
-    assert!(!defaults.contains_key("part.surface_finish"), "{defaults:?}");
+    assert!(
+        !defaults.contains_key("part.surface_finish"),
+        "{defaults:?}"
+    );
     assert!(!defaults.contains_key(shared_new_id), "{defaults:?}");
     assert!(!defaults.contains_key(twin_a), "{defaults:?}");
-    assert!(defaults.contains_key("part.general_tolerance"), "{defaults:?}");
+    assert!(
+        defaults.contains_key("part.general_tolerance"),
+        "{defaults:?}"
+    );
 
     let intent = specify_pmi::api::apply(&analysis, &given, true).unwrap();
     assert!(
@@ -2100,9 +2134,10 @@ fn accept_all_paths_do_not_write_unresolved_questions_under_old_or_new_id() {
         intent.part
     );
     assert!(
-        !intent.requirements.iter().any(|r| {
-            r.get("question").and_then(Value::as_str) == Some(shared_new_id)
-        }),
+        !intent
+            .requirements
+            .iter()
+            .any(|r| { r.get("question").and_then(Value::as_str) == Some(shared_new_id) }),
         "accept_defaults wrote blocked twin position"
     );
 
@@ -2134,17 +2169,24 @@ fn accept_all_paths_do_not_write_unresolved_questions_under_old_or_new_id() {
         .iter()
         .find(|r| r["id"] == shared_new_id)
         .unwrap();
-    assert_eq!(shared_after["state"], "gap", "accept_suggestions wrote {shared_after}");
+    assert_eq!(
+        shared_after["state"], "gap",
+        "accept_suggestions wrote {shared_after}"
+    );
     let still_listed = unresolved_map(&a_bulk);
     assert!(still_listed.contains_key("part.surface_finish"));
     assert!(still_listed.contains_key(twin_a));
 
     // Passing the old ID in `accept_suggestions` is refused and writes nothing.
-    let old_id_list = specify_pmi::edits::parse_value(json!({"accept_suggestions": [twin_a]})).unwrap();
+    let old_id_list =
+        specify_pmi::edits::parse_value(json!({"accept_suggestions": [twin_a]})).unwrap();
     assert!(specify_pmi::writer::apply::apply(&part, &old_id_list).is_err());
 
     // 3. `session::Session` (`with_approved` and `save_edits` with `accept_suggestions`):
-    let approved = json!({"part.surface_finish": "Ra 3.2"}).as_object().unwrap().clone();
+    let approved = json!({"part.surface_finish": "Ra 3.2"})
+        .as_object()
+        .unwrap()
+        .clone();
     assert!(specify_pmi::session::with_approved(&analysis, &given, 0, &approved).is_err());
     let shared = std::sync::Arc::new(std::sync::Mutex::new(
         specify_pmi::session::Session::open(
@@ -2282,7 +2324,11 @@ fn ambiguous_and_colliding_twin_answers_are_kept_and_listed_never_guessed() {
         }
         let listed = unresolved_map(&analysis);
         for (k, v) in answers.as_object().unwrap() {
-            assert_eq!(listed.get(k).map(|(got, _)| got), Some(v), "missing {k} in {listed:?}");
+            assert_eq!(
+                listed.get(k).map(|(got, _)| got),
+                Some(v),
+                "missing {k} in {listed:?}"
+            );
         }
         let row = analysis["table"]["rows"]
             .as_array()
@@ -2291,7 +2337,10 @@ fn ambiguous_and_colliding_twin_answers_are_kept_and_listed_never_guessed() {
             .find(|r| r["id"] == shared_row)
             .unwrap();
         assert_eq!(row["state"], "gap", "{row}");
-        assert!(row["suggestion"].is_null(), "blocked twin still suggested: {row}");
+        assert!(
+            row["suggestion"].is_null(),
+            "blocked twin still suggested: {row}"
+        );
     }
 }
 
@@ -2384,9 +2433,11 @@ fn whole_intent_save_reanswering_moved_twin_drops_old_id_and_none_answers_keeps_
         "part.coating": "None (as machined)",
     });
     let payload = resume::payload(&ctc04, saved.as_object().unwrap()).unwrap();
-    let with_twin =
-        specify_pmi::part::load_bytes("ctc04-twin-whole.step", embed_payload_bytes(&ctc04, &payload))
-            .unwrap();
+    let with_twin = specify_pmi::part::load_bytes(
+        "ctc04-twin-whole.step",
+        embed_payload_bytes(&ctc04, &payload),
+    )
+    .unwrap();
     let a = specify_pmi::api::analyse(&with_twin).unwrap();
     assert_eq!(a["resume"]["answers"][shared_row], json!("none"));
 
@@ -2394,8 +2445,7 @@ fn whole_intent_save_reanswering_moved_twin_drops_old_id_and_none_answers_keeps_
     given.insert("part.material".into(), json!("6061-T6"));
     given.insert(shared_row.into(), json!("0.2"));
     let intent = apply(&a, Value::Object(given.clone()));
-    let (bytes, _) =
-        specify_pmi::writer::write_bytes(&with_twin, &intent, Some(&given)).unwrap();
+    let (bytes, _) = specify_pmi::writer::write_bytes(&with_twin, &intent, Some(&given)).unwrap();
     let raw_payload = stored(&bytes).remove(&0).unwrap();
     assert!(
         raw_payload["answers"].get(twin_a).is_none(),
@@ -2455,9 +2505,11 @@ fn whole_intent_save_reanswering_moved_twin_drops_old_id_and_none_answers_keeps_
     );
 
     // Also when the part already has Specify PMI and a marked verified payload (`cleaning` path):
-    let saved_verified = common::apply_edits(&after_none, json!({"fill": {"part.edges": "Deburr only"}}));
+    let saved_verified =
+        common::apply_edits(&after_none, json!({"fill": {"part.edges": "Deburr only"}}));
     let verified_with_unreused =
-        specify_pmi::part::load_bytes("thick-verified-unreused.step", saved_verified.bytes).unwrap();
+        specify_pmi::part::load_bytes("thick-verified-unreused.step", saved_verified.bytes)
+            .unwrap();
     let a_ver = specify_pmi::api::analyse(&verified_with_unreused).unwrap();
     let mut add_tol = Map::new();
     add_tol.insert("part.material".into(), json!("6061-T6"));
@@ -2523,7 +2575,11 @@ fn twin_row_no_pmi_general_location_keeps_mark_when_id_moves() {
     let reopened =
         specify_pmi::part::load_bytes("ctc04-twin-no-pmi-saved.step", edited.bytes).unwrap();
     let (again, again_warnings) = specify_pmi::api::analyse_reporting(&reopened).unwrap();
-    assert!(again["resume"].get("dropped_answers").is_none(), "{}", again["resume"]);
+    assert!(
+        again["resume"].get("dropped_answers").is_none(),
+        "{}",
+        again["resume"]
+    );
     assert!(again_warnings.is_empty(), "{again_warnings:?}");
     assert_eq!(again["resume"]["answers"][new_loc], json!("general"));
 }
@@ -2540,7 +2596,12 @@ fn answering_feature_with_contained_face_numbers_does_not_clear_listed_answer() 
         .as_array()
         .unwrap()
         .iter()
-        .find(|f| f["id"].as_str().unwrap_or_default().starts_with("hole_patterns."))
+        .find(|f| {
+            f["id"]
+                .as_str()
+                .unwrap_or_default()
+                .starts_with("hole_patterns.")
+        })
         .unwrap();
     let pattern_id = pattern["id"].as_str().unwrap().to_string();
     let pattern_prefix = pattern_id.rsplit_once(':').unwrap().0;
@@ -2551,10 +2612,7 @@ fn answering_feature_with_contained_face_numbers_does_not_clear_listed_answer() 
         .iter()
         .map(|v| v.as_u64().unwrap())
         .collect();
-    let subset_pattern_id = format!(
-        "{pattern_prefix}:{}.{}",
-        pattern_faces[0], pattern_faces[1]
-    );
+    let subset_pattern_id = format!("{pattern_prefix}:{}.{}", pattern_faces[0], pattern_faces[1]);
     let q_pattern = format!("hole.function:{pattern_id}");
     let q_member = format!("hole.function:{member_id}");
     let q_subset = format!("hole.function:{subset_pattern_id}");
@@ -2605,8 +2663,14 @@ fn answering_feature_with_contained_face_numbers_does_not_clear_listed_answer() 
         .filter(|p| p["code"] == "saved_answer_unresolved")
         .filter_map(|p| p["about"].as_str())
         .collect();
-    assert!(problem_questions.contains(&q_member.as_str()), "{problem_questions:?}");
-    assert!(problem_questions.contains(&q_subset.as_str()), "{problem_questions:?}");
+    assert!(
+        problem_questions.contains(&q_member.as_str()),
+        "{problem_questions:?}"
+    );
+    assert!(
+        problem_questions.contains(&q_subset.as_str()),
+        "{problem_questions:?}"
+    );
 
     // 2. Save an unrelated edit so `resume_warning` is removed, then answer `q_pattern`: neither
     // listed answer may be cleared!
@@ -2622,7 +2686,10 @@ fn answering_feature_with_contained_face_numbers_does_not_clear_listed_answer() 
         .find(|r| r["id"] == q_pattern)
         .unwrap()["suggestion"]
         .clone();
-    assert!(!pattern_default.is_null(), "q_pattern should not be blocked by contained faces");
+    assert!(
+        !pattern_default.is_null(),
+        "q_pattern should not be blocked by contained faces"
+    );
     let saved2 = common::apply_edits(&after1, json!({"fill": {&q_pattern: pattern_default}}));
     let after2 = specify_pmi::part::load_bytes("corners-saved2.step", saved2.bytes).unwrap();
     let (a2, _) = specify_pmi::api::analyse_reporting(&after2).unwrap();
@@ -2704,7 +2771,10 @@ fn accept_all_skips_listed_general_rows_across_moved_or_uncertain_faces() {
         .iter()
         .find(|r| r["id"] == "length:planes:8-10")
         .unwrap();
-    assert_eq!(row_8_10["state"], "gap", "accept_suggestions wrote {row_8_10}");
+    assert_eq!(
+        row_8_10["state"], "gap",
+        "accept_suggestions wrote {row_8_10}"
+    );
     assert!(unresolved_map(&a_after).contains_key("length:planes:0-8"));
 
     // 2. `location:` row whose new id has different reference plane faces (`location:holes:0-7`
@@ -2766,7 +2836,10 @@ fn clearing_or_reanswering_moved_or_same_value_row_settles_listed_and_marks_chan
     // 1. Clearing the moved row by its current ID settles `twin_a` and reports a change, not unchanged.
     let clear_list = specify_pmi::edits::parse_value(json!({"clear": [shared_row]})).unwrap();
     let cleared = specify_pmi::writer::apply::apply(&with_moved, &clear_list).unwrap();
-    assert!(!cleared.unchanged, "clear of listed moved row reported unchanged");
+    assert!(
+        !cleared.unchanged,
+        "clear of listed moved row reported unchanged"
+    );
     assert!(
         cleared.outcome.unchanged.is_empty(),
         "clear reported in outcome.unchanged: {:?}",
@@ -2803,8 +2876,7 @@ fn clearing_or_reanswering_moved_or_same_value_row_settles_listed_and_marks_chan
     .unwrap();
     let direct_clear =
         specify_pmi::edits::parse_value(json!({"clear": ["part.surface_finish"]})).unwrap();
-    let applied_direct =
-        specify_pmi::writer::apply::apply(&plate_listed, &direct_clear).unwrap();
+    let applied_direct = specify_pmi::writer::apply::apply(&plate_listed, &direct_clear).unwrap();
     assert!(!applied_direct.unchanged);
     assert!(
         applied_direct.outcome.unchanged.is_empty(),
@@ -2820,7 +2892,8 @@ fn clearing_or_reanswering_moved_or_same_value_row_settles_listed_and_marks_chan
     );
 
     // 4. Re-answering with the same value already stated in the file's PMI settles a listed answer.
-    let plate_stated_raw = common::apply_edits(&plate, json!({"fill": {"part.surface_finish": "Ra 3.2"}}));
+    let plate_stated_raw =
+        common::apply_edits(&plate, json!({"fill": {"part.surface_finish": "Ra 3.2"}}));
     let plate_stated =
         specify_pmi::part::load_bytes("plate-stated.step", plate_stated_raw.bytes).unwrap();
     let mut stated_payload = resume::payload(&plate_stated, &Map::new()).unwrap();

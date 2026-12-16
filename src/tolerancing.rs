@@ -56,9 +56,9 @@ fn is_hole_or_diameter(id: &str) -> bool {
 
 fn saved_unresolved(question: &Value) -> bool {
     question.get("default").is_none_or(Value::is_null)
-        && question["reason"].as_str().is_some_and(|r| {
-            r.starts_with("saved answer ") || r.starts_with("carried answer ")
-        })
+        && question["reason"]
+            .as_str()
+            .is_some_and(|r| r.starts_with("saved answer ") || r.starts_with("carried answer "))
 }
 
 /// A question's default as the editor applies it: ± locating where Specify's own is position

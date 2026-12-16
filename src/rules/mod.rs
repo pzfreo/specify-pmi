@@ -533,7 +533,11 @@ impl Intent {
 /// in ± mode and when every feature uses the general tolerance. Datums the person changes
 /// or removes remain questions; a file's own frame is retained.
 pub fn questions(analysis: &Value, answers: &Map<String, Value>) -> Result<Vec<Question>> {
-    carry_review(analysis, questions_in(&Ctx::new(analysis)?, answers)?, answers)
+    carry_review(
+        analysis,
+        questions_in(&Ctx::new(analysis)?, answers)?,
+        answers,
+    )
 }
 
 /// `_questions` with the letters to `propose` given, for tests of the proposal itself.
@@ -653,8 +657,7 @@ fn unresolved_blocks_id(
     answers: &Map<String, Value>,
 ) -> bool {
     if general_rows::is_id(u_id) {
-        if !general_rows::is_id(&q.id)
-            || u_id.starts_with("length:") != q.id.starts_with("length:")
+        if !general_rows::is_id(&q.id) || u_id.starts_with("length:") != q.id.starts_with("length:")
         {
             return false;
         }
@@ -694,7 +697,10 @@ pub(crate) fn unresolved_blocking_row(
     let Some(entries) = analysis["resume"]["unresolved"].as_array() else {
         return Vec::new();
     };
-    let resumed = analysis["resume"]["answers"].as_object().cloned().unwrap_or_default();
+    let resumed = analysis["resume"]["answers"]
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
     let (bare, given_map) = crate::feature_table::set_aside(analysis, &resumed);
     let row_q = Ctx::new(&bare)
         .ok()
@@ -722,7 +728,10 @@ pub(crate) fn unresolved_carry_reason(analysis: &Value, row_id: &str) -> Option<
         .map(|(id, val, why)| format!("{id} ({}): {why}", crate::choices::short_repr(&val, 6)))
         .collect();
     (!hits.is_empty()).then(|| {
-        format!("the new file has an unresolved saved answer ({})", hits.join("; "))
+        format!(
+            "the new file has an unresolved saved answer ({})",
+            hits.join("; ")
+        )
     })
 }
 
@@ -808,7 +817,10 @@ pub(crate) fn rekey_twin_answers(
     existing_unresolved: &[crate::resume::UnresolvedAnswer],
     nothing: &BTreeSet<String>,
 ) -> Result<TwinRekey> {
-    if !answers.keys().any(|id| crate::resume::answer_feature(id).is_some()) {
+    if !answers
+        .keys()
+        .any(|id| crate::resume::answer_feature(id).is_some())
+    {
         return Ok(TwinRekey {
             answers: answers.clone(),
             followed: Vec::new(),
@@ -838,7 +850,12 @@ pub(crate) fn rekey_twin_answers(
             .or_else(|_| ordinary_questions_in(&bare_ctx, &given_map))?;
         let all_targets: BTreeSet<String> = qs
             .iter()
-            .flat_map(|q| q.feature.iter().cloned().chain(q.parts.iter().map(|(p, _)| p.clone())))
+            .flat_map(|q| {
+                q.feature
+                    .iter()
+                    .cloned()
+                    .chain(q.parts.iter().map(|(p, _)| p.clone()))
+            })
             .collect();
         let combined_unresolved: Vec<_> = existing_unresolved
             .iter()
@@ -914,10 +931,11 @@ fn rekey_twins_against(
             [target] if !is_storable && stated.contains(target) => {
                 passthrough.insert(id.clone());
             }
-            [target] => proposals
-                .entry((*target).to_string())
-                .or_default()
-                .push((id.clone(), value.clone(), is_storable)),
+            [target] => proposals.entry((*target).to_string()).or_default().push((
+                id.clone(),
+                value.clone(),
+                is_storable,
+            )),
             [] if !is_storable || all_targets.contains(feat) => {
                 passthrough.insert(id.clone());
             }
@@ -929,20 +947,20 @@ fn rekey_twins_against(
             _ => unresolved.push(unresolved_item(
                 id.clone(),
                 value.clone(),
-                format!("matches multiple questions ({}); review required", matches.join(", ")),
+                format!(
+                    "matches multiple questions ({}); review required",
+                    matches.join(", ")
+                ),
             )),
         }
     }
     let (mut mapped, mut followed) = (BTreeMap::new(), Vec::new());
     for (target, entries) in proposals {
-        let collides_with_listed = qs
-            .iter()
-            .find(|q| q.id == target)
-            .is_some_and(|q| {
-                existing_unresolved
-                    .iter()
-                    .any(|u| unresolved_matches_question(&u.id, q))
-            });
+        let collides_with_listed = qs.iter().find(|q| q.id == target).is_some_and(|q| {
+            existing_unresolved
+                .iter()
+                .any(|u| unresolved_matches_question(&u.id, q))
+        });
         match entries.as_slice() {
             _ if collides_with_listed => {
                 let reason = format!("multiple saved answers map to {target}; review required");
@@ -3032,18 +3050,33 @@ mod intent_mode_tests {
         let mk = |id: &str, f: &str| {
             let mut q = Question::new(id.into(), "choice", String::new(), vec![1]);
             q.feature = Some(f.into());
-            q.parts = vec![(f.into(), vec![1]), ("hole_patterns.linear:5.6".into(), vec![5])];
+            q.parts = vec![
+                (f.into(), vec![1]),
+                ("hole_patterns.linear:5.6".into(), vec![5]),
+            ];
             q
         };
-        let q1 = mk("hole.position:hole_patterns.linear:1.2", "hole_patterns.linear:1.2");
-        let q2 = mk("hole.position:hole_patterns.linear:3.4", "hole_patterns.linear:3.4");
+        let q1 = mk(
+            "hole.position:hole_patterns.linear:1.2",
+            "hole_patterns.linear:1.2",
+        );
+        let q2 = mk(
+            "hole.position:hole_patterns.linear:3.4",
+            "hole_patterns.linear:3.4",
+        );
         let answers = json!({"hole.position:hole_patterns.linear:5.6": "none"})
             .as_object()
             .unwrap()
             .clone();
         let targets = BTreeSet::from(["hole_patterns.linear:5.6".to_string()]);
-        let (next, followed, unresolved) =
-            rekey_twins_against(&answers, &[q1, q2], &targets, &BTreeSet::new(), &[], &|_, _| true);
+        let (next, followed, unresolved) = rekey_twins_against(
+            &answers,
+            &[q1, q2],
+            &targets,
+            &BTreeSet::new(),
+            &[],
+            &|_, _| true,
+        );
         assert!(next.is_empty() && followed.is_empty());
         assert_eq!(unresolved.len(), 1);
         assert!(unresolved[0].reason.contains("matches multiple questions"));

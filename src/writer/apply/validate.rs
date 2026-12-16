@@ -553,7 +553,12 @@ pub(super) fn validated(
     outcome.unchanged.retain(|entry| {
         !["fill", "change", "none", "clear"]
             .iter()
-            .find_map(|s| entry.strip_prefix(s)?.strip_prefix("[\"")?.strip_suffix("\"]"))
+            .find_map(|s| {
+                entry
+                    .strip_prefix(s)?
+                    .strip_prefix("[\"")?
+                    .strip_suffix("\"]")
+            })
             .is_some_and(|id| crate::rules::settles_unresolved(analysis, id))
     });
     // A 0.2 answers file carries its face evidence: one saved on another revision of the part
