@@ -69,10 +69,9 @@ checks its checksum.
   A line of information follows when a new feature has neither PMI nor a saved decision on its
   faces: "New in
   this revision with nothing stated: 1.5 × 45° chamfer." It changes nothing else.
-- **PMI** lists the requirements (dimensions, tolerances, datums, notes) the two STEP files
-  state that were added, removed or changed, with their
-  characteristic numbers where they have one. **A change of material is not reported**,
-  so check the material yourself.
+- **PMI** lists the requirements (dimensions, tolerances, datums, notes, material) the two STEP
+  files state that were added, removed or changed, with their
+  characteristic numbers where they have one.
 - **Requirements to check** are the new file's requirements on a feature that moved or changed
   size, or that rest on a face that changed. A clearance hole that got smaller may no longer clear
   its bolt.

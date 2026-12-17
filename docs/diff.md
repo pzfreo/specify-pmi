@@ -7,8 +7,7 @@ specify-pmi diff old.step new.step [--title TITLE] [--part N] [--pmi-scenes] [--
 `diff` compares two revisions of a part, or of an assembly part by part (see
 [Assemblies](#assemblies)). It reports what changed in words a person can check
 against the model, draws the change, and lists the requirements added, removed and changed
-between the two files, per feature, with their characteristic numbers where they have one. A
-change of material is not reported. It is how a requirement
+between the two files, per feature, with their characteristic numbers where they have one. It is how a requirement
 change is reviewed in a pull request: between the old and new annotated files.
 The [STEP diff action](../step-diff/README.md) runs it on pull requests.
 
@@ -196,6 +195,14 @@ notes use the same designation, class and depth/THRU wording as their drawing ca
 manufacturing attributes, show their named values instead of the fallback `note`.
 Semantic-only knurls show their pattern and pitch; surface textures show their stated
 parameters. Existing drawing wording remains authoritative when a callout is present.
+
+What a file states of the whole part is compared as any requirement is: its material (with a
+stated name or density), process, heat treatment, coating, finish, edges, general tolerances and
+notes, the standards it applies and its default number of decimal places. Material, standards and
+decimal places have no row of their own in `pmiScene.pmi`, so their items use the ids
+`part.material`, `standard:<document>` and `part.decimal_places`, and the kinds `material`,
+`standard` and `decimal_places`. The drawing's standard and units chosen in Specify
+(`part.standard`, `part.units`) write no PMI, so a change to them is not listed.
 
 A thread's own `thread manufacturing` attribute is compared as part of the thread,
 giving one item for an added, removed or changed thread. Folding requires the attribute's

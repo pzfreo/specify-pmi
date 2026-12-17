@@ -495,6 +495,86 @@ pub struct FaceCheck {
     pub how: String,
 }
 
+/// What a file states of the whole part outside the PMI rows, which have ids: its material, the
+/// standards it applies and its default number of decimal places.
+fn part_statements(pmi: &Value, rows: &BTreeMap<&str, (&str, &Value)>) -> Vec<Item> {
+    let item = |id: String, kind: &str, text: String, value: &Value| Item {
+        id,
+        number: None,
+        kind: kind.into(),
+        match_kind: kind.into(),
+        dimension_role: None,
+        reference_faces: Vec::new(),
+        on_faces: Vec::new(),
+        cited: Vec::new(),
+        status: "stated".into(),
+        faces: Vec::new(),
+        text,
+        cells: json!([]),
+        semantic: resolve(value, rows, 0, false),
+    };
+    let mut result = Vec::new();
+    let material = &pmi["material"];
+    if let Some(id) = material["id"].as_str() {
+        let mut text = format!("MATERIAL: {id}");
+        if let Some(name) = material["name"].as_str().filter(|name| *name != id) {
+            text += &format!(" ({name})");
+        }
+        let density = resolve(&material["density"], rows, 0, false);
+        if let Some(value) = density["value"].as_str() {
+            text += &format!(", density {value}{}", unit_words(&density["unit"]));
+        }
+        result.push(item("part.material".into(), "material", text, material));
+    }
+    let standards = pmi["standards"].as_array().map_or(&[][..], Vec::as_slice);
+    for standard in standards {
+        let document = standard["document"].as_str().unwrap_or_default();
+        let edition = standard["edition"].as_str();
+        // Its document names it, so that a new edition is a change; its edition too where the
+        // file applies two of one document.
+        let alike = standards.iter().filter(|s| s["document"] == document);
+        let id = match edition {
+            Some(edition) if alike.count() > 1 => format!("standard:{document}:{edition}"),
+            _ => format!("standard:{document}"),
+        };
+        let text = match edition {
+            Some(edition) if edition.contains(document) => edition.to_owned(),
+            Some(edition) => format!("{document} {edition}"),
+            None => document.to_owned(),
+        };
+        result.push(item(id, "standard", format!("STANDARD: {text}"), standard));
+    }
+    let places = &pmi["decimal_places"];
+    if let Some(n) = places.as_u64() {
+        let text = format!("DEFAULT DECIMAL PLACES: {n}");
+        result.push(item(
+            "part.decimal_places".into(),
+            "decimal_places",
+            text,
+            places,
+        ));
+    }
+    result
+}
+
+/// A derived unit in words: ` gram/centimetre^3`.
+fn unit_words(unit: &Value) -> String {
+    let mut text = String::new();
+    for factor in unit.as_array().into_iter().flatten() {
+        let name = factor[0].as_str().unwrap_or_default();
+        let power = factor[1].as_str().unwrap_or_default().trim_end_matches('.');
+        let (sign, power) = match power.strip_prefix('-') {
+            Some(power) => ("/", power),
+            None => (" ", power),
+        };
+        text += &format!("{sign}{name}");
+        if power != "1" {
+            text += &format!("^{power}");
+        }
+    }
+    text
+}
+
 fn items(scene: &Value) -> Vec<Item> {
     let mut rows = BTreeMap::new();
     for section in ["pmi", "units"] {
@@ -702,6 +782,7 @@ fn items(scene: &Value) -> Vec<Item> {
             }
             Some(item)
         })
+        .chain(part_statements(&scene["pmi"]["pmi"], &rows))
         .collect()
 }
 

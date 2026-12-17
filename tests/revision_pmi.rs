@@ -1586,3 +1586,115 @@ fn a_file_that_lost_specifys_marker_diffs_as_the_same_notes() {
         );
     }
 }
+
+/// *report*'s PMI changes, each as `class kind: old → new`.
+fn changes(report: &revision::Revised) -> Vec<String> {
+    let value = |v: &Option<String>| v.clone().unwrap_or_else(|| "-".into());
+    let items = report.pmi.items.iter();
+    items
+        .map(|c| {
+            format!(
+                "{} {}: {} → {}",
+                c.class,
+                c.kind,
+                value(&c.old),
+                value(&c.new)
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_change_of_material_is_reported_as_any_requirement_is() {
+    let base = load("parts/plate.step");
+    let with = |material: &str| {
+        write(
+            &base,
+            &answers(json!({"part.material": material, "part.coating": "Anodise clear"})),
+        )
+    };
+    let without = write(&base, &answers(json!({"part.coating": "Anodise clear"})));
+    let (old, new) = (with("6082-T6"), with("7075-T6"));
+    assert!(changes(&revision::diff(&old, &old).unwrap()).is_empty());
+
+    let changed = revision::diff(&old, &new).unwrap();
+    assert_eq!(
+        changes(&changed),
+        ["changed material: MATERIAL: 6082-T6 → MATERIAL: 7075-T6"]
+    );
+    let item = &changed.pmi.items[0];
+    assert_eq!(
+        (item.id.as_str(), item.on.as_str()),
+        ("part.material", "the part")
+    );
+    assert_eq!(changed.summary, "1 change to the PMI.");
+    let report = changed.markdown("plate.step", None);
+    assert!(
+        report.contains("- MATERIAL: 6082-T6 → MATERIAL: 7075-T6 (the part)"),
+        "{report}"
+    );
+
+    // The verdict follows the rule of every other requirement: a removal is to be decided.
+    let removed = revision::diff(&old, &without).unwrap();
+    assert_eq!(
+        changes(&removed),
+        ["removed material: MATERIAL: 6082-T6 → -"]
+    );
+    let added = revision::diff(&without, &old).unwrap();
+    assert_eq!(changes(&added), ["added material: - → MATERIAL: 6082-T6"]);
+    assert_eq!(
+        [changed.verdict, removed.verdict, added.verdict],
+        ["ok", "decide", "ok"]
+    );
+}
+
+#[test]
+fn the_standards_decimal_places_and_density_another_program_states_are_compared() {
+    use haecceity::pmi::*;
+    let base = load("parts/plate.step");
+    let state = |standards: &[(&str, &str)], places: u8, density: &str| {
+        let mut model = PartPmi::default();
+        for (document, edition) in standards {
+            let mut standard = Standard::new((*document).into(), StandardBody::Asme);
+            standard.edition = Some((*edition).into());
+            model.standards.push(standard);
+        }
+        model.decimal_places = Some(places);
+        let mut material = Material::new("AMS4928".into());
+        material.name = Some("Titanium 6-4".into());
+        let unit = [("gram", "1"), ("centimetre", "-3")];
+        material.density = Some(Density::new(
+            Decimal::parse(density).unwrap(),
+            unit.map(|(u, n)| (u.into(), Decimal::parse(n).unwrap()))
+                .into(),
+        ));
+        model.material = Some(material);
+        foreign_model(&base, model)
+    };
+    let (gdt, models) = (
+        ("ASME Y14.5", "ASME Y14.5-2009"),
+        ("ASME Y14.41", "ASME Y14.41-2003"),
+    );
+    let old = state(&[gdt, models], 2, "4.43");
+    // The order a file lists them in is no change.
+    let reordered = state(&[models, gdt], 2, "4.43");
+    assert_eq!(changes(&revision::diff(&old, &reordered).unwrap()), [""; 0]);
+
+    let new = state(&[("ASME Y14.5", "ASME Y14.5-2018"), models], 3, "4.5");
+    let changed = revision::diff(&old, &new).unwrap();
+    assert_eq!(
+        changes(&changed),
+        [
+            "changed decimal_places: DEFAULT DECIMAL PLACES: 2 → DEFAULT DECIMAL PLACES: 3",
+            "changed material: MATERIAL: AMS4928 (Titanium 6-4), density 4.43 gram/centimetre^3 \
+             → MATERIAL: AMS4928 (Titanium 6-4), density 4.5 gram/centimetre^3",
+            "changed standard: STANDARD: ASME Y14.5-2009 → STANDARD: ASME Y14.5-2018",
+        ]
+    );
+    let removed = revision::diff(&old, &state(&[models], 2, "4.43")).unwrap();
+    assert_eq!(
+        changes(&removed),
+        ["removed standard: STANDARD: ASME Y14.5-2009 → -"]
+    );
+    assert_eq!(removed.verdict, "decide");
+}

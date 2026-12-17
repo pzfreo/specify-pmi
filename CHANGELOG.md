@@ -6,6 +6,13 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 
 ## Unreleased
 
+### Fixed
+
+- **`diff` reports a change of material.** It said "✅ No feature changed." when only the material
+  differed. The material, the standards a file applies and its default decimal places are now
+  compared as every other requirement is: listed under PMI with their old and new values, and ⚠️
+  when one is removed.
+
 ## 0.5.0 (2026-12-17)
 
 ### Upgrading from 0.4.0
