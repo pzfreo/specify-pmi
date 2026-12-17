@@ -416,3 +416,31 @@ fn a_moved_part_is_red_in_before_only_at_its_gone_placement() {
         "moved pin is orange in After: {after_orange}"
     );
 }
+
+/// A part whose requirements changed and that also lost a placement is `changed`, which does not
+/// say so: Before still shows the placement that went.
+#[test]
+fn a_placement_lost_by_a_part_with_only_pmi_changes_is_red_in_before() {
+    let base = part_fixture("assembly.step");
+    let moved = variant("pmi-and-moved-picture", |t| {
+        t.replace(
+            "#24 = CARTESIAN_POINT('',(30.,0.,5.));",
+            "#24 = CARTESIAN_POINT('',(40.,0.,5.));",
+        )
+    });
+    let (old, new) = (load_all(&base).unwrap(), load_all(&moved).unwrap());
+    let mut a = assembly::diff(&old, &new).unwrap();
+    // As the comparison leaves a part whose PMI changed.
+    a.parts[1].status = "changed";
+    a.parts[1].gone.clear();
+    let (w, h, pixels) = decode_png(&a.picture(&old, &new, 600));
+    let panel = (w - w / 76) / 2;
+    let red = |from: usize, to: usize| {
+        (0..h)
+            .flat_map(|y| (from..to).map(move |x| y * w + x))
+            .filter(|&i| pixels[i][0] > pixels[i][1] + 20)
+            .count()
+    };
+    assert_eq!(red(0, panel / 2), 0, "the pin still in its place is grey");
+    assert!(red(panel / 2, panel) > 500, "the lost placement is red");
+}

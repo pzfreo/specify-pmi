@@ -392,10 +392,18 @@ impl Assembly {
             }
             if let Some(o) = &p.old {
                 let mesh = crate::mesh::mesh(&old[o.part]);
+                // A part whose PMI changed may have lost a placement too, which its status hides.
+                let lost = match (pmi_only, &p.revised, &p.new) {
+                    (true, Some(r), Some(n)) => {
+                        let new = placing_old(&new[n.part].placements, r);
+                        placed(&old[o.part].placements, &new).1
+                    }
+                    _ => Vec::new(),
+                };
                 for (i, at) in old[o.part].placements.iter().enumerate() {
                     let is_red = match p.status {
                         "removed" => true,
-                        "changed" => !pmi_only,
+                        "changed" => !pmi_only || lost.contains(&i),
                         "moved" | "quantity" => p.gone.contains(&i),
                         _ => false,
                     };

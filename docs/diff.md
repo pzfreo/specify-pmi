@@ -270,7 +270,7 @@ old callouts are transformed by the same alignment as old geometry. Unchanged
 callouts are omitted. Haecceity's polylines and triangles are used as supplied,
 including leaders and stroked text; there is no text layout or replacement of
 missing glyph geometry. Shared graphic aliases (such as GENERAL NOTES) draw once
-per panel; in After, an added alias makes the shared block green. Geometry keeps
+per file in each panel; in After, an added alias makes the shared block green. Geometry keeps
 its change colours; a PMI-only part is grey in both panels. One camera covers
 every drawn stroke and triangle across both panels. Callouts overlay the part so
 their leaders remain visible.
@@ -317,7 +317,7 @@ A file of several parts, or of a part placed more than once, is compared as an a
   `URL&part=name`.
 - **`model.png`** shows the whole assembly **Before** and **After** from one camera.
   - Before draws every old part where it was: removed parts, parts whose geometry changed and
-    placements that went are red, the rest grey. Added parts aren't there yet.
+    placements that went are red, the rest (a part with only PMI changes too) grey. Added parts aren't there yet.
   - After draws every new part where it is: changed, re-counted and moved parts orange, added
     parts green, the rest (a part with only PMI changes too) grey. The removed parts and the
     placements that went (a moved part's old place, a re-counted part's missing copy) are in

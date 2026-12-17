@@ -2754,7 +2754,6 @@ struct Camera {
     right: [f64; 3],
     up: [f64; 3],
     light: [f64; 3],
-    allowance: f64,
     scale: f64,
     ox: f64,
     oy: f64,
@@ -2846,21 +2845,33 @@ fn render_panels(panels: [Panel<'_>; 2], in_front: bool, width: u32) -> Vec<u8> 
     let right = norm(cross([0.0, 0.0, 1.0], toward));
     let up = cross(toward, right);
     let light = norm([0.4, -0.8, 1.0]);
-    let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
-    for p in panels.iter().flat_map(|panel| {
+    // What each panel covers: its faces and callouts, or its edges when it has neither (faces
+    // that could not be meshed).
+    let extents = panels.each_ref().map(|panel| {
+        let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+        let mut cover = |p: [f64; 3]| {
+            let q = [dot(p, right), dot(p, up)];
+            for k in 0..2 {
+                lo[k] = lo[k].min(q[k]);
+                hi[k] = hi[k].max(q[k]);
+            }
+        };
+        let drawn = panel.solid.iter().chain(panel.ghost);
+        drawn.for_each(|(t, _)| t.iter().for_each(|&p| cover(p)));
         panel
-            .solid
+            .graphics
             .iter()
-            .chain(panel.ghost)
-            .flat_map(|(t, _)| t.iter().copied())
-            .chain(panel.graphics.iter().flat_map(|g| g.points().copied()))
-    }) {
-        let q = [dot(p, right), dot(p, up)];
-        for k in 0..2 {
-            lo[k] = lo[k].min(q[k]);
-            hi[k] = hi[k].max(q[k]);
+            .for_each(|g| g.points().for_each(|&p| cover(p)));
+        if panel.solid.is_empty() && panel.ghost.is_empty() && panel.graphics.is_empty() {
+            panel.edges.iter().flatten().for_each(|&p| cover(p));
         }
-    }
+        (lo, hi)
+    });
+    let [(a, b), (c, d)] = extents;
+    let (mut lo, mut hi) = (
+        [a[0].min(c[0]), a[1].min(c[1])],
+        [b[0].max(d[0]), b[1].max(d[1])],
+    );
     if !lo[0].is_finite() {
         (lo, hi) = ([0.0; 2], [0.0; 2]);
     }
@@ -2877,7 +2888,6 @@ fn render_panels(panels: [Panel<'_>; 2], in_front: bool, width: u32) -> Vec<u8> 
         right,
         up,
         light,
-        allowance: (hi[0] - lo[0]).max(hi[1] - lo[1]) * 0.004,
         scale,
         ox: (w as f64 - (hi[0] - lo[0]) * scale) / 2.0 - lo[0] * scale,
         oy: h as f64 * 0.05 + hi[1] * scale,
@@ -2900,13 +2910,17 @@ fn render_panels(panels: [Panel<'_>; 2], in_front: bool, width: u32) -> Vec<u8> 
             }
         }
     };
-    for (p, x_off, word) in [
-        (&panels[0], 0, "Before"),
-        (&panels[1], width - panel, "After"),
+    for (p, (lo, hi), x_off, word) in [
+        (&panels[0], extents[0], 0, "Before"),
+        (&panels[1], extents[1], width - panel, "After"),
     ] {
+        // From the panel's own size, so that what the other one covers cannot hide anything here.
+        let allowance = (hi[0] - lo[0]).max(hi[1] - lo[1]).max(0.0) * 0.004;
         let strip = label_strip(word, w, strip_h);
         blit(&strip, strip_out, x_off, 0);
-        let drawn = render_with_pmi(p.solid, p.ghost, p.edges, p.graphics, in_front, &camera);
+        let drawn = render_with_pmi(
+            p.solid, p.ghost, p.edges, p.graphics, in_front, allowance, &camera,
+        );
         blit(&drawn, draw_out, x_off, strip_out);
     }
     encode_png(width as u32, oh as u32, &bytes)
@@ -2914,13 +2928,15 @@ fn render_panels(panels: [Panel<'_>; 2], in_front: bool, width: u32) -> Vec<u8> 
 
 /// A z-buffered isometric rendering (looking along −(1, −1, 1), z up), 2× supersampled, of one
 /// panel under *camera*. The ghost is drawn over everything, or, *in_front*, only where it is in
-/// front of the solid (not where a solid face lies on it).
+/// front of the solid (not where a solid face lies on it), by more than *allowance*.
+#[allow(clippy::too_many_arguments)]
 fn render_with_pmi(
     solid: &[Triangle],
     ghost: &[Triangle],
     edges: &[Vec<[f64; 3]>],
     graphics: &[pmi_picture::Graphic],
     in_front: bool,
+    allowance: f64,
     camera: &Camera,
 ) -> Vec<[f64; 3]> {
     let Camera {
@@ -2928,7 +2944,6 @@ fn render_with_pmi(
         right,
         up,
         light,
-        allowance,
         scale,
         ox,
         oy,

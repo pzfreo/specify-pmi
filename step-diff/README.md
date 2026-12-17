@@ -103,10 +103,10 @@ A part with no requirements still gets the comment: what changed, the picture an
   by part. Parts are paired by their names in the STEP file, so a renamed part shows as one
   removed and another added. The comment has the parts table (changed, added, removed, quantity
   changed and moved, plus a count of the unchanged), a section for each changed part, and a
-  Before and After picture of the whole assembly. In Before, the parts that changed or were
-  removed, and the places parts have left, are red. In After, changed, re-counted and moved parts
-  are orange, added parts green, what is gone translucent red, and a part with only PMI changes
-  grey. In a public repository each changed part links to /diff with `&part=` to open it there.
+  Before and After picture of the whole assembly. In Before, the parts whose shape changed, the
+  parts removed, and the places parts have left are red. In After, parts changed in shape,
+  re-counted or moved are orange, added parts green and what is gone translucent red. A part with
+  only PMI changes is grey in both. In a public repository each changed part links to /diff with `&part=` to open it there.
 
 ## Options
 

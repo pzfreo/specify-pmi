@@ -835,7 +835,10 @@ fn picture_draws_changed_added_and_removed_presentation_inside_the_frame() {
         .unwrap();
     let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
     let info = reader.next_frame(&mut pixels).unwrap();
-    let (mut orange, mut green, mut red) = (0, 0, 0);
+    // Each panel on its own: what Before shows red must not stand in for After's ghosts.
+    let width = info.width as usize;
+    let panel = (width - width / 76) / 2;
+    let [mut before, mut after] = [[0; 3]; 2];
     for (i, pixel) in pixels[..info.buffer_size()]
         .as_chunks::<3>()
         .0
@@ -846,20 +849,30 @@ fn picture_draws_changed_added_and_removed_presentation_inside_the_frame() {
         let is_orange = r > g + 30 && g > b + 30;
         let is_green = g > r + 30 && g > b + 30;
         let is_red = r > g + 30 && (g - b).abs() < 15;
-        orange += usize::from(is_orange);
-        green += usize::from(is_green);
-        red += usize::from(is_red);
         if is_orange || is_green || is_red {
-            let (x, y) = (i % info.width as usize, i / info.width as usize);
+            let (x, y) = (i % width, i / width);
+            let (x, count) = if x < panel {
+                (x, &mut before)
+            } else {
+                (x - (width - panel), &mut after)
+            };
+            for (n, is) in count.iter_mut().zip([is_orange, is_green, is_red]) {
+                *n += usize::from(is);
+            }
             assert!(
-                x > 1 && y > 1 && x + 2 < info.width as usize && y + 2 < info.height as usize,
+                x > 1 && y > 1 && x + 2 < panel && y + 2 < info.height as usize,
                 "clipped at {x},{y}"
             );
         }
     }
+    let [orange, green, red] = after;
     assert!(
         orange > 20 && green > 20 && red > 20,
         "orange={orange}, green={green}, red={red}"
+    );
+    assert!(
+        before[0] == 0 && before[1] == 0 && before[2] > 20,
+        "{before:?}"
     );
 }
 
