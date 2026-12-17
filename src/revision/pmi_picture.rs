@@ -1,5 +1,6 @@
 //! Keep haecceity's presentation geometry; only choose revision colours here.
 use super::{PmiItemChange, PmiScenes};
+use serde_json::Value;
 use std::collections::BTreeSet;
 
 #[derive(Clone, Debug)]
@@ -32,6 +33,14 @@ impl Graphic {
     }
 }
 
+/// The callouts *scene* draws for *item*. A file's standards and default decimal places are drawn
+/// nowhere, and a row of the file may have the id they are listed by.
+fn callouts<'a>(scene: &'a Value, item: &PmiItemChange) -> impl Iterator<Item = &'a Value> {
+    let drawn = !["standard", "decimal_places"].contains(&item.kind.as_str());
+    let graphics = scene["presentation"]["items"][&item.id].as_array();
+    graphics.filter(|_| drawn).into_iter().flatten()
+}
+
 pub(super) fn graphics(items: &[PmiItemChange], scenes: &PmiScenes) -> Vec<Graphic> {
     let mut result = Vec::new();
     let mut seen = BTreeSet::new();
@@ -40,11 +49,7 @@ pub(super) fn graphics(items: &[PmiItemChange], scenes: &PmiScenes) -> Vec<Graph
         for item in items.iter().filter(|item| item.class == class) {
             let old = class == "removed";
             let scene = if old { &scenes.old } else { &scenes.new };
-            for graphic in scene["presentation"]["items"][&item.id]
-                .as_array()
-                .into_iter()
-                .flatten()
-            {
+            for graphic in callouts(scene, item) {
                 let key = graphic["id"]
                     .as_str()
                     .map(str::to_owned)
