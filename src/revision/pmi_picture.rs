@@ -33,27 +33,12 @@ impl Graphic {
     }
 }
 
-/// The callouts *scene* draws for *item*. The material is written in the general notes, which the
-/// scene does not link to it; standards and default decimal places are drawn nowhere.
-fn callouts<'a>(scene: &'a Value, item: &PmiItemChange) -> Vec<&'a Value> {
-    let presentation = &scene["presentation"];
-    let rows = |rows: &'a Value| rows.as_array().into_iter().flatten();
-    match item.kind.as_str() {
-        "standard" | "decimal_places" => Vec::new(),
-        "material" => {
-            let items = presentation["items"].as_object().into_iter().flatten();
-            items
-                .flat_map(|(_, graphics)| rows(graphics))
-                .chain(rows(&presentation["unlinked"]))
-                .find(|g| {
-                    let name = g["name"].as_str().unwrap_or_default();
-                    name.eq_ignore_ascii_case("general notes")
-                })
-                .into_iter()
-                .collect()
-        }
-        _ => rows(&presentation["items"][&item.id]).collect(),
-    }
+/// The callouts *scene* draws for *item*. A file's standards and default decimal places are drawn
+/// nowhere, and a row of the file may have the id they are listed by.
+fn callouts<'a>(scene: &'a Value, item: &PmiItemChange) -> impl Iterator<Item = &'a Value> {
+    let drawn = !["standard", "decimal_places"].contains(&item.kind.as_str());
+    let graphics = scene["presentation"]["items"][&item.id].as_array();
+    graphics.filter(|_| drawn).into_iter().flatten()
 }
 
 pub(super) fn graphics(items: &[PmiItemChange], scenes: &PmiScenes) -> Vec<Graphic> {

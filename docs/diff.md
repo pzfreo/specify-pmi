@@ -200,7 +200,7 @@ What a file states of the whole part is compared as any requirement is: its mate
 stated name or density), process, heat treatment, coating, finish, edges, general tolerances and
 notes, the standards it applies and its default number of decimal places. Material, standards and
 decimal places have no row of their own in `pmiScene.pmi`, so their items use the ids
-`part.material`, `standard:<document>` and `part.decimal_places`, and the kinds `material`,
+`part.material` (linked to the notes block that states it), `standard:<document>` and `part.decimal_places`, and the kinds `material`,
 `standard` and `decimal_places`. A document has one item listing the editions applied; another
 document is another requirement, so replacing one is a removal and an addition. In `model.png` a
 changed material colours the GENERAL NOTES block; standards and decimal places have no callout. The drawing's standard and units chosen in Specify

@@ -560,11 +560,38 @@ fn part_statements(pmi: &Value, rows: &BTreeMap<&str, (&str, &Value)>) -> Vec<It
     result
 }
 
-/// A decimal as a number is written, however the file spells it: `+4.430` and `4.43` are `4.43`.
+/// A decimal written out, however the file spells it, with every digit it states: `+4.430` and
+/// `443E-2` are `4.43`.
 fn plain(decimal: &str) -> String {
-    decimal
-        .parse::<f64>()
-        .map_or_else(|_| decimal.to_owned(), |n| n.to_string())
+    let (mantissa, exponent) = decimal.split_once(['e', 'E']).unwrap_or((decimal, "0"));
+    let (sign, mantissa) = match mantissa.strip_prefix('-') {
+        Some(mantissa) => ("-", mantissa),
+        None => ("", mantissa.trim_start_matches('+')),
+    };
+    let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    // An exponent no density or unit has is left as it is spelled.
+    let Some(exponent) = exponent.parse::<i32>().ok().filter(|e| e.abs() <= 40) else {
+        return decimal.to_owned();
+    };
+    let shift = exponent.unsigned_abs() as usize;
+    let (mut whole, mut fraction) = (whole.to_owned(), fraction.to_owned());
+    for _ in 0..shift {
+        if exponent > 0 {
+            whole.push(if fraction.is_empty() {
+                '0'
+            } else {
+                fraction.remove(0)
+            });
+        } else {
+            fraction.insert(0, whole.pop().unwrap_or('0'));
+        }
+    }
+    let whole = whole.trim_start_matches('0');
+    let whole = if whole.is_empty() { "0" } else { whole };
+    match fraction.trim_end_matches('0') {
+        "" => format!("{sign}{whole}"),
+        fraction => format!("{sign}{whole}.{fraction}"),
+    }
 }
 
 /// A derived unit in words, whatever the order and case the file gives it: `gram/centimetre^3`.
@@ -1381,6 +1408,25 @@ pub(super) fn diff(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_decimal_reads_the_same_however_it_is_spelled_and_keeps_every_digit() {
+        for (spelled, read) in [
+            ("4.43", "4.43"),
+            ("+4.430", "4.43"),
+            ("443E-2", "4.43"),
+            ("0.0443e+2", "4.43"),
+            ("-3.", "-3"),
+            ("1.", "1"),
+            ("7.85E-3", "0.00785"),
+            ("2.7E3", "2700"),
+            ("0.0", "0"),
+            ("4.4300000000000001", "4.4300000000000001"),
+            ("1E999999999", "1E999999999"),
+        ] {
+            assert_eq!(plain(spelled), read);
+        }
+    }
 
     #[test]
     fn scene_ids_rename_only_scenes_that_hold_the_same_rows() {

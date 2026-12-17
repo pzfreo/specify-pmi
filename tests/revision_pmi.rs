@@ -1742,6 +1742,13 @@ fn a_standard_replaced_by_another_is_removed_and_a_second_edition_is_not() {
     );
     assert_eq!(replaced.verdict, "decide");
 
+    let removed = revision::diff(&old, &state(&[iso("ISO 5459")])).unwrap();
+    assert_eq!(
+        changes(&removed),
+        ["removed standard: STANDARD: ISO 1101 2012 → -"]
+    );
+    assert_eq!(removed.verdict, "decide");
+
     let both = state(&[("ISO 1101", "2017"), iso("ISO 1101"), iso("ISO 5459")]);
     let added = revision::diff(&old, &both).unwrap();
     assert_eq!(

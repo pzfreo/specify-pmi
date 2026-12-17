@@ -1718,7 +1718,15 @@ fn diff_scenes_keep_editor_ids_and_old_ghost_links() {
                 continue;
             }
             let id = change.old_id.as_deref().unwrap_or(&change.id);
-            assert!(editor_ids(&scenes.old).contains(id), "{case}: {id}");
+            // The material is no row of the PMI (as in the editor's scene), and has its callout.
+            if id == "part.material" {
+                assert!(
+                    scenes.old["presentation"]["items"][id].is_array(),
+                    "{case}: {id}"
+                );
+            } else {
+                assert!(editor_ids(&scenes.old).contains(id), "{case}: {id}");
+            }
             assert!(scenes.old["specify"][id].is_object(), "{case}: {id}");
             // Semantic-only requirements need no ink. Every drawn old
             // requirement must keep its callout and links to old mesh faces.
