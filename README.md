@@ -279,8 +279,8 @@ specify-pmi diff old.step new.step -o changes
 
 `changes/` gets:
 - `report.md`: the review, written to post as a pull request comment;
-- `model.png`: the new part, with changed faces orange, new faces green, and gone or moved faces
-  in translucent red;
+- `model.png`: the part before and after, from the same viewpoint: what changed, moved or went is
+  red before; changed faces are orange and new faces green after;
 - `report.json`: all of the above as data.
 
 PMI changes are listed per feature by characteristic number (for example

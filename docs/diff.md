@@ -24,7 +24,7 @@ with nothing stated);
 | File | What it holds |
 | --- | --- |
 | `report.md` | The review in Markdown, headed `TITLE` (by default the new file's name), written to be posted as a pull request comment. |
-| `model.png` | The new part, drawn isometrically. |
+| `model.png` | Before and After panels of the part (or assembly), drawn isometrically from one camera. |
 | `report.json` | All of it as data: the verdict, summary, changed features, measures, PMI changes and requirements to check. |
 
 It also prints `{"verdict", "summary"}` to stdout. The summary counts the
@@ -272,15 +272,17 @@ report JSON to the default call. The other additive item fields above are always
 available. The renderer retains only the changed presentation geometry from the
 same scene pair even when JSON scenes are omitted.
 
-`model.png` draws changed/renumbered callouts orange, added callouts green and
-removed old callouts as translucent red ghosts (45% opacity), transformed by the
-same alignment as old geometry. Unchanged callouts are omitted. Haecceity's
-polylines and triangles are used as supplied, including leaders and stroked text;
-there is no text layout or replacement of missing glyph geometry. Shared graphic
-aliases (such as GENERAL NOTES) draw once per side; an added alias makes the
-shared block green. Geometry keeps its existing change colours; a PMI-only part
-is grey. The camera bounds include every selected stroke and triangle, on both
-sides. Callouts overlay the part so their leaders remain visible.
+In `model.png`, Before draws the old file's removed, changed and renumbered
+callouts in solid red, and After draws changed/renumbered callouts orange, added
+callouts green and removed old callouts as translucent red ghosts (45% opacity);
+old callouts are transformed by the same alignment as old geometry. Unchanged
+callouts are omitted. Haecceity's polylines and triangles are used as supplied,
+including leaders and stroked text; there is no text layout or replacement of
+missing glyph geometry. Shared graphic aliases (such as GENERAL NOTES) draw once
+per file in each panel; in After, an added alias makes the shared block green. Geometry keeps
+its change colours; a PMI-only part is grey in both panels. One camera covers
+every drawn stroke and triangle across both panels. Callouts overlay the part so
+their leaders remain visible.
 
 The deprecated `pmi.stored`, `pmi.existing` and `pmi.existing_count` are gone (0.3.0): use
 `items`.
@@ -293,11 +295,13 @@ part. It accepts paths or loaded part handles; paths accept a part index.
 
 ## The picture
 
-`model.png` is the new part, seen isometrically with Z up. Changed faces are orange, new faces
-green, faces that can't be told apart purple, and the rest grey. The old part's faces that are
-gone or moved are drawn over it in translucent red, placed by the matching motion.
-Changed PMI callouts and removed ghosts also appear, with the camera including
-their presentation geometry; see [PMI requirements](#pmi-requirements).
+`model.png` has two panels, **Before** and **After**, seen isometrically with Z up by one
+camera (1824 px wide on the command line: two 900 px panels with a 24 px gap). Before draws
+the old part in grey, placed by the matching motion (so a part that only moved as a whole looks
+the same in both), with the faces that changed, moved or are gone in red. After draws the new part: changed faces orange, new faces green, faces that
+can't be told apart purple, the rest grey, and gone or moved old faces over it in translucent
+red. Changed and removed PMI callouts also appear in both panels; see
+[PMI requirements](#pmi-requirements).
 
 ## Assemblies
 
@@ -320,10 +324,13 @@ A file of several parts, or of a part placed more than once, is compared as an a
   `#### name` for each changed part: that part's own report. With `--viewer URL` (the
   [/diff page](https://draftwright.io/diff)'s link for the two revisions), each section links to
   `URL&part=name`.
-- **`model.png`** is the whole assembly, every part where it is placed: changed, re-counted and
-  moved parts orange, added parts green, the rest (a part with only PMI changes too) grey, and in translucent red, where no part
-  now lies over them, the removed parts and the placements that went (a moved part's old place,
-  a re-counted part's missing copy).
+- **`model.png`** shows the whole assembly **Before** and **After** from one camera.
+  - Before draws every old part where it was: removed parts, parts whose geometry changed and
+    placements that went are red, the rest (a part with only PMI changes too) grey. Added parts aren't there yet.
+  - After draws every new part where it is: changed, re-counted and moved parts orange, added
+    parts green, the rest (a part with only PMI changes too) grey. The removed parts and the
+    placements that went (a moved part's old place, a re-counted part's missing copy) are in
+    translucent red where no part now lies over them.
 - **Requirements** are each part's own, read from its PMI as a single part's are.
 - **`report.json`** is `{verdict, summary, parts}`, each part `{name, status, old, new}` (which
   part of each file and how many times it is placed) and its `report` when it is in both.

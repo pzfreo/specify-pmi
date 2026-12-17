@@ -206,9 +206,11 @@ def diff(
     ``report["other_faces"]`` lists the face-level changes no entry of ``report["features"]``
     explains (a plane's ``offset`` along its ``normal``, a cylinder's ``radius`` and ``axis_move``,
     ``area``) and ``report["unchanged_faces"]`` counts the faces carried unchanged.
-    ``image_width`` (1 to 4096 pixels) also draws the picture the command line writes as ``model.png``
-    (changed faces orange, new green, gone or moved-from red) from the same comparison and returns
-    it as PNG ``bytes`` under ``"image"``; passing loaded parts recognises each only once.
+    ``image_width`` (1 to 4096 pixels, the whole PNG's width) also draws the Before and After
+    picture the command line writes as ``model.png`` (Before with changed, moved and gone faces and old changed or
+    removed callouts red; After with changed faces orange, new green, gone translucent red) from
+    the same comparison and returns it as PNG ``bytes`` under ``"image"``; passing loaded parts
+    recognises each only once.
     """
     if image_width is not None and not 1 <= image_width <= 4096:
         raise ValueError(f"image_width must be 1 to 4096 pixels, not {image_width}")

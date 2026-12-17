@@ -212,8 +212,8 @@ fn mesh(
 }
 
 /// Revision report and Markdown, including numbered semantic PMI changes, and with
-/// `image_width` the picture of the change (a PNG of that width in pixels) drawn from the same
-/// comparison: `(json, png or None)`.
+/// `image_width` the Before and After picture of the change (a PNG of that width in pixels)
+/// drawn from the same comparison: `(json, png or None)`.
 #[pyfunction]
 #[pyo3(signature = (old, new, title="Revision", part=None, scenes=false, image_width=None))]
 #[allow(clippy::too_many_arguments)]

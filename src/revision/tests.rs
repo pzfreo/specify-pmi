@@ -22,6 +22,7 @@ fn report() -> Revised {
             new: size,
         },
         pmi: Pmi::default(),
+        pmi_before: vec![],
         pmi_graphics: vec![],
         check_lines: vec![],
         frame_tie: None,
@@ -562,4 +563,70 @@ fn pocket_section_fold_requires_exact_walls_and_one_adjacent_planar_floor() {
         &BTreeMap::new(),
     );
     assert_eq!(changes.len(), 2);
+}
+
+fn decoded(png: &[u8]) -> (usize, Vec<u8>) {
+    let mut reader = png::Decoder::new(std::io::Cursor::new(png))
+        .read_info()
+        .unwrap();
+    let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+    let info = reader.next_frame(&mut pixels).unwrap();
+    (info.width as usize, pixels)
+}
+
+#[test]
+fn a_part_with_edges_but_no_meshed_face_is_framed_by_its_edges() {
+    let edges = [vec![[0.0; 3], [100.0, 0.0, 0.0], [100.0, 0.0, 50.0]]];
+    let panel = || Panel {
+        solid: &[],
+        ghost: &[],
+        edges: &edges,
+        graphics: &[],
+    };
+    let (width, pixels) = decoded(&render_panels([panel(), panel()], false, 300));
+    let half = (width - width / 76) / 2;
+    let strip = half / 15 + 2;
+    let dark = |from: usize| {
+        (strip..pixels.len() / 3 / width)
+            .flat_map(|y| (from..from + half).map(move |x| (y * width + x) * 3))
+            .filter(|&i| pixels[i] < 160)
+            .count()
+    };
+    assert!(dark(0) > 50 && dark(width - half) > 50);
+}
+
+#[test]
+fn what_before_covers_does_not_hide_a_ghost_in_after() {
+    let square = |size: f64, lift: f64, colour: [f64; 3]| -> Vec<Triangle> {
+        let p = |x: f64, y: f64| [x * size, y * size, lift];
+        vec![
+            ([p(0., 0.), p(1., 0.), p(1., 1.)], colour),
+            ([p(0., 0.), p(1., 1.), p(0., 1.)], colour),
+        ]
+    };
+    let (grey, red) = ([0.8; 3], [0.84, 0.16, 0.16]);
+    // How much of After's face the ghost tints. It is 1.04 mm in front along the line of sight: more
+    // than the allowance for After alone (0.57), less than for the larger Before (1.7).
+    let tinted = |before: f64| {
+        let before = square(before, 0.0, grey);
+        let (solid, ghost) = (square(100.0, 0.0, grey), square(100.0, 0.6, red));
+        let none = Vec::new();
+        let panels = [(&before, &none), (&solid, &ghost)].map(|(solid, ghost)| Panel {
+            solid,
+            ghost,
+            edges: &[],
+            graphics: &[],
+        });
+        let (width, pixels) = decoded(&render_panels(panels, true, 600));
+        let half = (width - width / 76) / 2;
+        let after = pixels.as_chunks::<3>().0.chunks(width);
+        let after = after
+            .skip(half / 15 + 2)
+            .flat_map(|row| &row[width - half..]);
+        let drawn: Vec<_> = after.filter(|p| p[1] < 250).collect();
+        let red = drawn.iter().filter(|p| p[0] > p[1].saturating_add(20));
+        red.count() as f64 / drawn.len() as f64
+    };
+    assert!(tinted(100.0) > 0.9, "{}", tinted(100.0));
+    assert!(tinted(300.0) > 0.9, "{}", tinted(300.0));
 }

@@ -154,6 +154,10 @@ fn the_command_line_writes_the_report_and_picture_and_no_answers() {
         "{md}"
     );
     assert!(dir.join("model.png").is_file() && dir.join("report.json").is_file());
+    assert_eq!(
+        decode_png(&std::fs::read(dir.join("model.png")).unwrap()).0,
+        1824
+    );
     // Old answers are not taken.
     let refused = cli()
         .arg("diff")
@@ -1336,4 +1340,196 @@ fn a_symmetric_plate_saved_turned_then_flipped_gives_the_same_note() {
     let (a, b) = (note(&placed(turned)), note(&placed(flipped)));
     assert_eq!(a.motion.as_deref(), Some("turned 90° about Z"));
     assert_eq!(a.note, b.note);
+}
+
+fn decode_png(png: &[u8]) -> (usize, usize, Vec<[i32; 3]>) {
+    let mut reader = png::Decoder::new(std::io::Cursor::new(png))
+        .read_info()
+        .unwrap();
+    let mut buf = vec![0; reader.output_buffer_size().unwrap()];
+    let info = reader.next_frame(&mut buf).unwrap();
+    let pixels = buf[..info.buffer_size()]
+        .chunks(3)
+        .map(|p| [p[0] as i32, p[1] as i32, p[2] as i32])
+        .collect();
+    (info.width as usize, info.height as usize, pixels)
+}
+
+#[test]
+fn the_picture_width_is_exact_at_1_2_3_300_and_1824() {
+    let (old, new) = pair("boss_resized");
+    let r = diff(&old, &new).unwrap();
+    assert_eq!(decode_png(&picture(&old, &new, &r, 0)).0, 1);
+    for expected in [1u32, 2, 3, 300, 1824] {
+        let (w, h, pixels) = decode_png(&picture(&old, &new, &r, expected));
+        assert_eq!(w, expected as usize, "exact width at {expected}");
+        assert!(h >= 1);
+        let gap = w / 76;
+        let panel = (w - gap) / 2;
+        if panel > 0 {
+            // The drawing is at most twice its width, with its label strip above.
+            let strip = if panel < 15 { 0 } else { panel / 15 + 2 };
+            assert!(h <= 2 * panel + 2 + strip, "w={w} panel={panel} h={h}");
+        }
+        if expected >= 300 {
+            for y in 0..h {
+                for x in panel..w - panel {
+                    assert_eq!(pixels[y * w + x], [255, 255, 255], "white gap at {x},{y}");
+                }
+            }
+            let strip = panel / 15 + 2;
+            let ink = |x0: usize| -> Vec<(usize, usize)> {
+                let mut out = Vec::new();
+                for y in 0..strip {
+                    for x in 0..panel {
+                        let p = pixels[y * w + x0 + x];
+                        if p[0] < 200 {
+                            assert_eq!(p[0], p[1]);
+                            assert_eq!(p[1], p[2]);
+                            out.push((x, y));
+                        }
+                    }
+                }
+                out
+            };
+            let (before_ink, after_ink) = (ink(0), ink(w - panel));
+            assert!(!before_ink.is_empty() && !after_ink.is_empty());
+            assert_ne!(before_ink, after_ink, "Before and After labels differ");
+        }
+    }
+    // A tall thin shaft stood along Z hits the per-panel height ceiling (no taller than 2 × panel).
+    let (mut tall_old, mut tall_new) = pair("gramil_shaft");
+    let upright = [[0., 0., -1., 0.], [0., 1., 0., 0.], [1., 0., 0., 0.]];
+    tall_old.part = tall_old.part.transformed(&upright).unwrap();
+    tall_new.part = tall_new.part.transformed(&upright).unwrap();
+    let tall_r = diff(&tall_old, &tall_new).unwrap();
+    let (w, h, _) = decode_png(&picture(&tall_old, &tall_new, &tall_r, 300));
+    let panel = (w - w / 76) / 2;
+    let drawn = h - (panel / 15 + 2);
+    assert!(
+        (2 * panel - 2..=2 * panel + 2).contains(&drawn),
+        "tall part capped at 2 * {panel}, drawn {drawn}"
+    );
+}
+
+#[test]
+fn a_removed_hole_is_red_in_before_and_its_place_is_in_the_picture() {
+    let (old, new) = pair("hole_removed");
+    let r = diff(&old, &new).unwrap();
+    assert!(!r.gone.is_empty());
+    let (w, h, pixels) = decode_png(&picture(&old, &new, &r, 600));
+    let panel = (w - w / 76) / 2;
+    let right_x = w - panel;
+    let strip = panel / 15 + 2;
+    let mut before_red = Vec::new();
+    for y in 0..h {
+        for x in 0..panel {
+            let p = pixels[y * w + x];
+            assert!(
+                !(p[0] > p[1] + 30 && p[1] > p[2] + 30),
+                "no orange in Before at {x},{y}: {p:?}"
+            );
+            assert!(p[1] <= p[0] + 30, "no green in Before at {x},{y}: {p:?}");
+            // Solid red (unblended R/G = 5.25, not a 45%-alpha ghost) on the removed hole's wall.
+            if p[0] > 3 * p[1] && p[0] > p[1] + 70 && (p[1] - p[2]).abs() < 10 {
+                assert!(
+                    x > 5 && x + 5 < panel && y >= strip && y + 5 < h,
+                    "removed hole clipped or in label strip at {x},{y}"
+                );
+                before_red.push((x, y));
+            }
+        }
+    }
+    assert!(
+        before_red.len() > 20,
+        "solid red pixels on the removed hole in Before: {}",
+        before_red.len()
+    );
+    // Same camera: Before's solid-red hole pixels project onto After's red ghost at the same
+    // panel-local coordinates, while After has no solid red.
+    let mut aligned_ghost = 0;
+    for &(x, y) in &before_red {
+        let ap = pixels[y * w + right_x + x];
+        if ap[0] > ap[1] + 20 {
+            aligned_ghost += 1;
+        }
+    }
+    assert!(
+        aligned_ghost * 10 >= before_red.len() * 8,
+        "aligned ghost overlap {aligned_ghost} of {}",
+        before_red.len()
+    );
+    for y in 0..h {
+        for x in right_x..w {
+            let p = pixels[y * w + x];
+            assert!(
+                !(p[0] > 3 * p[1] && p[0] > p[1] + 70),
+                "After has only translucent ghost red, not solid red, at {x},{y}: {p:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_whole_part_move_has_no_red_and_near_equal_panels() {
+    let (old, new) = pair("whole_part_moved");
+    let (_, mut turned_in_frame) = pair("whole_part_moved");
+    turned_in_frame.part = turned_in_frame
+        .part
+        .transformed(&[[0., -1., 0., 15.], [1., 0., 0., -8.], [0., 0., 1., 3.]])
+        .unwrap();
+    for (check_motion, after) in [(false, &new), (true, &turned_in_frame)] {
+        let r = diff(&old, after).unwrap();
+        if check_motion {
+            assert!(r.motion().is_some());
+        }
+        assert!(r.gone.is_empty() && r.faces.is_empty());
+        let (w, h, pixels) = decode_png(&picture(&old, after, &r, 600));
+        let panel = (w - w / 76) / 2;
+        let right_x = w - panel;
+        let strip = panel / 15 + 2;
+        for (i, p) in pixels.iter().enumerate() {
+            assert!(
+                (p[0] - p[1]).abs() <= 20 && (p[1] - p[2]).abs() <= 20,
+                "no red or other colour tint at pixel {i}: {p:?}"
+            );
+        }
+        let (mut before_ink, mut after_ink, mut close, mut total) =
+            (0usize, 0usize, 0usize, 0usize);
+        for y in strip..h {
+            for x in 0..panel {
+                let b = pixels[y * w + x];
+                let a = pixels[y * w + right_x + x];
+                before_ink += usize::from(b != [255, 255, 255]);
+                after_ink += usize::from(a != [255, 255, 255]);
+                if (0..3).all(|k| (b[k] - a[k]).abs() <= 20) {
+                    close += 1;
+                }
+                total += 1;
+            }
+        }
+        assert!(before_ink > total / 10 && after_ink > total / 10);
+        assert!(
+            close * 100 >= total * 98,
+            "panels near-equal after motion alignment: {close} of {total} within 20"
+        );
+    }
+}
+
+/// A hole only made smaller has no ghost in After, as nothing moved; Before still shows it red.
+#[test]
+fn a_feature_changed_in_place_is_red_in_before() {
+    let (old, new) = pair("boss_resized");
+    let mut r = diff(&old, &new).unwrap();
+    let changed = r.features.iter().filter(|f| f.class == "adapted");
+    assert!(changed.flat_map(|f| &f.old_faces).next().is_some());
+    // Without the ghosts, only the features' own old faces can colour Before.
+    r.gone.clear();
+    let (w, h, pixels) = decode_png(&picture(&old, &new, &r, 600));
+    let panel = (w - w / 76) / 2;
+    let red = (0..h)
+        .flat_map(|y| (0..panel).map(move |x| y * w + x))
+        .filter(|&i| pixels[i][0] > 3 * pixels[i][1])
+        .count();
+    assert!(red > 20, "{red} red pixels in Before");
 }

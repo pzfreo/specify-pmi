@@ -1,7 +1,7 @@
 # STEP diff action
 
 A pull request that changes a STEP file gets a comment saying what changed in the part, in
-words a person can check against the model, with a picture of the new part coloured by what
+words a person can check against the model, with a Before and After picture coloured by what
 changed. If the two files state requirements as PMI (tolerances, threads, datums,
 notes), the comment also lists those added, removed and changed, and those to check because the
 part changed under them.
@@ -47,9 +47,10 @@ checks its checksum.
   checking and none was removed. ⚠️ means a person should look: a requirement is on a feature or
   face that changed, or a requirement was removed. An assembly takes the worst mark of its changed
   parts; a part added or removed is listed and doesn't change the mark.
-- **The picture** is the new part. Faces that changed are orange, new faces are green, faces
-  that can't be told apart from a matching one are purple, and the old part's faces that are
-  gone or moved are drawn over it in translucent red.
+- **The picture** shows the part **Before** and **After**, from the same viewpoint. In Before, the
+  faces that changed, moved or are gone are red. In After, changed faces are orange, new faces are
+  green and faces that can't be told apart from a matching one are purple, with the old part's
+  faces that are gone or moved over it in translucent red.
 - **Turn the part round in 3D:** in a public repository, the picture and the line under it link to
   [draftwright.io/diff](https://draftwright.io/diff). That page fetches the two revisions from
   GitHub, compares them in your browser, and shows the part coloured the same way, to turn round
@@ -101,9 +102,10 @@ A part with no requirements still gets the comment: what changed, the picture an
   by part. Parts are paired by their names in the STEP file, so a renamed part shows as one
   removed and another added. The comment has the parts table (changed, added, removed, quantity
   changed and moved, plus a count of the unchanged), a section for each changed part, and a
-  picture of the whole assembly: changed, re-counted and moved parts orange, added green,
-  removed red, and a part with only PMI changes grey. In a public repository each changed part links to /diff with `&part=` to open it
-  there.
+  Before and After picture of the whole assembly. In Before, the parts whose shape changed, the
+  parts removed, and the places parts have left are red. In After, parts changed in shape,
+  re-counted or moved are orange, added parts green and what is gone translucent red. A part with
+  only PMI changes is grey in both. In a public repository each changed part links to /diff with `&part=` to open it there.
 
 ## Options
 

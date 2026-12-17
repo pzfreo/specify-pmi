@@ -835,7 +835,10 @@ fn picture_draws_changed_added_and_removed_presentation_inside_the_frame() {
         .unwrap();
     let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
     let info = reader.next_frame(&mut pixels).unwrap();
-    let (mut orange, mut green, mut red) = (0, 0, 0);
+    // Each panel on its own: what Before shows red must not stand in for After's ghosts.
+    let width = info.width as usize;
+    let panel = (width - width / 76) / 2;
+    let [mut before, mut after] = [[0; 3]; 2];
     for (i, pixel) in pixels[..info.buffer_size()]
         .as_chunks::<3>()
         .0
@@ -846,20 +849,116 @@ fn picture_draws_changed_added_and_removed_presentation_inside_the_frame() {
         let is_orange = r > g + 30 && g > b + 30;
         let is_green = g > r + 30 && g > b + 30;
         let is_red = r > g + 30 && (g - b).abs() < 15;
-        orange += usize::from(is_orange);
-        green += usize::from(is_green);
-        red += usize::from(is_red);
         if is_orange || is_green || is_red {
-            let (x, y) = (i % info.width as usize, i / info.width as usize);
+            let (x, y) = (i % width, i / width);
+            let (x, count) = if x < panel {
+                (x, &mut before)
+            } else {
+                (x - (width - panel), &mut after)
+            };
+            for (n, is) in count.iter_mut().zip([is_orange, is_green, is_red]) {
+                *n += usize::from(is);
+            }
             assert!(
-                x > 1 && y > 1 && x + 2 < info.width as usize && y + 2 < info.height as usize,
+                x > 1 && y > 1 && x + 2 < panel && y + 2 < info.height as usize,
                 "clipped at {x},{y}"
             );
         }
     }
+    let [orange, green, red] = after;
     assert!(
         orange > 20 && green > 20 && red > 20,
         "orange={orange}, green={green}, red={red}"
+    );
+    assert!(
+        before[0] == 0 && before[1] == 0 && before[2] > 20,
+        "{before:?}"
+    );
+}
+
+#[test]
+fn pmi_only_change_shows_red_strokes_in_before_and_orange_in_after() {
+    use haecceity::pmi::*;
+    let bare = load("parts/plate.step");
+    let two_flatness = |a: (usize, &str), b: (usize, &str)| {
+        let tol = |feat: usize, val: &str| {
+            let mut t = GeometricTolerance::new(
+                ToleranceKind::Flatness,
+                ToleranceTarget::Feature(FeatureId(feat)),
+            );
+            t.magnitude = Some(Value::length(
+                Decimal::parse(val).unwrap(),
+                LengthUnit::Millimetre,
+            ));
+            t
+        };
+        let mut model = PartPmi::default();
+        model.features = vec![
+            Feature::Items(vec![Anchor::Face(FaceIndex(a.0))]),
+            Feature::Items(vec![Anchor::Face(FaceIndex(b.0))]),
+        ];
+        model.tolerances = vec![tol(0, a.1), tol(1, b.1)];
+        foreign_model(&bare, model)
+    };
+    // Face 0's flatness is unchanged; face 4's changes 0.05 → 0.1 and shifts id 1 → 0 (old_id).
+    let old = two_flatness((0, "0.02"), (4, "0.05"));
+    let new = two_flatness((4, "0.1"), (0, "0.02"));
+    let report = revision::diff(&old, &new).unwrap();
+    assert!(report.faces.is_empty() && report.gone.is_empty());
+    assert_eq!(report.pmi.items.len(), 1, "{:?}", report.pmi.items);
+    let item = &report.pmi.items[0];
+    assert_eq!(item.class, "changed");
+    assert!(item.old_id.is_some() && item.old_id.as_deref() != Some(item.id.as_str()));
+    let png = revision::picture(&old, &new, &report, 900);
+    let mut reader = png::Decoder::new(std::io::Cursor::new(png))
+        .read_info()
+        .unwrap();
+    let mut buf = vec![0; reader.output_buffer_size().unwrap()];
+    let info = reader.next_frame(&mut buf).unwrap();
+    let w = info.width as usize;
+    let panel = (w - w / 76) / 2;
+    let right_x = w - panel;
+    let (mut before_red, mut before_orange, mut before_x_sum) = (0usize, 0usize, 0usize);
+    let (mut after_red, mut after_orange, mut after_x_sum) = (0usize, 0usize, 0usize);
+    for (i, pixel) in buf[..info.buffer_size()]
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .enumerate()
+    {
+        let x = i % w;
+        let (r, g, b) = (pixel[0] as i32, pixel[1] as i32, pixel[2] as i32);
+        let is_orange = r > g + 30 && g > b + 30;
+        let is_red = r > 2 * g && r > g + 60 && (g - b).abs() < 15;
+        assert!(g <= r + 30, "no green at x={x}: {pixel:?}");
+        if x < panel {
+            if is_red {
+                before_red += 1;
+                before_x_sum += x;
+            }
+            before_orange += usize::from(is_orange);
+        } else if x >= right_x {
+            after_red += usize::from(is_red);
+            if is_orange {
+                after_orange += 1;
+                after_x_sum += x - right_x;
+            }
+        }
+    }
+    assert!(
+        before_red > 20 && before_orange == 0,
+        "Before: red={before_red}, orange={before_orange}"
+    );
+    assert!(
+        after_orange > 20 && after_red == 0,
+        "After: orange={after_orange}, red={after_red}"
+    );
+    // Both panels highlight face 4's callout (using old_id in Before), not face 0's.
+    let before_cx = before_x_sum as isize / before_red as isize;
+    let after_cx = after_x_sum as isize / after_orange as isize;
+    assert!(
+        (before_cx - after_cx).abs() < 40,
+        "Before callout x={before_cx} matches After callout x={after_cx}"
     );
 }
 
