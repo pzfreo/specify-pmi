@@ -570,7 +570,11 @@ fn plain(decimal: &str) -> String {
     };
     let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
     // An exponent no density or unit has is left as it is spelled.
-    let Some(exponent) = exponent.parse::<i32>().ok().filter(|e| e.unsigned_abs() <= 40) else {
+    let Some(exponent) = exponent
+        .parse::<i32>()
+        .ok()
+        .filter(|e| e.unsigned_abs() <= 40)
+    else {
         return decimal.to_owned();
     };
     let shift = exponent.unsigned_abs() as usize;
