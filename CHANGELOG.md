@@ -19,14 +19,16 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 - **The picture of a comparison (`model.png`) shows the part before and after**, side by side from the
   same viewpoint. Before has what changed, moved or went in red; After is the picture as it was. On
   the command line it is 1824 px wide, each panel 900 px. Python's `image_width` is still the whole
-  picture's width, so each panel is about half of it. The report's words and JSON are unchanged.
+  picture's width, so each panel is about half of it.
 
 ### Fixed
 
 - **`diff` reports a change of material.** It said "✅ No feature changed." when only the material
   differed. The material, the standards a file applies and its default decimal places are now
   compared as every other requirement is: listed under PMI with their old and new values, and ⚠️
-  when one is changed or removed.
+  when one is changed or removed. In `report.json` their kinds are `material`, `standard` and
+  `decimal_places`, and the scenes of `--pmi-scenes` link `part.material` to the notes block that
+  states it.
 
 ## 0.5.0 (2026-12-17)
 
