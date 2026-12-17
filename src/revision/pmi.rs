@@ -570,7 +570,7 @@ fn plain(decimal: &str) -> String {
     };
     let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
     // An exponent no density or unit has is left as it is spelled.
-    let Some(exponent) = exponent.parse::<i32>().ok().filter(|e| e.abs() <= 40) else {
+    let Some(exponent) = exponent.parse::<i32>().ok().filter(|e| e.unsigned_abs() <= 40) else {
         return decimal.to_owned();
     };
     let shift = exponent.unsigned_abs() as usize;
@@ -1423,6 +1423,7 @@ mod tests {
             ("0.0", "0"),
             ("4.4300000000000001", "4.4300000000000001"),
             ("1E999999999", "1E999999999"),
+            ("1.0E-2147483648", "1.0E-2147483648"),
         ] {
             assert_eq!(plain(spelled), read);
         }
