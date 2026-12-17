@@ -127,8 +127,8 @@ the same binding and analysis. A `LoadedPart` recognises its features once, on f
 
 `diff(old, new, *, title, part, scenes, image_width=None)` returns
 `{"report", "markdown"}`, from the two files' geometry and PMI only (no answers are taken); the report's `other_faces` and `unchanged_faces` cover face changes no
-feature explains (see [diff](diff.md)). With `image_width` (pixels) the result also has `"image"`:
-the PNG of the change that `specify-pmi diff` writes as `model.png`, drawn from the same
+feature explains (see [diff](diff.md)). With `image_width` (1 to 4096 pixels, the whole PNG's width) the result also has `"image"`:
+the Before and After PNG that `specify-pmi diff` writes as `model.png`, drawn from the same
 comparison, so loaded parts are not read or recognised again.
 
 It is a PyO3 extension built with maturin (abi3, one wheel per platform for CPython 3.11 and

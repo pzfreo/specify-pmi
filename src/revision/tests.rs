@@ -22,6 +22,7 @@ fn report() -> Revised {
             new: size,
         },
         pmi: Pmi::default(),
+        pmi_before: vec![],
         pmi_graphics: vec![],
         check_lines: vec![],
         frame_tie: None,

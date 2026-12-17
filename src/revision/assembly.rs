@@ -1,6 +1,6 @@
 //! Two revisions of an assembly: its parts paired by name, a parts list of what was added,
 //! removed, changed, placed a different number of times or moved, and each changed part's own
-//! comparison ([`super::diff`]); [`Assembly::picture`] draws the whole assembly coloured by it.
+//! comparison ([`super::diff`]); [`Assembly::picture`] draws the assembly Before and After.
 //!
 //! A part is matched by its name in the file, not by its product id (often `SOLID` for every
 //! part), and not by its geometry: a renamed part is one removed and another added. Parts of the
@@ -10,7 +10,7 @@ use std::fmt::Write;
 
 use serde::Serialize;
 
-use super::{Revised, Size, edges, mark, triangles};
+use super::{Panel, Revised, Size, edges, mark, render_panels, triangles};
 use crate::api::Result;
 use crate::part::{File, LoadedPart};
 
@@ -347,14 +347,17 @@ impl Assembly {
         s
     }
 
-    /// The new assembly's picture, as [`super::picture`] draws a part: every part where it is
-    /// placed, changed, re-counted and moved parts orange, added green, the rest grey, and in
-    /// translucent red, where they are not under a part now, the removed parts and the
-    /// placements that went; a PNG *width* pixels wide.
+    /// The assembly's Before and After picture, from one camera, as a PNG *width* pixels wide:
+    /// Before draws every old part at its old placements (removed and geometry-changed parts,
+    /// and gone placements, in red; the rest grey); After draws the new assembly (changed,
+    /// re-counted and moved parts orange, added green, the rest grey, and uncovered removed
+    /// parts or gone placements in translucent red).
     pub fn picture(&self, old: &[LoadedPart], new: &[LoadedPart], width: u32) -> Vec<u8> {
-        let (mut solid, mut ghost, mut lines) = (Vec::new(), Vec::new(), Vec::new());
-        let mut graphics = Vec::new();
-        let red = [0.84, 0.16, 0.16];
+        let (mut before_solid, mut before_lines, mut before_graphics) =
+            (Vec::new(), Vec::new(), Vec::new());
+        let (mut solid, mut ghost, mut lines, mut graphics) =
+            (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        let (red, grey) = ([0.84, 0.16, 0.16], [0.80, 0.81, 0.83]);
         let place = |at: &Place| {
             let at = *at;
             move |q: [f64; 3]| {
@@ -362,7 +365,18 @@ impl Assembly {
             }
         };
         for p in &self.parts {
+            let pmi_only = p
+                .revised
+                .as_ref()
+                .is_some_and(|r| r.features.is_empty() && r.faces.is_empty() && r.gone.is_empty());
             if let Some(revised) = &p.revised {
+                if let Some(o) = &p.old {
+                    for graphic in &revised.pmi_before {
+                        for at in &old[o.part].placements {
+                            before_graphics.push(graphic.placed(&place(at)));
+                        }
+                    }
+                }
                 for graphic in &revised.pmi_graphics {
                     let placed = if graphic.old {
                         p.old.as_ref().map(|o| &old[o.part])
@@ -376,49 +390,57 @@ impl Assembly {
                     }
                 }
             }
-            if let (false, Some(o)) = (p.gone.is_empty(), &p.old) {
+            if let Some(o) = &p.old {
                 let mesh = crate::mesh::mesh(&old[o.part]);
-                for &i in &p.gone {
-                    ghost.extend(triangles(
-                        &mesh,
-                        &|_| Some(red),
-                        &place(&old[o.part].placements[i]),
-                    ));
+                for (i, at) in old[o.part].placements.iter().enumerate() {
+                    let is_red = match p.status {
+                        "removed" => true,
+                        "changed" => !pmi_only,
+                        "moved" | "quantity" => p.gone.contains(&i),
+                        _ => false,
+                    };
+                    let place = place(at);
+                    let colour = if is_red { red } else { grey };
+                    before_solid.extend(triangles(&mesh, &|_| Some(colour), &place));
+                    before_lines.extend(edges(&mesh, &place));
+                    if p.status == "removed" || p.gone.contains(&i) {
+                        ghost.extend(triangles(&mesh, &|_| Some(red), &place));
+                    }
                 }
             }
-            let (parts, k, colour) = match (p.status, &p.old, &p.new) {
-                ("removed", Some(o), _) => (old, o.part, red),
-                (_, _, Some(n)) => (
-                    new,
-                    n.part,
-                    match p.status {
-                        "unchanged" => [0.80, 0.81, 0.83],
-                        "changed"
-                            if p.revised.as_ref().is_some_and(|r| {
-                                r.features.is_empty() && r.faces.is_empty() && r.gone.is_empty()
-                            }) =>
-                        {
-                            [0.80, 0.81, 0.83]
-                        }
-                        "added" => [0.04, 0.56, 0.24],
-                        _ => [0.88, 0.48, 0.0],
-                    },
-                ),
-                _ => continue,
-            };
-            let mesh = crate::mesh::mesh(&parts[k]);
-            for at in &parts[k].placements {
-                let place = place(at);
-                let tris = triangles(&mesh, &|_| Some(colour), &place);
-                if p.status == "removed" {
-                    ghost.extend(tris);
-                } else {
-                    solid.extend(tris);
+            if let Some(n) = &p.new {
+                let colour = match p.status {
+                    "unchanged" => grey,
+                    "changed" if pmi_only => grey,
+                    "added" => [0.04, 0.56, 0.24],
+                    _ => [0.88, 0.48, 0.0],
+                };
+                let mesh = crate::mesh::mesh(&new[n.part]);
+                for at in &new[n.part].placements {
+                    let place = place(at);
+                    solid.extend(triangles(&mesh, &|_| Some(colour), &place));
                     lines.extend(edges(&mesh, &place));
                 }
             }
         }
-        super::render_with_pmi(&solid, &ghost, &lines, &graphics, true, width)
+        render_panels(
+            [
+                Panel {
+                    solid: &before_solid,
+                    ghost: &[],
+                    edges: &before_lines,
+                    graphics: &before_graphics,
+                },
+                Panel {
+                    solid: &solid,
+                    ghost: &ghost,
+                    edges: &lines,
+                    graphics: &graphics,
+                },
+            ],
+            true,
+            width,
+        )
     }
 }
 

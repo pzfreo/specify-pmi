@@ -1,7 +1,7 @@
 # STEP diff action
 
 A pull request that changes a STEP file gets a comment saying what changed in the part, in
-words a person can check against the model, with a picture of the new part coloured by what
+words a person can check against the model, with a Before and After picture coloured by what
 changed. If the part has been specified with [Specify](../README.md), the comment also carries
 its manufacturing intent (material, fits, threads, datums, tolerances) to the new revision.
 
@@ -43,9 +43,10 @@ checks its checksum.
   applies and there are no new requirements to specify. ⚠️ means a decision is needed: a
   requirement could not be applied, or there are new requirements to specify. ❌ means
   Specify's review finds problems in the new part that it didn't find in the old one.
-- **The picture** is the new part. Faces that changed are orange, new faces are green, faces
-  that can't be told apart from a matching one are purple, and the old part's faces that are
-  gone or moved are drawn over it in translucent red.
+- **The picture** shows **Before** and **After** from one camera. Before draws the old part in
+  grey with gone or moved faces in red; After draws the new part with changed faces orange, new
+  faces green, faces that can't be told apart purple, and gone or moved old faces over it in
+  translucent red.
 - **Turn the part round in 3D:** in a public repository, the picture and the line under it link to
   [draftwright.io/diff](https://draftwright.io/diff). That page fetches the two revisions from
   GitHub, compares them in your browser, and shows the part coloured the same way, to turn round
@@ -94,8 +95,9 @@ A part with no requirements still gets the comment: what changed, the picture an
   by part. Parts are paired by their names in the STEP file, so a renamed part shows as one
   removed and another added. The comment has the parts table (changed, added, removed, quantity
   changed and moved, plus a count of the unchanged), a section for each changed part, and a
-  picture of the whole assembly: changed, re-counted and moved parts orange, added green,
-  removed red. In a public
+  Before and After picture of the whole assembly: removed, changed and gone placements red in
+  Before; changed, re-counted and moved parts orange, added green and uncovered removals
+  translucent red in After. In a public
   repository each changed part links to /diff with `&part=` to open it there. An assembly's
   sidecar maps part names to their requirements: `{"GRM-04 drive plate": {"part.material":
   "6061-T6"}}`. A file that was a single part keeps its old sidecar: it is taken as that

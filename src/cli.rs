@@ -769,7 +769,7 @@ struct Compared {
 }
 
 /// `diff`: what changed from OLD to NEW, read from the two files' geometry and PMI only, and
-/// NEW's picture.
+/// the Before and After picture.
 fn diff(old: &Path, new: &Path, args: &Compared, out: &mut impl Write) -> Result<(), Exit> {
     let part = part_arg(new, args.part)?;
     // The part is chosen in both files: say which file lacks it before either is loaded.
@@ -812,7 +812,7 @@ fn diff(old: &Path, new: &Path, args: &Compared, out: &mut impl Write) -> Result
             });
             (
                 revised.markdown(&title, Some("model.png")),
-                crate::revision::picture(before, after, revised, 900),
+                crate::revision::picture(before, after, revised, 1824),
             )
         }
         crate::revision::Comparison::Assembly {
@@ -826,7 +826,7 @@ fn diff(old: &Path, new: &Path, args: &Compared, out: &mut impl Write) -> Result
             });
             (
                 compared.markdown(&title, Some("model.png"), args.viewer.as_deref()),
-                compared.picture(before, after, 900),
+                compared.picture(before, after, 1824),
             )
         }
     };

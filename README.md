@@ -286,8 +286,8 @@ specify-pmi carry old.step new.step -o new.specified.step
 
 `changes/` gets:
 - `report.md`: the review, written to post as a pull request comment;
-- `model.png`: the new part, with changed faces orange, new faces green, and gone or moved faces
-  in translucent red;
+- `model.png`: Before and After panels from one camera — Before with gone or moved faces in red,
+  After with changed faces orange, new faces green, and gone or moved faces in translucent red;
 - `report.json`: all of the above as data.
 
 PMI changes are listed per feature by characteristic number (for example

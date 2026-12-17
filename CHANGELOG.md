@@ -6,6 +6,10 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 
 ## Unreleased
 
+### Changed
+
+- **`specify-pmi diff`'s picture (`model.png`) is now two panels, Before and After**, seen by one isometric camera (1824 px wide on the command line: two 900 px panels with a 24 px gap). Before draws the old part or assembly in grey with gone faces, removed or changed old callouts, and removed, changed or moved assembly placements in red; After draws the new part or assembly as before.
+
 ## 0.5.0 (2026-12-17)
 
 ### Upgrading from 0.4.0

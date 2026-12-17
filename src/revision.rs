@@ -11,7 +11,7 @@
 //! `changed`; a different measurement is one removed and another added. A requirement the new
 //! file states on a feature that moved or changed size is listed for a person to check.
 //!
-//! [`picture`] draws the new part coloured by what changed.
+//! [`picture`] draws Before and After panels coloured by what changed.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -89,6 +89,8 @@ pub struct Revised {
     /// part lies on itself after it (a screw turned about its axis).
     #[serde(skip)]
     pub still: bool,
+    #[serde(skip)]
+    pmi_before: Vec<pmi_picture::Graphic>,
     #[serde(skip)]
     pmi_graphics: Vec<pmi_picture::Graphic>,
     #[serde(skip)]
@@ -1691,6 +1693,7 @@ pub fn diff_with_options(
         }
     }
     let check_lines = pmi::check_lines(&check, &new_features);
+    let pmi_before = pmi_picture::before_graphics(&items, &scenes);
     let pmi_graphics = pmi_picture::graphics(&items, &scenes);
     let pmi = Pmi {
         items,
@@ -1802,6 +1805,7 @@ pub fn diff_with_options(
     // surfaces exactly): a symmetric part saved turned has not moved.
     let self_fit = corr.self_fit == Some(true);
     let mut revised = Revised {
+        pmi_before,
         pmi_graphics,
         check_lines,
         pmi,
@@ -2530,7 +2534,7 @@ impl Revised {
     }
 }
 
-/// What a viewer needs to draw the new part as [`picture`] draws it: both parts' meshes (as
+/// What a viewer needs to draw the new part as [`picture`]'s After panel draws it: both parts' meshes (as
 /// `specify-pmi mesh` writes them), each new face's class (`changed`, `new` or `ambiguous`;
 /// unchanged faces left out), the old faces that are gone or moved, and `motion`, the rotation
 /// rows and translation taking the old part's frame to the new one's (`null` when none was
@@ -2571,62 +2575,81 @@ pub fn view(old: &LoadedPart, new: &LoadedPart, revised: &Revised) -> Value {
 /// The widest picture drawn, in pixels; a caller asking for more gets this.
 pub const MAX_PICTURE_WIDTH: u32 = 4096;
 
-/// The new part's picture: an isometric view, its faces coloured by what changed (changed
-/// orange, new green, ambiguous purple, the rest grey) with the old part's gone or moved faces
-/// over it in translucent red, as a PNG *width* pixels wide.
+/// The revision's picture: Before and After panels from one isometric camera, as a PNG
+/// *width* pixels wide. Before draws the old part aligned to the new one, with gone or moved
+/// faces and removed or changed callouts in red; After draws the new part (changed orange,
+/// new green, ambiguous purple, the rest grey) with gone faces and removed callouts in
+/// translucent red.
 pub fn picture(old: &LoadedPart, new: &LoadedPart, revised: &Revised, width: u32) -> Vec<u8> {
-    let width = width.clamp(1, MAX_PICTURE_WIDTH);
+    let (red, grey) = ([0.84, 0.16, 0.16], [0.80, 0.81, 0.83]);
     let colour = |class: Option<&&str>| -> [f64; 3] {
         match class.copied() {
             Some("changed") => [0.88, 0.48, 0.0],
             Some("new") => [0.04, 0.56, 0.24],
             Some("ambiguous") => [0.48, 0.25, 0.75],
-            _ => [0.80, 0.81, 0.83],
+            _ => grey,
         }
     };
     let mesh_new = crate::mesh::mesh(new);
     let mesh_old = crate::mesh::mesh(old);
-    let solid = triangles(&mesh_new, &|f| Some(colour(revised.faces.get(&f))), &|p| p);
     let gone: BTreeSet<usize> = revised.gone.iter().copied().collect();
     let motion = revised
         .correspondence
         .as_ref()
         .map(|c| &c.alignment)
         .filter(|a| a.found);
-    let ghost = triangles(
+    let place_old = |p: [f64; 3]| match motion {
+        Some(a) => [0, 1, 2].map(|i| {
+            a.rotation[i][0] * p[0]
+                + a.rotation[i][1] * p[1]
+                + a.rotation[i][2] * p[2]
+                + a.translation[i]
+        }),
+        None => p,
+    };
+    let before_solid = triangles(
         &mesh_old,
-        &|f| gone.contains(&f).then_some([0.84, 0.16, 0.16]),
-        &|p| match motion {
-            Some(a) => [0, 1, 2].map(|i| {
-                a.rotation[i][0] * p[0]
-                    + a.rotation[i][1] * p[1]
-                    + a.rotation[i][2] * p[2]
-                    + a.translation[i]
-            }),
-            None => p,
-        },
+        &|f| Some(if gone.contains(&f) { red } else { grey }),
+        &place_old,
     );
+    let before_edges = edges(&mesh_old, &place_old);
+    let before_graphics: Vec<_> = revised
+        .pmi_before
+        .iter()
+        .map(|g| g.placed(&place_old))
+        .collect();
+    let solid = triangles(&mesh_new, &|f| Some(colour(revised.faces.get(&f))), &|p| p);
+    let ghost = triangles(&mesh_old, &|f| gone.contains(&f).then_some(red), &place_old);
     let edges = edges(&mesh_new, &|p| p);
     let graphics: Vec<_> = revised
         .pmi_graphics
         .iter()
         .map(|g| {
             if g.old {
-                g.placed(&|p| match motion {
-                    Some(a) => [0, 1, 2].map(|i| {
-                        a.rotation[i][0] * p[0]
-                            + a.rotation[i][1] * p[1]
-                            + a.rotation[i][2] * p[2]
-                            + a.translation[i]
-                    }),
-                    None => p,
-                })
+                g.placed(&place_old)
             } else {
                 g.clone()
             }
         })
         .collect();
-    render_with_pmi(&solid, &ghost, &edges, &graphics, false, width)
+    render_panels(
+        [
+            Panel {
+                solid: &before_solid,
+                ghost: &[],
+                edges: &before_edges,
+                graphics: &before_graphics,
+            },
+            Panel {
+                solid: &solid,
+                ghost: &ghost,
+                edges: &edges,
+                graphics: &graphics,
+            },
+        ],
+        false,
+        width,
+    )
 }
 
 /// A triangle and its colour, for [`render`].
@@ -2694,56 +2717,217 @@ fn edges(mesh: &Value, place: &dyn Fn([f64; 3]) -> [f64; 3]) -> Vec<Vec<[f64; 3]
         .collect()
 }
 
-/// A z-buffered isometric rendering (looking along −(1, −1, 1), z up), 2× supersampled. The
-/// ghost is drawn over everything, or, *in_front*, only where it is in front of the solid (not
-/// where a solid face lies on it).
-fn render_with_pmi(
-    solid: &[Triangle],
-    ghost: &[Triangle],
-    edges: &[Vec<[f64; 3]>],
-    graphics: &[pmi_picture::Graphic],
-    in_front: bool,
-    width: u32,
-) -> Vec<u8> {
-    let norm = |v: [f64; 3]| {
-        let n = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
-        v.map(|x| x / n)
-    };
-    let cross = |a: [f64; 3], b: [f64; 3]| {
-        [
-            a[1] * b[2] - a[2] * b[1],
-            a[2] * b[0] - a[0] * b[2],
-            a[0] * b[1] - a[1] * b[0],
-        ]
-    };
-    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+struct Panel<'a> {
+    solid: &'a [Triangle],
+    ghost: &'a [Triangle],
+    edges: &'a [Vec<[f64; 3]>],
+    graphics: &'a [pmi_picture::Graphic],
+}
+
+fn norm(v: [f64; 3]) -> [f64; 3] {
+    let n = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    v.map(|x| x / n)
+}
+
+fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+struct Camera {
+    toward: [f64; 3],
+    right: [f64; 3],
+    up: [f64; 3],
+    light: [f64; 3],
+    allowance: f64,
+    scale: f64,
+    ox: f64,
+    oy: f64,
+    w: usize,
+    h: usize,
+}
+
+fn encode_png(ow: u32, oh: u32, bytes: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut encoder = png::Encoder::new(&mut out, ow, oh);
+    encoder.set_color(png::ColorType::Rgb);
+    encoder.set_depth(png::BitDepth::Eight);
+    // Invariant: writing to a Vec cannot fail, and the buffer is exactly ow × oh × 3.
+    let mut writer = encoder.write_header().expect("PNG header");
+    writer.write_image_data(bytes).expect("PNG data");
+    drop(writer);
+    out
+}
+
+/// The strip above a panel: *word* ("Before" or "After") in dark grey Hershey strokes from
+/// `haecceity::presentation::text::glyph`, about 1/30 of the panel width tall.
+fn label_strip(word: &str, w: usize, strip_h: usize) -> Vec<[f64; 3]> {
+    let mut rgb = vec![[1.0; 3]; w * strip_h];
+    if strip_h == 0 {
+        return rgb;
+    }
+    let text_h = w as f64 / 30.0;
+    let scale = text_h / 21.0;
+    let mut pen = 0.0;
+    let mut strokes = Vec::new();
+    let (mut lo_x, mut hi_x) = (f64::INFINITY, f64::NEG_INFINITY);
+    for c in word.chars() {
+        if let Some((advance, lines)) = haecceity::presentation::text::glyph(c) {
+            for line in lines {
+                let pts: Vec<[f64; 2]> = line
+                    .into_iter()
+                    .map(|[x, y]| {
+                        let sx = (pen + x) * scale;
+                        lo_x = lo_x.min(sx);
+                        hi_x = hi_x.max(sx);
+                        [sx, y * scale]
+                    })
+                    .collect();
+                strokes.push(pts);
+            }
+            pen += advance;
+        }
+    }
+    if !lo_x.is_finite() {
+        return rgb;
+    }
+    let x0 = w as f64 / 2.0 - (lo_x + hi_x) / 2.0;
+    let y_base = (strip_h as f64 + text_h) / 2.0;
+    let brush = ((text_h / 14.0).round() as isize).max(2);
+    let half = brush / 2;
+    for line in &strokes {
+        for seg in line.windows(2) {
+            let a = [x0 + seg[0][0], y_base - seg[0][1]];
+            let b = [x0 + seg[1][0], y_base - seg[1][1]];
+            let steps = ((b[0] - a[0]).hypot(b[1] - a[1]).ceil() as usize * 2).max(1);
+            for k in 0..=steps {
+                let t = k as f64 / steps as f64;
+                let px = (a[0] + (b[0] - a[0]) * t).round() as isize - half;
+                let py = (a[1] + (b[1] - a[1]) * t).round() as isize - half;
+                for dy in 0..brush {
+                    for dx in 0..brush {
+                        let (x, y) = (px + dx, py + dy);
+                        if x >= 0 && y >= 0 && (x as usize) < w && (y as usize) < strip_h {
+                            rgb[y as usize * w + x as usize] = [0.22, 0.22, 0.22];
+                        }
+                    }
+                }
+            }
+        }
+    }
+    rgb
+}
+
+/// Before and After panels rendered from one isometric camera, separated by a `width / 76`
+/// white gap, as an RGB PNG *width* pixels wide (`1..=MAX_PICTURE_WIDTH`).
+fn render_panels(panels: [Panel<'_>; 2], in_front: bool, width: u32) -> Vec<u8> {
+    let width = width.clamp(1, MAX_PICTURE_WIDTH) as usize;
+    let gap = width / 76;
+    let panel = (width - gap) / 2;
+    if panel == 0 {
+        return encode_png(1, 1, &[255, 255, 255]);
+    }
     let toward = norm([1.0, -1.0, 1.0]);
     let right = norm(cross([0.0, 0.0, 1.0], toward));
     let up = cross(toward, right);
     let light = norm([0.4, -0.8, 1.0]);
-    let all = solid
-        .iter()
-        .chain(ghost)
-        .flat_map(|(t, _)| t.iter().copied())
-        .chain(graphics.iter().flat_map(|g| g.points().copied()));
     let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
-    for p in all {
+    for p in panels.iter().flat_map(|panel| {
+        panel
+            .solid
+            .iter()
+            .chain(panel.ghost)
+            .flat_map(|(t, _)| t.iter().copied())
+            .chain(panel.graphics.iter().flat_map(|g| g.points().copied()))
+    }) {
         let q = [dot(p, right), dot(p, up)];
         for k in 0..2 {
             lo[k] = lo[k].min(q[k]);
             hi[k] = hi[k].max(q[k]);
         }
     }
-    let w = width as usize * 2;
-    // As wide as asked, and no taller than twice that: a long thin part standing up is drawn
+    if !lo[0].is_finite() {
+        (lo, hi) = ([0.0; 2], [0.0; 2]);
+    }
+    let strip_out = if panel < 15 { 0 } else { panel / 15 + 2 };
+    let strip_h = strip_out * 2;
+    let w = panel * 2;
+    // Each panel is no taller than twice its width: a long thin part standing up is drawn
     // smaller rather than in a towering buffer.
-    let scale = ((w as f64 * 0.9) / (hi[0] - lo[0]).max(1e-9))
-        .min((w as f64 * 2.0 * 0.9) / (hi[1] - lo[1]).max(1e-9));
-    let h = (((hi[1] - lo[1]) * scale) / 0.9).ceil().max(1.0) as usize + 2;
-    let (ox, oy) = (
-        (w as f64 - (hi[0] - lo[0]) * scale) / 2.0 - lo[0] * scale,
-        h as f64 * 0.05 + hi[1] * scale,
-    );
+    let max_draw_h = 4 * panel - strip_h;
+    let (dx, dy) = ((hi[0] - lo[0]).max(1e-9), (hi[1] - lo[1]).max(1e-9));
+    let scale = ((w as f64 * 0.9) / dx).min(((max_draw_h - 2) as f64 * 0.9) / dy);
+    let h = (((dy * scale) / 0.9).ceil().max(1.0) as usize + 2).min(max_draw_h);
+    let camera = Camera {
+        toward,
+        right,
+        up,
+        light,
+        allowance: (hi[0] - lo[0]).max(hi[1] - lo[1]) * 0.004,
+        scale,
+        ox: (w as f64 - (hi[0] - lo[0]) * scale) / 2.0 - lo[0] * scale,
+        oy: h as f64 * 0.05 + hi[1] * scale,
+        w,
+        h,
+    };
+    let draw_out = h / 2;
+    let oh = strip_out + draw_out;
+    let mut bytes = vec![255u8; width * oh * 3];
+    let mut blit = |src: &[[f64; 3]], rows: usize, x_off: usize, y_off: usize| {
+        for y in 0..rows {
+            for x in 0..panel {
+                let quad = [(0, 0), (1, 0), (0, 1), (1, 1)]
+                    .map(|(dx, dy)| src[(2 * y + dy) * w + 2 * x + dx]);
+                let dst = ((y_off + y) * width + x_off + x) * 3;
+                for k in 0..3 {
+                    let mean = quad.iter().map(|p| p[k]).sum::<f64>() / 4.0;
+                    bytes[dst + k] = (mean * 255.0).round().clamp(0.0, 255.0) as u8;
+                }
+            }
+        }
+    };
+    for (p, x_off, word) in [
+        (&panels[0], 0, "Before"),
+        (&panels[1], width - panel, "After"),
+    ] {
+        let strip = label_strip(word, w, strip_h);
+        blit(&strip, strip_out, x_off, 0);
+        let drawn = render_with_pmi(p.solid, p.ghost, p.edges, p.graphics, in_front, &camera);
+        blit(&drawn, draw_out, x_off, strip_out);
+    }
+    encode_png(width as u32, oh as u32, &bytes)
+}
+
+/// A z-buffered isometric rendering (looking along −(1, −1, 1), z up), 2× supersampled, of one
+/// panel under *camera*. The ghost is drawn over everything, or, *in_front*, only where it is in
+/// front of the solid (not where a solid face lies on it).
+fn render_with_pmi(
+    solid: &[Triangle],
+    ghost: &[Triangle],
+    edges: &[Vec<[f64; 3]>],
+    graphics: &[pmi_picture::Graphic],
+    in_front: bool,
+    camera: &Camera,
+) -> Vec<[f64; 3]> {
+    let Camera {
+        toward,
+        right,
+        up,
+        light,
+        allowance,
+        scale,
+        ox,
+        oy,
+        w,
+        h,
+    } = *camera;
     let screen = |p: [f64; 3]| -> [f64; 3] {
         [
             ox + dot(p, right) * scale,
@@ -2843,7 +3027,6 @@ fn render_with_pmi(
     }
     // The edges, where they are not behind a face (a little depth allowance for the face they
     // bound).
-    let allowance = (hi[0] - lo[0]).max(hi[1] - lo[1]) * 0.004;
     for e in edges {
         for seg in e.windows(2) {
             let (a, b) = (screen(seg[0]), screen(seg[1]));
@@ -2915,29 +3098,7 @@ fn render_with_pmi(
                 .map(|k| rgb[i][k] * (1.0 - graphic.alpha) + graphic.colour[k] * graphic.alpha);
         }
     }
-    // Down-sample 2× and encode.
-    let (ow, oh) = (w / 2, h / 2);
-    let mut bytes = Vec::with_capacity(ow * oh * 3);
-    for y in 0..oh {
-        for x in 0..ow {
-            let quad =
-                [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(dx, dy)| rgb[(2 * y + dy) * w + 2 * x + dx]);
-            for k in 0..3 {
-                let mean = quad.iter().map(|p| p[k]).sum::<f64>() / 4.0;
-                bytes.push((mean * 255.0).round().clamp(0.0, 255.0) as u8);
-            }
-        }
-    }
-    let mut out = Vec::new();
-    {
-        let mut encoder = png::Encoder::new(&mut out, ow as u32, oh as u32);
-        encoder.set_color(png::ColorType::Rgb);
-        encoder.set_depth(png::BitDepth::Eight);
-        // Invariant: writing to a Vec cannot fail, and the buffer is exactly ow × oh × 3.
-        let mut writer = encoder.write_header().expect("PNG header");
-        writer.write_image_data(&bytes).expect("PNG data");
-    }
-    out
+    rgb
 }
 
 /// A verdict's mark: ✅ ok, ⚠️ decide, ❌ problems.
