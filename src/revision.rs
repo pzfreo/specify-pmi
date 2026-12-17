@@ -2867,12 +2867,11 @@ fn render_panels(panels: [Panel<'_>; 2], in_front: bool, width: u32) -> Vec<u8> 
     let strip_out = if panel < 15 { 0 } else { panel / 15 + 2 };
     let strip_h = strip_out * 2;
     let w = panel * 2;
-    // Each panel is no taller than twice its width: a long thin part standing up is drawn
-    // smaller rather than in a towering buffer.
-    let max_draw_h = 4 * panel - strip_h;
+    // Each drawing is no taller than twice its width (its label strip is above it): a long thin
+    // part standing up is drawn smaller rather than in a towering buffer.
     let (dx, dy) = ((hi[0] - lo[0]).max(1e-9), (hi[1] - lo[1]).max(1e-9));
-    let scale = ((w as f64 * 0.9) / dx).min(((max_draw_h - 2) as f64 * 0.9) / dy);
-    let h = (((dy * scale) / 0.9).ceil().max(1.0) as usize + 2).min(max_draw_h);
+    let scale = ((w as f64 * 0.9) / dx).min((w as f64 * 2.0 * 0.9) / dy);
+    let h = ((dy * scale) / 0.9).ceil().max(1.0) as usize + 2;
     let camera = Camera {
         toward,
         right,

@@ -1367,7 +1367,9 @@ fn the_picture_width_is_exact_at_1_2_3_300_and_1824() {
         let gap = w / 76;
         let panel = (w - gap) / 2;
         if panel > 0 {
-            assert!(h <= 2 * panel, "w={w} panel={panel} h={h}");
+            // The drawing is at most twice its width, with its label strip above.
+            let strip = if panel < 15 { 0 } else { panel / 15 + 2 };
+            assert!(h <= 2 * panel + 2 + strip, "w={w} panel={panel} h={h}");
         }
         if expected >= 300 {
             for y in 0..h {
@@ -1403,7 +1405,11 @@ fn the_picture_width_is_exact_at_1_2_3_300_and_1824() {
     let tall_r = diff(&tall_old, &tall_new).unwrap();
     let (w, h, _) = decode_png(&picture(&tall_old, &tall_new, &tall_r, 300));
     let panel = (w - w / 76) / 2;
-    assert!(h <= 2 * panel, "tall part capped at 2 * {panel}, got {h}");
+    let drawn = h - (panel / 15 + 2);
+    assert!(
+        (2 * panel - 2..=2 * panel + 2).contains(&drawn),
+        "tall part capped at 2 * {panel}, drawn {drawn}"
+    );
 }
 
 #[test]
