@@ -496,13 +496,14 @@ pub struct FaceCheck {
 }
 
 /// What a file states of the whole part outside the PMI rows, which have ids: its material, the
-/// standards it applies and its default number of decimal places.
+/// standards it applies and its default number of decimal places. Each is compared by its words.
 fn part_statements(pmi: &Value, rows: &BTreeMap<&str, (&str, &Value)>) -> Vec<Item> {
-    let item = |id: String, kind: &str, text: String, value: &Value| Item {
+    let item = |id: String, kind: &str, text: String| Item {
+        // A different standard is a different requirement, never the old one changed.
+        match_kind: id.clone(),
         id,
         number: None,
         kind: kind.into(),
-        match_kind: kind.into(),
         dimension_role: None,
         reference_faces: Vec::new(),
         on_faces: Vec::new(),
@@ -511,7 +512,7 @@ fn part_statements(pmi: &Value, rows: &BTreeMap<&str, (&str, &Value)>) -> Vec<It
         faces: Vec::new(),
         text,
         cells: json!([]),
-        semantic: resolve(value, rows, 0, false),
+        semantic: Value::Null,
     };
     let mut result = Vec::new();
     let material = &pmi["material"];
@@ -522,55 +523,70 @@ fn part_statements(pmi: &Value, rows: &BTreeMap<&str, (&str, &Value)>) -> Vec<It
         }
         let density = resolve(&material["density"], rows, 0, false);
         if let Some(value) = density["value"].as_str() {
-            text += &format!(", density {value}{}", unit_words(&density["unit"]));
+            text += &format!(
+                ", density {} {}",
+                plain(value),
+                unit_words(&density["unit"])
+            );
         }
-        result.push(item("part.material".into(), "material", text, material));
+        result.push(item("part.material".into(), "material", text));
     }
-    let standards = pmi["standards"].as_array().map_or(&[][..], Vec::as_slice);
-    for standard in standards {
-        let document = standard["document"].as_str().unwrap_or_default();
+    // One item per document, with each edition of it the file applies.
+    let mut documents: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    for standard in pmi["standards"].as_array().into_iter().flatten() {
         let edition = standard["edition"].as_str();
-        // Its document names it, so that a new edition is a change; its edition too where the
-        // file applies two of one document.
-        let alike = standards.iter().filter(|s| s["document"] == document);
-        let id = match edition {
-            Some(edition) if alike.count() > 1 => format!("standard:{document}:{edition}"),
-            _ => format!("standard:{document}"),
+        let document = standard["document"].as_str().filter(|d| !d.is_empty());
+        let Some(document) = document.or(edition) else {
+            continue;
         };
-        let text = match edition {
-            Some(edition) if edition.contains(document) => edition.to_owned(),
-            Some(edition) => format!("{document} {edition}"),
-            None => document.to_owned(),
-        };
-        result.push(item(id, "standard", format!("STANDARD: {text}"), standard));
+        documents.entry(document).or_default().extend(edition);
     }
-    let places = &pmi["decimal_places"];
-    if let Some(n) = places.as_u64() {
+    for (document, editions) in documents {
+        let editions: Vec<_> = editions.into_iter().collect();
+        let text = if editions.is_empty() {
+            document.to_owned()
+        } else if editions.iter().all(|e| e.contains(document)) {
+            editions.join(", ")
+        } else {
+            format!("{document} {}", editions.join(", "))
+        };
+        let id = format!("standard:{document}");
+        result.push(item(id, "standard", format!("STANDARD: {text}")));
+    }
+    if let Some(n) = pmi["decimal_places"].as_u64() {
         let text = format!("DEFAULT DECIMAL PLACES: {n}");
-        result.push(item(
-            "part.decimal_places".into(),
-            "decimal_places",
-            text,
-            places,
-        ));
+        result.push(item("part.decimal_places".into(), "decimal_places", text));
     }
     result
 }
 
-/// A derived unit in words: ` gram/centimetre^3`.
+/// A decimal as a number is written, however the file spells it: `+4.430` and `4.43` are `4.43`.
+fn plain(decimal: &str) -> String {
+    decimal
+        .parse::<f64>()
+        .map_or_else(|_| decimal.to_owned(), |n| n.to_string())
+}
+
+/// A derived unit in words, whatever the order and case the file gives it: `gram/centimetre^3`.
 fn unit_words(unit: &Value) -> String {
-    let mut text = String::new();
+    let (mut over, mut under) = (Vec::new(), Vec::new());
     for factor in unit.as_array().into_iter().flatten() {
-        let name = factor[0].as_str().unwrap_or_default();
-        let power = factor[1].as_str().unwrap_or_default().trim_end_matches('.');
-        let (sign, power) = match power.strip_prefix('-') {
-            Some(power) => ("/", power),
-            None => (" ", power),
+        let name = factor[0].as_str().unwrap_or_default().to_lowercase();
+        let power = plain(factor[1].as_str().unwrap_or_default());
+        let (side, power) = match power.strip_prefix('-') {
+            Some(power) => (&mut under, power),
+            None => (&mut over, power.as_str()),
         };
-        text += &format!("{sign}{name}");
-        if power != "1" {
-            text += &format!("^{power}");
-        }
+        side.push(match power {
+            "1" => name,
+            _ => format!("{name}^{power}"),
+        });
+    }
+    over.sort();
+    under.sort();
+    let mut text = over.join(" ");
+    for name in under {
+        text += &format!("/{name}");
     }
     text
 }

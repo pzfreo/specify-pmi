@@ -201,7 +201,9 @@ stated name or density), process, heat treatment, coating, finish, edges, genera
 notes, the standards it applies and its default number of decimal places. Material, standards and
 decimal places have no row of their own in `pmiScene.pmi`, so their items use the ids
 `part.material`, `standard:<document>` and `part.decimal_places`, and the kinds `material`,
-`standard` and `decimal_places`. The drawing's standard and units chosen in Specify
+`standard` and `decimal_places`. A document has one item listing the editions applied; another
+document is another requirement, so replacing one is a removal and an addition. In `model.png` a
+changed material colours the GENERAL NOTES block; standards and decimal places have no callout. The drawing's standard and units chosen in Specify
 (`part.standard`, `part.units`) write no PMI, so a change to them is not listed.
 
 A thread's own `thread manufacturing` attribute is compared as part of the thread,

@@ -1634,6 +1634,22 @@ fn a_change_of_material_is_reported_as_any_requirement_is() {
         "{report}"
     );
 
+    // Its callout is the notes block, drawn orange.
+    let orange = |report: &revision::Revised| {
+        let png = revision::picture(&old, &new, report, 600);
+        let mut reader = png::Decoder::new(std::io::Cursor::new(png))
+            .read_info()
+            .unwrap();
+        let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+        reader.next_frame(&mut pixels).unwrap();
+        let pixels = pixels.as_chunks::<3>().0;
+        pixels
+            .iter()
+            .filter(|p| p[0] > 180 && p[1] < 190 && p[2] < 110)
+            .count()
+    };
+    assert!(orange(&changed) > 100, "{}", orange(&changed));
+
     // The verdict follows the rule of every other requirement: a removal is to be decided.
     let removed = revision::diff(&old, &without).unwrap();
     assert_eq!(
@@ -1648,42 +1664,54 @@ fn a_change_of_material_is_reported_as_any_requirement_is() {
     );
 }
 
+/// *part* as another program would state these: (document, edition) standards, default decimal
+/// places, and a density's value and unit.
+fn foreign_statements(
+    part: &part::LoadedPart,
+    standards: &[(&str, &str)],
+    places: u8,
+    density: (&str, &[(&str, &str)]),
+) -> part::LoadedPart {
+    use haecceity::pmi::*;
+    let mut model = PartPmi::default();
+    for (document, edition) in standards {
+        let body = if document.starts_with("ISO") {
+            StandardBody::Iso
+        } else {
+            StandardBody::Asme
+        };
+        let mut standard = Standard::new((*document).into(), body);
+        standard.edition = Some((*edition).into());
+        model.standards.push(standard);
+    }
+    model.decimal_places = Some(places);
+    let mut material = Material::new("AMS4928".into());
+    material.name = Some("Titanium 6-4".into());
+    let decimal = |text: &str| Decimal::parse(text).unwrap();
+    let unit = density.1.iter().map(|(u, n)| ((*u).into(), decimal(n)));
+    material.density = Some(Density::new(decimal(density.0), unit.collect()));
+    model.material = Some(material);
+    foreign_model(part, model)
+}
+
+const PER_CM3: &[(&str, &str)] = &[("gram", "1"), ("centimetre", "-3")];
+
 #[test]
 fn the_standards_decimal_places_and_density_another_program_states_are_compared() {
-    use haecceity::pmi::*;
     let base = load("parts/plate.step");
-    let state = |standards: &[(&str, &str)], places: u8, density: &str| {
-        let mut model = PartPmi::default();
-        for (document, edition) in standards {
-            let mut standard = Standard::new((*document).into(), StandardBody::Asme);
-            standard.edition = Some((*edition).into());
-            model.standards.push(standard);
-        }
-        model.decimal_places = Some(places);
-        let mut material = Material::new("AMS4928".into());
-        material.name = Some("Titanium 6-4".into());
-        let unit = [("gram", "1"), ("centimetre", "-3")];
-        material.density = Some(Density::new(
-            Decimal::parse(density).unwrap(),
-            unit.map(|(u, n)| (u.into(), Decimal::parse(n).unwrap()))
-                .into(),
-        ));
-        model.material = Some(material);
-        foreign_model(&base, model)
-    };
     let (gdt, models) = (
         ("ASME Y14.5", "ASME Y14.5-2009"),
         ("ASME Y14.41", "ASME Y14.41-2003"),
     );
-    let old = state(&[gdt, models], 2, "4.43");
-    // The order a file lists them in is no change.
-    let reordered = state(&[models, gdt], 2, "4.43");
-    assert_eq!(changes(&revision::diff(&old, &reordered).unwrap()), [""; 0]);
-
-    let new = state(&[("ASME Y14.5", "ASME Y14.5-2018"), models], 3, "4.5");
-    let changed = revision::diff(&old, &new).unwrap();
+    let old = foreign_statements(&base, &[gdt, models], 2, ("4.43", PER_CM3));
+    let new = foreign_statements(
+        &base,
+        &[("ASME Y14.5", "ASME Y14.5-2018"), models],
+        3,
+        ("4.5", PER_CM3),
+    );
     assert_eq!(
-        changes(&changed),
+        changes(&revision::diff(&old, &new).unwrap()),
         [
             "changed decimal_places: DEFAULT DECIMAL PLACES: 2 → DEFAULT DECIMAL PLACES: 3",
             "changed material: MATERIAL: AMS4928 (Titanium 6-4), density 4.43 gram/centimetre^3 \
@@ -1691,10 +1719,34 @@ fn the_standards_decimal_places_and_density_another_program_states_are_compared(
             "changed standard: STANDARD: ASME Y14.5-2009 → STANDARD: ASME Y14.5-2018",
         ]
     );
-    let removed = revision::diff(&old, &state(&[models], 2, "4.43")).unwrap();
+    // Another order of the standards and of the unit, and another spelling of the number.
+    let reversed = &[("centimetre", "-3"), ("gram", "1")];
+    let rewritten = foreign_statements(&base, &[models, gdt], 2, ("+4.430", reversed));
+    assert!(changes(&revision::diff(&old, &rewritten).unwrap()).is_empty());
+}
+
+#[test]
+fn a_standard_replaced_by_another_is_removed_and_a_second_edition_is_not() {
+    let base = load("parts/plate.step");
+    let state =
+        |standards: &[(&str, &str)]| foreign_statements(&base, standards, 2, ("4.43", PER_CM3));
+    let iso = |document: &'static str| (document, "2012");
+    let old = state(&[iso("ISO 1101"), iso("ISO 5459")]);
+    let replaced = revision::diff(&old, &state(&[iso("ISO 8015"), iso("ISO 5459")])).unwrap();
     assert_eq!(
-        changes(&removed),
-        ["removed standard: STANDARD: ASME Y14.5-2009 → -"]
+        changes(&replaced),
+        [
+            "removed standard: STANDARD: ISO 1101 2012 → -",
+            "added standard: - → STANDARD: ISO 8015 2012",
+        ]
     );
-    assert_eq!(removed.verdict, "decide");
+    assert_eq!(replaced.verdict, "decide");
+
+    let both = state(&[("ISO 1101", "2017"), iso("ISO 1101"), iso("ISO 5459")]);
+    let added = revision::diff(&old, &both).unwrap();
+    assert_eq!(
+        changes(&added),
+        ["changed standard: STANDARD: ISO 1101 2012 → STANDARD: ISO 1101 2012, 2017"]
+    );
+    assert!(changes(&revision::diff(&both, &both).unwrap()).is_empty());
 }

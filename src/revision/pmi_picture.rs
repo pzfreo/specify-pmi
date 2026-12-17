@@ -1,5 +1,6 @@
 //! Keep haecceity's presentation geometry; only choose revision colours here.
 use super::{PmiItemChange, PmiScenes};
+use serde_json::Value;
 use std::collections::BTreeSet;
 
 #[derive(Clone, Debug)]
@@ -32,6 +33,29 @@ impl Graphic {
     }
 }
 
+/// The callouts *scene* draws for *item*. The material is written in the general notes, which the
+/// scene does not link to it; standards and default decimal places are drawn nowhere.
+fn callouts<'a>(scene: &'a Value, item: &PmiItemChange) -> Vec<&'a Value> {
+    let presentation = &scene["presentation"];
+    let rows = |rows: &'a Value| rows.as_array().into_iter().flatten();
+    match item.kind.as_str() {
+        "standard" | "decimal_places" => Vec::new(),
+        "material" => {
+            let items = presentation["items"].as_object().into_iter().flatten();
+            items
+                .flat_map(|(_, graphics)| rows(graphics))
+                .chain(rows(&presentation["unlinked"]))
+                .find(|g| {
+                    let name = g["name"].as_str().unwrap_or_default();
+                    name.eq_ignore_ascii_case("general notes")
+                })
+                .into_iter()
+                .collect()
+        }
+        _ => rows(&presentation["items"][&item.id]).collect(),
+    }
+}
+
 pub(super) fn graphics(items: &[PmiItemChange], scenes: &PmiScenes) -> Vec<Graphic> {
     let mut result = Vec::new();
     let mut seen = BTreeSet::new();
@@ -40,11 +64,7 @@ pub(super) fn graphics(items: &[PmiItemChange], scenes: &PmiScenes) -> Vec<Graph
         for item in items.iter().filter(|item| item.class == class) {
             let old = class == "removed";
             let scene = if old { &scenes.old } else { &scenes.new };
-            for graphic in scene["presentation"]["items"][&item.id]
-                .as_array()
-                .into_iter()
-                .flatten()
-            {
+            for graphic in callouts(scene, item) {
                 let key = graphic["id"]
                     .as_str()
                     .map(str::to_owned)
