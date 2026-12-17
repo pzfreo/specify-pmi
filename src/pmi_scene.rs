@@ -1458,6 +1458,9 @@ impl Scene {
         if notes::multiple_blocks(&result) {
             notes::combined(&mut result, &semantic, None, loaded)?;
         }
+        if comparison && semantic.pmi.material.is_some() {
+            notes::link_material(&mut result);
+        }
         notes::material(&mut result, &semantic);
         let index = semantic
             .ids

@@ -495,6 +495,133 @@ pub struct FaceCheck {
     pub how: String,
 }
 
+/// What a file states of the whole part outside the PMI rows, which have ids: its material, the
+/// standards it applies and its default number of decimal places. Each is compared by its words.
+fn part_statements(pmi: &Value, rows: &BTreeMap<&str, (&str, &Value)>) -> Vec<Item> {
+    let item = |id: String, kind: &str, text: String| Item {
+        // A different standard is a different requirement, never the old one changed.
+        match_kind: id.clone(),
+        id,
+        number: None,
+        kind: kind.into(),
+        dimension_role: None,
+        reference_faces: Vec::new(),
+        on_faces: Vec::new(),
+        cited: Vec::new(),
+        status: "stated".into(),
+        faces: Vec::new(),
+        text,
+        cells: json!([]),
+        semantic: Value::Null,
+    };
+    let mut result = Vec::new();
+    let material = &pmi["material"];
+    if let Some(id) = material["id"].as_str() {
+        let mut text = format!("MATERIAL: {id}");
+        if let Some(name) = material["name"].as_str().filter(|name| *name != id) {
+            text += &format!(" ({name})");
+        }
+        let density = resolve(&material["density"], rows, 0, false);
+        if let Some(value) = density["value"].as_str() {
+            text += &format!(
+                ", density {} {}",
+                plain(value),
+                unit_words(&density["unit"])
+            );
+        }
+        result.push(item("part.material".into(), "material", text));
+    }
+    // One item per document, with each edition of it the file applies.
+    let mut documents: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    for standard in pmi["standards"].as_array().into_iter().flatten() {
+        let edition = standard["edition"].as_str();
+        let document = standard["document"].as_str().filter(|d| !d.is_empty());
+        let Some(document) = document.or(edition) else {
+            continue;
+        };
+        documents.entry(document).or_default().extend(edition);
+    }
+    for (document, editions) in documents {
+        let editions: Vec<_> = editions.into_iter().collect();
+        let text = if editions.is_empty() {
+            document.to_owned()
+        } else if editions.iter().all(|e| e.contains(document)) {
+            editions.join(", ")
+        } else {
+            format!("{document} {}", editions.join(", "))
+        };
+        let id = format!("standard:{document}");
+        result.push(item(id, "standard", format!("STANDARD: {text}")));
+    }
+    if let Some(n) = pmi["decimal_places"].as_u64() {
+        let text = format!("DEFAULT DECIMAL PLACES: {n}");
+        result.push(item("part.decimal_places".into(), "decimal_places", text));
+    }
+    result
+}
+
+/// A decimal written out, however the file spells it, with every digit it states: `+4.430` and
+/// `443E-2` are `4.43`.
+fn plain(decimal: &str) -> String {
+    let (mantissa, exponent) = decimal.split_once(['e', 'E']).unwrap_or((decimal, "0"));
+    let (sign, mantissa) = match mantissa.strip_prefix('-') {
+        Some(mantissa) => ("-", mantissa),
+        None => ("", mantissa.trim_start_matches('+')),
+    };
+    let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    // An exponent no density or unit has is left as it is spelled.
+    let Some(exponent) = exponent
+        .parse::<i32>()
+        .ok()
+        .filter(|e| e.unsigned_abs() <= 40)
+    else {
+        return decimal.to_owned();
+    };
+    let shift = exponent.unsigned_abs() as usize;
+    let (mut whole, mut fraction) = (whole.to_owned(), fraction.to_owned());
+    for _ in 0..shift {
+        if exponent > 0 {
+            whole.push(if fraction.is_empty() {
+                '0'
+            } else {
+                fraction.remove(0)
+            });
+        } else {
+            fraction.insert(0, whole.pop().unwrap_or('0'));
+        }
+    }
+    let whole = whole.trim_start_matches('0');
+    let whole = if whole.is_empty() { "0" } else { whole };
+    match fraction.trim_end_matches('0') {
+        "" => format!("{sign}{whole}"),
+        fraction => format!("{sign}{whole}.{fraction}"),
+    }
+}
+
+/// A derived unit in words, whatever the order and case the file gives it: `gram/centimetre^3`.
+fn unit_words(unit: &Value) -> String {
+    let (mut over, mut under) = (Vec::new(), Vec::new());
+    for factor in unit.as_array().into_iter().flatten() {
+        let name = factor[0].as_str().unwrap_or_default().to_lowercase();
+        let power = plain(factor[1].as_str().unwrap_or_default());
+        let (side, power) = match power.strip_prefix('-') {
+            Some(power) => (&mut under, power),
+            None => (&mut over, power.as_str()),
+        };
+        side.push(match power {
+            "1" => name,
+            _ => format!("{name}^{power}"),
+        });
+    }
+    over.sort();
+    under.sort();
+    let mut text = over.join(" ");
+    for name in under {
+        text += &format!("/{name}");
+    }
+    text
+}
+
 fn items(scene: &Value) -> Vec<Item> {
     let mut rows = BTreeMap::new();
     for section in ["pmi", "units"] {
@@ -702,6 +829,7 @@ fn items(scene: &Value) -> Vec<Item> {
             }
             Some(item)
         })
+        .chain(part_statements(&scene["pmi"]["pmi"], &rows))
         .collect()
 }
 
@@ -1284,6 +1412,26 @@ pub(super) fn diff(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_decimal_reads_the_same_however_it_is_spelled_and_keeps_every_digit() {
+        for (spelled, read) in [
+            ("4.43", "4.43"),
+            ("+4.430", "4.43"),
+            ("443E-2", "4.43"),
+            ("0.0443e+2", "4.43"),
+            ("-3.", "-3"),
+            ("1.", "1"),
+            ("7.85E-3", "0.00785"),
+            ("2.7E3", "2700"),
+            ("0.0", "0"),
+            ("4.4300000000000001", "4.4300000000000001"),
+            ("1E999999999", "1E999999999"),
+            ("1.0E-2147483648", "1.0E-2147483648"),
+        ] {
+            assert_eq!(plain(spelled), read);
+        }
+    }
 
     #[test]
     fn scene_ids_rename_only_scenes_that_hold_the_same_rows() {

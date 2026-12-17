@@ -33,15 +33,19 @@ impl Graphic {
     }
 }
 
+/// The callouts *scene* draws for *item*, by its *id* there. A file's standards and default decimal
+/// places are drawn nowhere, and a row of the file may have the id they are listed by.
 fn push_item(
     scene: &Value,
-    id: &str,
+    (item, id): (&PmiItemChange, &str),
     seen: &mut BTreeSet<String>,
     (colour, alpha, old): ([f64; 3], f64, bool),
     out: &mut Vec<Graphic>,
 ) {
+    let drawn = !["standard", "decimal_places"].contains(&item.kind.as_str());
     for graphic in scene["presentation"]["items"][id]
         .as_array()
+        .filter(|_| drawn)
         .into_iter()
         .flatten()
     {
@@ -77,7 +81,7 @@ pub(super) fn before_graphics(items: &[PmiItemChange], scenes: &PmiScenes) -> Ve
             let id = item.old_id.as_deref().unwrap_or(&item.id);
             push_item(
                 &scenes.old,
-                id,
+                (item, id),
                 &mut seen,
                 ([0.84, 0.16, 0.16], 1.0, true),
                 &mut result,
@@ -106,7 +110,7 @@ pub(super) fn graphics(items: &[PmiItemChange], scenes: &PmiScenes) -> Vec<Graph
             };
             push_item(
                 scene,
-                &item.id,
+                (item, &item.id),
                 seen,
                 (colour, if old { 0.45 } else { 1.0 }, old),
                 &mut result,

@@ -381,13 +381,9 @@ pub(super) fn combined(
     Ok(())
 }
 
-/// A plan's material, laid out in a notes block of its own plan (#348: Save's, or the suggested
-/// settings'): `part.material` aliases the block that states it, as [`combined`] aliases it, and
-/// is planned for its gap.
-pub(super) fn aliased_material(scene: &mut Value, semantic: &Semantic) {
-    if semantic.pmi.material.is_none() {
-        return;
-    }
+/// Links the material to the notes block that states it, as [`combined`] does, unless it has a
+/// callout already.
+pub(super) fn link_material(scene: &mut Value) {
     let states = |g: &Value| {
         block(g)
             && g["text"]
@@ -398,6 +394,9 @@ pub(super) fn aliased_material(scene: &mut Value, semantic: &Semantic) {
                 .any(|t| t.to_ascii_uppercase().contains("MATERIAL"))
     };
     let presentation = &mut scene["presentation"];
+    if !presentation["items"][MATERIAL].is_null() {
+        return;
+    }
     let graphic = presentation["items"]
         .as_object()
         .into_iter()
@@ -413,6 +412,16 @@ pub(super) fn aliased_material(scene: &mut Value, semantic: &Semantic) {
         }
         presentation["items"][MATERIAL] = json!([graphic]);
     }
+}
+
+/// A plan's material, laid out in a notes block of its own plan (#348: Save's, or the suggested
+/// settings'): `part.material` aliases the block that states it, as [`combined`] aliases it, and
+/// is planned for its gap.
+pub(super) fn aliased_material(scene: &mut Value, semantic: &Semantic) {
+    if semantic.pmi.material.is_none() {
+        return;
+    }
+    link_material(scene);
     material(scene, semantic);
     scene["specify"][MATERIAL]["status"] = json!(super::GAP);
 }
