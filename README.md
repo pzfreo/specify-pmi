@@ -322,7 +322,7 @@ Each [release](https://github.com/pzfreo/specify-pmi/releases) has the command l
 (x86_64), macOS (Apple silicon) and Windows (x86_64), each with a SHA-256 checksum:
 
 ```bash
-v=v0.5.0; t=aarch64-apple-darwin   # or x86_64-unknown-linux-gnu
+v=v0.5.1; t=aarch64-apple-darwin   # or x86_64-unknown-linux-gnu
 gh release download $v -R pzfreo/specify-pmi -p "specify-pmi-$v-$t.tar.gz*"
 shasum -a 256 -c specify-pmi-$v-$t.tar.gz.sha256 && tar -xzf specify-pmi-$v-$t.tar.gz
 ./specify-pmi-$v-$t/specify-pmi --help
@@ -371,7 +371,7 @@ Every file is read back and checked before it is kept.
 
 ## Status
 
-**0.5.0** (2026-12-17). Until 1.0:
+**0.5.1** (2026-12-17). Until 1.0:
 - a minor release (0.2, 0.3) may change the command line, the JSON formats or answer ids, and its
   [CHANGELOG](CHANGELOG.md) entry says how to upgrade;
 - a patch release doesn't.

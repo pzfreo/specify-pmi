@@ -8,7 +8,7 @@ part changed under them.
 
 ![The comment on a thicker flange with smaller bolt holes](comment.png)
 
-This is what the action writes with specify-pmi 0.5.0 for the files of
+This is what the action writes with specify-pmi 0.5.1 for the files of
 [pzfreo/step-diff-demo#2](https://github.com/pzfreo/step-diff-demo/pull/2), drawn as GitHub shows
 it. The comment on that pull request itself comes from the Draftwright app, running an older
 version, so its words differ. The [demo repository](https://github.com/pzfreo/step-diff-demo) has
@@ -113,12 +113,12 @@ A part with no requirements still gets the comment: what changed, the picture an
 ```yaml
       - uses: pzfreo/specify-pmi/step-diff@main
         with:
-          version: v0.5.0         # the specify-pmi release to run
+          version: v0.5.1         # the specify-pmi release to run
           token: ${{ secrets.MY_TOKEN }}
 ```
 
 - **`version`:** with the default, `@main` runs the newest of the last five specify-pmi releases
-  that has a Linux build, release candidates included, and a release tag such as `@v0.5.0` runs that release.
+  that has a Linux build, release candidates included, and a release tag such as `@v0.5.1` runs that release.
   Pin a tag, or set `version`, to stop the comment changing when a new release comes out.
   `version` takes v0.3.0 or later: earlier releases have the files under another name.
 - **`token`:** pushes the pictures and writes the comment. The default is the job's
