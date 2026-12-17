@@ -6,7 +6,7 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 
 ## Unreleased
 
-## 0.5.0 (2026-12-16)
+## 0.5.0 (2026-12-17)
 
 ### Upgrading from 0.4.0
 

@@ -370,7 +370,7 @@ Every file is read back and checked before it is kept.
 
 ## Status
 
-**0.5.0** (2026-12-16). Until 1.0:
+**0.5.0** (2026-12-17). Until 1.0:
 - a minor release (0.2, 0.3) may change the command line, the JSON formats or answer ids, and its
   [CHANGELOG](CHANGELOG.md) entry says how to upgrade;
 - a patch release doesn't.
