@@ -2,7 +2,7 @@
 
 A pull request that changes a STEP file gets a comment saying what changed in the part, in
 words a person can check against the model, with a picture of the new part coloured by what
-changed. If the two files state requirements as PMI (material, tolerances, threads, datums,
+changed. If the two files state requirements as PMI (tolerances, threads, datums,
 notes), the comment also lists those added, removed and changed, and those to check because the
 part changed under them.
 
@@ -53,7 +53,9 @@ checks its checksum.
 - **Turn the part round in 3D:** in a public repository, the picture and the line under it link to
   [draftwright.io/diff](https://draftwright.io/diff). That page fetches the two revisions from
   GitHub, compares them in your browser, and shows the part coloured the same way, to turn round
-  and zoom. A private repository's comment has the picture only, because the page can't read its
+  and zoom. The page compares the base with the
+  pull request's own commit, and the comment compares it with the merged result, so the two can
+  differ when the base branch has moved on. A private repository's comment has the picture only, because the page can't read its
   files.
 - **The parts table**, for an assembly, lists the parts that differ: changed, added, removed,
   placed a different number of times, or moved, with a count of the rest. Each changed part
@@ -64,10 +66,13 @@ checks its checksum.
 - **What changed** names each feature as a drawing would ("2× Ø10 × 11 through holes") and
   places it so it can be found ("on the −Z side, at X 10.9, Y 28.4 from the −X, −Y corner"),
   then says what changed: "depth 11 → 13; diameter 10 → 9", "moved Z +2", "removed".
-  A line of information follows when a new feature has no requirement in the new file: "New in
+  A line of information follows when a new feature has neither PMI nor a saved decision on its
+  faces: "New in
   this revision with nothing stated: 1.5 × 45° chamfer." It changes nothing else.
 - **PMI** lists the requirements (dimensions, tolerances, datums, notes) the two STEP files
-  state that were added, removed or changed, each with its characteristic number.
+  state that were added, removed or changed, with their
+  characteristic numbers where they have one. **A change of material is not reported** when nothing
+  else changed with it, so check the material yourself.
 - **Requirements to check** are the new file's requirements on a feature that moved or changed
   size, or that rest on a face that changed. A clearance hole that got smaller may no longer clear
   its bolt.
@@ -76,8 +81,8 @@ How `diff` matches the two parts and their requirements is in [docs/diff.md](../
 
 ## Requirements
 
-The requirements are what each STEP file states as PMI: its material, tolerances, datums and
-notes, whoever wrote them. A file written by Specify, including one exported from the Specify
+The requirements are what each STEP file states as PMI: its tolerances, threads, datums and notes,
+whoever wrote them. A file written by Specify, including one exported from the Specify
 editor at [draftwright.io](https://draftwright.io), is read the same as any other. The annotated
 STEP is the committed record; no answers file is read (ADR P11).
 
@@ -98,7 +103,7 @@ A part with no requirements still gets the comment: what changed, the picture an
   removed and another added. The comment has the parts table (changed, added, removed, quantity
   changed and moved, plus a count of the unchanged), a section for each changed part, and a
   picture of the whole assembly: changed, re-counted and moved parts orange, added green,
-  removed red. In a public repository each changed part links to /diff with `&part=` to open it
+  removed red, and a part with only PMI changes grey. In a public repository each changed part links to /diff with `&part=` to open it
   there.
 
 ## Options
@@ -110,8 +115,8 @@ A part with no requirements still gets the comment: what changed, the picture an
           token: ${{ secrets.MY_TOKEN }}
 ```
 
-- **`version`:** with the default, `@main` runs the newest specify-pmi release that has a
-  Linux build, release candidates included, and a release tag such as `@v0.5.0` runs that release.
+- **`version`:** with the default, `@main` runs the newest of the last five specify-pmi releases
+  that has a Linux build, release candidates included, and a release tag such as `@v0.5.0` runs that release.
   Pin a tag, or set `version`, to stop the comment changing when a new release comes out.
   `version` takes v0.3.0 or later: earlier releases have the files under another name.
 - **`token`:** pushes the pictures and writes the comment. The default is the job's
@@ -136,8 +141,8 @@ never uploaded. [HANDOFF.md](HANDOFF.md) gives the message and the few lines tha
 - **Runner:** it runs on `ubuntu-latest` (Linux x86_64).
 - **Pull requests from forks** get a read-only token, so there the action can't push pictures or
   comment. It passes with a notice saying so.
-- **Comment size:** a comment longer than GitHub's 65,536-character limit is cut short; the
-  whole report is in the job's log.
+- **Comment size:** a comment over 65,000 characters is cut to its first 60,000 bytes, to stay
+  inside GitHub's limit; the whole report is in the job's log.
 
 ## Running the same comparison yourself
 
@@ -149,4 +154,4 @@ specify-pmi diff old.step new.step -o changes
 
 `changes/` gets `report.md` (the comment), `model.png` (the picture) and `report.json`. An
 assembly gives the same three files.
-Installing the command line is described in [the README](../README.md#install).
+Installing the command line is described in [the README](../README.md#install-the-command-line).

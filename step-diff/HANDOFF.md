@@ -28,7 +28,7 @@ that accepts only one stops working, without an error, when the move happens.
 
 Each file is a STEP file (`.step`, `.stp`) or a gzipped one. Only the name's last part is shown.
 The page says which site sent them ("Sent by example.com"), and compares them as if the person
-had picked them: the report, the part coloured by what changed, and each line linked to its
-faces.
+had picked them: the report, the part coloured by what changed, and the "What changed" lines linked to
+their faces.
 
 /diff listens only to the window that opened it. It cannot be put in an iframe.
