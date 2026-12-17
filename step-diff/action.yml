@@ -10,7 +10,7 @@ branding:
 
 inputs:
   version:
-    description: The specify-pmi release to run (e.g. v0.1.0). By default the action's own tag, or the latest release when it is used from a branch.
+    description: The specify-pmi release to run (e.g. v0.5.0; v0.3.0 or later). By default the action's own tag, or the newest release, release candidates included, when it is used from a branch.
     required: false
     default: ''
   token:

@@ -245,8 +245,7 @@ Opt in to `report.pmi.scenes: {"old": PmiScene, "new": PmiScene}` using:
 - Rust: `revision::diff_with_options(old, new, DiffOptions { scenes: true })`
   (also `revision::assembly::diff_with_options`). `revision::diff` keeps its default.
 - CLI: `specify-pmi diff old.step new.step -o result --pmi-scenes`.
-- WASM: `diff(oldName, oldBytes, newName, newBytes, "{}", title, true)` (the fifth argument is
-  not read).
+- WASM: `diff(oldName, oldBytes, newName, newBytes, title, true)`.
 - Python: `api.diff(old, new, scenes=True)`.
 
 Both documents have the `pmiScene` shape (`pmi`, `presentation`, `specify`). They
