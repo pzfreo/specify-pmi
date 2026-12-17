@@ -1509,3 +1509,21 @@ fn a_whole_part_move_has_no_red_and_near_equal_panels() {
         );
     }
 }
+
+/// A hole only made smaller has no ghost in After, as nothing moved; Before still shows it red.
+#[test]
+fn a_feature_changed_in_place_is_red_in_before() {
+    let (old, new) = pair("boss_resized");
+    let mut r = diff(&old, &new).unwrap();
+    let changed = r.features.iter().filter(|f| f.class == "adapted");
+    assert!(changed.flat_map(|f| &f.old_faces).next().is_some());
+    // Without the ghosts, only the features' own old faces can colour Before.
+    r.gone.clear();
+    let (w, h, pixels) = decode_png(&picture(&old, &new, &r, 600));
+    let panel = (w - w / 76) / 2;
+    let red = (0..h)
+        .flat_map(|y| (0..panel).map(move |x| y * w + x))
+        .filter(|&i| pixels[i][0] > 3 * pixels[i][1])
+        .count();
+    assert!(red > 20, "{red} red pixels in Before");
+}

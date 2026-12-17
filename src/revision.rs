@@ -2576,8 +2576,8 @@ pub fn view(old: &LoadedPart, new: &LoadedPart, revised: &Revised) -> Value {
 pub const MAX_PICTURE_WIDTH: u32 = 4096;
 
 /// The revision's picture: Before and After panels from one isometric camera, as a PNG
-/// *width* pixels wide. Before draws the old part aligned to the new one, with gone or moved
-/// faces and removed or changed callouts in red; After draws the new part (changed orange,
+/// *width* pixels wide. Before draws the old part aligned to the new one, with changed, moved or
+/// gone faces and removed or changed callouts in red; After draws the new part (changed orange,
 /// new green, ambiguous purple, the rest grey) with gone faces and removed callouts in
 /// translucent red.
 pub fn picture(old: &LoadedPart, new: &LoadedPart, revised: &Revised, width: u32) -> Vec<u8> {
@@ -2607,9 +2607,17 @@ pub fn picture(old: &LoadedPart, new: &LoadedPart, revised: &Revised, width: u32
         }),
         None => p,
     };
+    // Before shows every old face that After shows changed, so also those changed in place (a hole
+    // only made smaller), which After has no ghost for.
+    let mut was_changed = gone.clone();
+    for f in &revised.features {
+        if matches!(f.class.as_str(), "adapted" | "continued") {
+            was_changed.extend(f.old_faces.iter().copied());
+        }
+    }
     let before_solid = triangles(
         &mesh_old,
-        &|f| Some(if gone.contains(&f) { red } else { grey }),
+        &|f| Some(if was_changed.contains(&f) { red } else { grey }),
         &place_old,
     );
     let before_edges = edges(&mesh_old, &place_old);

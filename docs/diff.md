@@ -7,14 +7,16 @@ specify-pmi diff old.step new.step [--title TITLE] [--part N] [--pmi-scenes] [--
 `diff` compares two revisions of a part, or of an assembly part by part (see
 [Assemblies](#assemblies)). It reports what changed in words a person can check
 against the model, draws the change, and lists the requirements added, removed and changed
-between the two files, per feature, with their characteristic numbers. It is how a requirement
+between the two files, per feature, with their characteristic numbers where they have one. A
+change of material is not reported. It is how a requirement
 change is reviewed in a pull request: between the old and new annotated files.
 The [STEP diff action](../step-diff/README.md) runs it on pull requests.
 
 **It reads only the PMI in the two files** ([ADR P11](https://github.com/pzfreo/draftwright-project/blob/main/adr/P11-the-file-is-the-only-copy.md)):
 each file's requirements are read as any file's are, whoever wrote them. Answers a file
-stores are never read to compare, so the same requirements pair the same way with or without
-them (only the items' labels, each file's `pmiScene` ids and statuses, follow the editor);
+stores are never read to pair requirements, so the same ones pair the same way with or without
+them (they can affect the items' `pmiScene` ids and statuses, and which new features are listed
+with nothing stated);
 `diff` takes no answers and writes none. Carrying requirements to a new revision is `carry`'s
 ([carry.md](carry.md)).
 
@@ -26,8 +28,8 @@ them (only the items' labels, each file's `pmiScene` ids and statuses, follow th
 | `model.png` | Before and After panels of the part (or assembly), drawn isometrically from one camera. |
 | `report.json` | All of it as data: the verdict, summary, changed features, measures, PMI changes and requirements to check. |
 
-It also prints `{"verdict", "summary"}` to stdout. The summary names each feature and its
-requirement notation, for example "1 requirement needs checking: Ø6 × 10 through hole moved
+It also prints `{"verdict", "summary"}` to stdout. The summary counts the
+changes and names each requirement that needs checking, for example "1 requirement needs checking: Ø6 × 10 through hole moved
 X −15, so its ⌀6 requirement may no longer fit."
 
 The STEP diff action includes the prose report, never a JSON payload.
@@ -37,8 +39,8 @@ The STEP diff action includes the prose report, never a JSON payload.
 quiddity's correspondence matches the two parts face by face. It finds the motion that takes
 the old part onto the new one, so a part moved or rotated as a whole still matches. A revision changed
 nearly everywhere (a plate made thicker) is aligned from what survived it: cylinder axes with
-unchanged radii, a hole pattern's axis, planes with neighbours of the same kinds. Only when
-nothing survives is it matched where it lies, unaligned. Each feature of
+unchanged radii, a hole pattern's axis, planes with neighbours of the same kinds. When too
+few of these agree on one motion, the parts are compared where they lie, unaligned. Each feature of
 the old part (a hole, a pattern, a boss, a slot, a fillet) is then:
 
 - **unchanged:** the same feature, perhaps with renumbered faces;
@@ -56,8 +58,7 @@ part, so the tie is not asked; requirements then follow the faces in that frame.
 says so, visibly: "Matched in the file's frame; a 180° turn about Z fits equally." (or "Matched
 by the motion nearest the file's frame (turned 90° about Z); …" when the part moved too), and
 `report.json` adds `frame_tie`: `{motion, alternative, note}`, the motion taken (`null` for
-none), the other in words (`null` when no quarter or half turn about the part's centre names
-it: "another rigid motion") and the sentence. The verdict is unchanged by it: a tie alone is
+none), the other in words (`null` when no turn names it: "another rigid motion") and the sentence. The verdict is unchanged by it: a tie alone is
 `ok`. A turned part's free turn about its own axis is no tie and is not reported. Features that
 remain alike after the motion is chosen are still `ambiguous`, as above.
 
@@ -112,9 +113,9 @@ remain alike after the motion is chosen are still `ambiguous`, as above.
     motion of the part.
   - A face a feature above covers is not listed again. Nor is the context of one: a face whose
     area changed (and nothing else) beside a face a feature holds, or a new or removed face all
-    of whose neighbours a feature holds (a counterbore's floor). `context_faces` counts them,
-    so the listed faces, `unchanged_faces`, `context_faces` and the faces the features hold
-    make up the part's faces.
+    of whose neighbours a feature holds (a counterbore's floor). `context_faces` counts them.
+    `unchanged_faces` can include faces a feature holds, so the counts need not add up to the
+    part's faces.
   - Faces that moved or changed shape come first. In the picture they are orange (their old
     place red), as feature faces are.
   - In `report.json` these are `other_faces` (`class`, `old`, `new`, `kind`, `normal`, `offset`,
@@ -128,8 +129,9 @@ remain alike after the motion is chosen are still `ambiguous`, as above.
   names a feature's change once, with each of its requirements as the PMI list names it. A
   location is listed when its feature moved, not when it only changed size. `report.json`'s
   `check` gives each as `{number, id, requirement, feature, changes}`, or for a face as below.
-  - **A face that changed** lists, as well, every requirement on it, measured from it, or citing
-    a datum on it (#408), one line per face: `face 4 (datum A) moved 2 mm outward, so #1 A (on
+  - **A face that changed** lists the requirements on it, measured from it, or citing a datum on
+    it (#408), one line per face. Only requirements in both files count, each once: not again when
+    its feature is listed above, and under the first changed face it rests on: `face 4 (datum A) moved 2 mm outward, so #1 A (on
     it), #2 ∥ 0.05 A (cites A) may no longer fit`. A face changed when it moved or turned, is
     gone, can't be told, or became another kind of surface; a radius alone is its feature's
     size, listed above. A face only trimmed or extended (the same surface, another boundary)
@@ -139,8 +141,8 @@ remain alike after the motion is chosen are still `ambiguous`, as above.
     told, none where it is gone), the datums on it, the change in words, and how the requirement
     rests on it.
 - **PMI** compares the requirements the two files state as `haecceity.pmi/1`: each old
-  requirement is paired with a new one through the face matching and its kind, and listed
-  `added`, `removed`, `changed` or `renumbered`, with its characteristic number. Each file is
+  requirement is paired with a new one through the face matching and its kind, and listed `added`, `removed`, `changed` or `renumbered`, with its characteristic number where it
+  has one. Each file is
   read alone and paired without reading stored answers; the items then take each file's
   `pmiScene` ids and statuses, as the editor shows them. Pairing by kind alone, the last
   resort for requirements whose faces cannot be followed, never pairs requirements whose faces
@@ -176,8 +178,9 @@ source measurement role must agree. Location targets and references are checked 
 preserving pitch endpoints and measuring planes. The match must be unique in both directions
 among unmatched items. This keeps a pattern's existing pitches, bore diameter and locations
 when counterbores add supporting faces, without letting a new counterbore diameter consume the
-bore requirement. These pairs report `changed` with reason `support changed` (followed by
-`; characteristic number #a → #b` when the pair was also renumbered).
+bore requirement. When the notation stays the same, these pairs
+report `changed` with reason `support changed` (followed by `; characteristic number #a → #b`
+when the pair was also renumbered).
 
 Comparison uses haecceity's full semantic notation and frame cells, including
 material and datum modifiers, diameter zones, fits, qualifiers and note text.
@@ -245,8 +248,7 @@ Opt in to `report.pmi.scenes: {"old": PmiScene, "new": PmiScene}` using:
 - Rust: `revision::diff_with_options(old, new, DiffOptions { scenes: true })`
   (also `revision::assembly::diff_with_options`). `revision::diff` keeps its default.
 - CLI: `specify-pmi diff old.step new.step -o result --pmi-scenes`.
-- WASM: `diff(oldName, oldBytes, newName, newBytes, "{}", title, true)` (the fifth argument is
-  not read).
+- WASM: `diff(oldName, oldBytes, newName, newBytes, title, true)`.
 - Python: `api.diff(old, new, scenes=True)`.
 
 Both documents have the `pmiScene` shape (`pmi`, `presentation`, `specify`). They
@@ -286,8 +288,8 @@ part. It accepts paths or loaded part handles; paths accept a part index.
 
 `model.png` has two panels, **Before** and **After**, seen isometrically with Z up by one
 camera (1824 px wide on the command line: two 900 px panels with a 24 px gap). Before draws
-the old part solid in grey, placed by the matching motion, with faces that are gone or moved
-in solid red. After draws the new part: changed faces orange, new faces green, faces that
+the old part in grey, placed by the matching motion (so a part that only moved as a whole looks
+the same in both), with the faces that changed, moved or are gone in red. After draws the new part: changed faces orange, new faces green, faces that
 can't be told apart purple, the rest grey, and gone or moved old faces over it in translucent
 red. Changed and removed PMI callouts also appear in both panels; see
 [PMI requirements](#pmi-requirements).
@@ -313,12 +315,13 @@ A file of several parts, or of a part placed more than once, is compared as an a
   `#### name` for each changed part: that part's own report. With `--viewer URL` (the
   [/diff page](https://draftwright.io/diff)'s link for the two revisions), each section links to
   `URL&part=name`.
-- **`model.png`** shows the whole assembly **Before** and **After** from one camera. Before
-  draws every old part at its old placements: removed parts, parts whose geometry changed, and
-  placements that went in solid red, the rest grey (added parts absent). After draws every new
-  part where it is placed: changed, re-counted and moved parts orange (grey when only PMI
-  changed), added parts green, the rest grey, and in translucent red, where no part now lies
-  over them, the removed parts and the placements that went.
+- **`model.png`** shows the whole assembly **Before** and **After** from one camera.
+  - Before draws every old part where it was: removed parts, parts whose geometry changed and
+    placements that went are red, the rest grey. Added parts aren't there yet.
+  - After draws every new part where it is: changed, re-counted and moved parts orange, added
+    parts green, the rest (a part with only PMI changes too) grey. The removed parts and the
+    placements that went (a moved part's old place, a re-counted part's missing copy) are in
+    translucent red where no part now lies over them.
 - **Requirements** are each part's own, read from its PMI as a single part's are.
 - **`report.json`** is `{verdict, summary, parts}`, each part `{name, status, old, new}` (which
   part of each file and how many times it is placed) and its `report` when it is in both.

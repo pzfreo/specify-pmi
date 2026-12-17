@@ -207,7 +207,7 @@ def diff(
     explains (a plane's ``offset`` along its ``normal``, a cylinder's ``radius`` and ``axis_move``,
     ``area``) and ``report["unchanged_faces"]`` counts the faces carried unchanged.
     ``image_width`` (1 to 4096 pixels, the whole PNG's width) also draws the Before and After
-    picture the command line writes as ``model.png`` (Before with gone faces and old changed or
+    picture the command line writes as ``model.png`` (Before with changed, moved and gone faces and old changed or
     removed callouts red; After with changed faces orange, new green, gone translucent red) from
     the same comparison and returns it as PNG ``bytes`` under ``"image"``; passing loaded parts
     recognises each only once.

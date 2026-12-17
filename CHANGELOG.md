@@ -8,7 +8,10 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 
 ### Changed
 
-- **`specify-pmi diff`'s picture (`model.png`) is now two panels, Before and After**, seen by one isometric camera (1824 px wide on the command line: two 900 px panels with a 24 px gap). Before draws the old part or assembly in grey with gone faces, removed or changed old callouts, and removed, changed or moved assembly placements in red; After draws the new part or assembly as before.
+- **The picture of a comparison (`model.png`) shows the part before and after**, side by side from the
+  same viewpoint. Before has what changed, moved or went in red; After is the picture as it was. On
+  the command line it is 1824 px wide, each panel 900 px. Python's `image_width` is still the whole
+  picture's width, so each panel is about half of it. The report's words and JSON are unchanged.
 
 ## 0.5.0 (2026-12-17)
 

@@ -55,7 +55,7 @@ Python. Feature recognition and the STEP/AP242 kernel come from
 - [**draftwright.io/specify**](https://draftwright.io/specify): open a STEP part, answer the questions in 3D, and download the STEP with its PMI.
 - [**draftwright.io/diff**](https://draftwright.io/diff): compare two revisions of a part and see what changed.
 
-![The STEP diff action's comment on a pull request](step-diff/comment.png)
+![The STEP diff action's comment on a thicker flange with smaller bolt holes](step-diff/comment.png)
 
 **One repository, one release.** Since 0.3.0 the browser UI, formerly
 [pzfreo/specify-ui](https://github.com/pzfreo/specify-ui), lives here in [ui/](ui/): the React
@@ -277,17 +277,10 @@ two annotated files. It reads only the PMI in the two files.
 specify-pmi diff old.step new.step -o changes
 ```
 
-Carry fills the new revision’s gaps wherever it can, retains characteristic numbers where
-available, and reports requirements that need review or could not carry. See [docs/carry.md](docs/carry.md).
-
-```bash
-specify-pmi carry old.step new.step -o new.specified.step
-```
-
 `changes/` gets:
 - `report.md`: the review, written to post as a pull request comment;
-- `model.png`: Before and After panels from one camera — Before with gone or moved faces in red,
-  After with changed faces orange, new faces green, and gone or moved faces in translucent red;
+- `model.png`: the part before and after, from the same viewpoint: what changed, moved or went is
+  red before; changed faces are orange and new faces green after;
 - `report.json`: all of the above as data.
 
 PMI changes are listed per feature by characteristic number (for example
@@ -305,7 +298,15 @@ To post the review on every pull request that changes a STEP file, add the
       - uses: pzfreo/specify-pmi/step-diff@main
 ```
 
-[pzfreo/step-diff-demo](https://github.com/pzfreo/step-diff-demo) is a working example.
+[pzfreo/step-diff-demo](https://github.com/pzfreo/step-diff-demo) has parts and pull requests to
+look at; its comments come from the Draftwright app, not this action.
+
+Carry fills the new revision’s gaps wherever it can, retains characteristic numbers where
+available, and reports requirements that need review or could not carry. See [docs/carry.md](docs/carry.md).
+
+```bash
+specify-pmi carry old.step new.step -o new.specified.step
+```
 
 ## Install the command line
 
