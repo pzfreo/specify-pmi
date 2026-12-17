@@ -444,3 +444,41 @@ fn a_placement_lost_by_a_part_with_only_pmi_changes_is_red_in_before() {
     assert_eq!(red(0, panel / 2), 0, "the pin still in its place is grey");
     assert!(red(panel / 2, panel) > 500, "the lost placement is red");
 }
+
+/// A requirement changed in one part, with no geometry changed, reaches the assembly's verdict.
+#[test]
+fn a_requirement_changed_in_one_part_makes_the_assembly_decide() {
+    use specify_pmi::{api, writer};
+    let base = load_all(&part_fixture("assembly.step")).unwrap();
+    let pin = base.len() - 1;
+    let with = |material: &str| {
+        let answers = serde_json::json!({ "part.material": material });
+        let answers = answers.as_object().unwrap().clone();
+        let analysis = api::analyse(&base[pin]).unwrap();
+        let intent = api::apply(&analysis, &answers, true).unwrap();
+        let bytes = writer::write_bytes(&base[pin], &intent, Some(&answers)).unwrap();
+        let path = dir(&format!("material-{material}")).with_extension("step");
+        std::fs::write(&path, bytes.0).unwrap();
+        let parts = load_all(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        parts
+    };
+    let (steel, brass) = (with("steel"), with("brass"));
+    let same = assembly::diff(&steel, &steel).unwrap();
+    assert_eq!(same.verdict, "ok");
+    let added = assembly::diff(&base, &steel).unwrap();
+    assert_eq!(added.verdict, "ok", "{}", added.summary);
+    let changed = assembly::diff(&steel, &brass).unwrap();
+    let marks: Vec<_> = changed
+        .parts
+        .iter()
+        .map(|p| {
+            (
+                p.status,
+                p.revised.as_ref().map(|r| r.verdict.as_str()).unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(marks, [("unchanged", "ok"), ("changed", "decide")]);
+    assert_eq!(changed.verdict, "decide", "{}", changed.summary);
+}

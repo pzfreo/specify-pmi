@@ -1120,6 +1120,17 @@ fn fresh_revision_fixture_pairs_never_cross_requirement_types() {
         let counts = ["changed", "renumbered", "added", "removed"]
             .map(|class| report.pmi.items.iter().filter(|i| i.class == class).count());
         assert_eq!(counts, expected, "{case}: {:?}", report.pmi.items);
+        // A requirement changed or removed is to be decided, whatever else is.
+        if counts[0] + counts[3] > 0 {
+            assert_eq!(report.verdict, "decide", "{case}");
+        } else {
+            let verdict = if report.check.is_empty() {
+                "ok"
+            } else {
+                "decide"
+            };
+            assert_eq!(report.verdict, verdict, "{case}");
+        }
         // One row per paired requirement: no id is both `changed` and `renumbered` (a change and
         // its renumbering are one row). An added and a removed item may share an id.
         let paired: Vec<_> = report
@@ -1749,7 +1760,7 @@ fn a_change_of_material_is_reported_as_any_requirement_is() {
     };
     assert!(orange(&changed) > 100, "{}", orange(&changed));
 
-    // The verdict follows the rule of every other requirement: a removal is to be decided.
+    // A change or a removal of any requirement is to be decided; an addition is not.
     let removed = revision::diff(&old, &without).unwrap();
     assert_eq!(
         changes(&removed),
@@ -1759,7 +1770,7 @@ fn a_change_of_material_is_reported_as_any_requirement_is() {
     assert_eq!(changes(&added), ["added material: - → MATERIAL: 6082-T6"]);
     assert_eq!(
         [changed.verdict, removed.verdict, added.verdict],
-        ["ok", "decide", "ok"]
+        ["decide", "decide", "ok"]
     );
 }
 

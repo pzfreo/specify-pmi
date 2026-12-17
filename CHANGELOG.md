@@ -8,6 +8,12 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 
 ### Changed
 
+- **`diff` gives ⚠️ (`decide`) whenever a requirement changes**, not only when one is removed. This
+  changes `verdict` in `report.json`, on stdout, and from Python and the MCP server, for anything
+  that reads it. It covers every PMI change: a tolerance, fit, datum, finish, note, material or
+  standard. An added requirement, or one only given another characteristic number, is still ✅, and
+  changes to the geometry are judged as before. An assembly still takes its worst part's verdict.
+  A check that requires `ok` will now stop on these changes.
 - **The picture of a comparison (`model.png`) shows the part before and after**, side by side from the
   same viewpoint. Before has what changed, moved or went in red; After is the picture as it was. On
   the command line it is 1824 px wide, each panel 900 px. Python's `image_width` is still the whole
@@ -18,7 +24,7 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 - **`diff` reports a change of material.** It said "✅ No feature changed." when only the material
   differed. The material, the standards a file applies and its default decimal places are now
   compared as every other requirement is: listed under PMI with their old and new values, and ⚠️
-  when one is removed.
+  when one is changed or removed.
 
 ## 0.5.0 (2026-12-17)
 
