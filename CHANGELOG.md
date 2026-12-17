@@ -6,6 +6,8 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 
 ## Unreleased
 
+## 0.5.1 (2026-12-17)
+
 ### Changed
 
 - **`diff` gives ⚠️ (`decide`) whenever a requirement changes**, not only when one is removed. This
