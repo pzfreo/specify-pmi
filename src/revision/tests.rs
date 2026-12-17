@@ -630,3 +630,33 @@ fn what_before_covers_does_not_hide_a_ghost_in_after() {
     assert!(tinted(100.0) > 0.9, "{}", tinted(100.0));
     assert!(tinted(300.0) > 0.9, "{}", tinted(300.0));
 }
+
+#[test]
+fn a_requirement_changed_or_removed_is_to_be_decided_and_one_added_or_renumbered_is_not() {
+    let item = |class: &str| PmiItemChange {
+        class: class.into(),
+        number: None,
+        id: "part.notes:1".into(),
+        old_id: None,
+        faces: PmiFaces {
+            old: vec![],
+            new: vec![],
+        },
+        kind: "note".into(),
+        status: "stated".into(),
+        on: "the part".into(),
+        old: None,
+        new: None,
+        reason: None,
+        detail: None,
+    };
+    let verdict = |classes: &[&str]| {
+        let items: Vec<_> = classes.iter().map(|c| item(c)).collect();
+        verdict_of(&[], &items)
+    };
+    assert_eq!(verdict(&[]), "ok");
+    assert_eq!(verdict(&["added", "renumbered"]), "ok");
+    assert_eq!(verdict(&["changed"]), "decide");
+    assert_eq!(verdict(&["removed"]), "decide");
+    assert_eq!(verdict(&["added", "changed", "renumbered"]), "decide");
+}

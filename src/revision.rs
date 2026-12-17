@@ -41,10 +41,10 @@ enum Bind {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Revised {
-    /// `ok`: no requirement needs checking and none was removed; `decide`: a requirement the
-    /// new file states is on a feature that moved or changed size, rests on a face that moved,
-    /// changed, is gone or can't be told (or a datum's face only trimmed), or a requirement of the
-    /// old file is removed.
+    /// `ok`: no requirement needs checking and none was changed or removed (one added, or only
+    /// numbered differently, is `ok`); `decide`: a requirement the new file states is on a feature
+    /// that moved or changed size, rests on a face that moved, changed, is gone or can't be told
+    /// (or a datum's face only trimmed), or a requirement of the old file is changed or removed.
     pub verdict: String,
     pub summary: String,
     /// The new file's requirements on a feature that moved or changed size, or resting on a face
@@ -1699,12 +1699,7 @@ pub fn diff_with_options(
         items,
         scenes: options.scenes.then_some(scenes),
     };
-    let removed = pmi.items.iter().any(|c| c.class == "removed");
-    let verdict = if check.is_empty() && !removed {
-        "ok"
-    } else {
-        "decide"
-    };
+    let verdict = verdict_of(&check, &pmi.items);
     let plural = |n: usize, one: &str, many: &str| {
         if n == 1 {
             format!("1 {one}")
@@ -3121,6 +3116,17 @@ fn render_with_pmi(
         }
     }
     rgb
+}
+
+/// [`Revised::verdict`]. A requirement added, or only numbered differently, leaves the old file's
+/// as they were.
+fn verdict_of(check: &[Check], items: &[PmiItemChange]) -> &'static str {
+    let altered = |c: &PmiItemChange| ["changed", "removed"].contains(&c.class.as_str());
+    if check.is_empty() && !items.iter().any(altered) {
+        "ok"
+    } else {
+        "decide"
+    }
 }
 
 /// A verdict's mark: ✅ ok, ⚠️ decide, ❌ problems.

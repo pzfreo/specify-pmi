@@ -64,10 +64,11 @@ remain alike after the motion is chosen are still `ambiguous`, as above.
 ## What the report says
 
 - **The verdict:**
-  - ✅ `ok`: no requirement needs checking and none was removed.
+  - ✅ `ok`: no requirement needs checking and none was changed or removed. A requirement that was
+    added, or only got another characteristic number, is `ok`.
   - ⚠️ `decide`: a requirement the new file states is on a feature that moved or changed size,
     or rests on a face that changed (see "Requirements to check"), or a requirement of the old
-    file is removed (see "PMI").
+    file is changed or removed (see "PMI").
 - **The summary** counts the changes by family ("2 holes changed, 8 rounds and surfaces with
   them"). Fillets, blends, chamfers and freeform surfaces that change along with another
   feature are counted after it.

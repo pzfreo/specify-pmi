@@ -274,7 +274,7 @@ fn a_changed_cad_tolerance_is_reported() {
     let md = r.markdown("CTC 01", None);
     assert!(md.contains("- ⏥ 0.2 → ⏥ 0.1 (50 thick plate)"), "{md}");
     assert!(
-        md.starts_with("### CTC 01: Specify\n\n✅ 1 change to the PMI."),
+        md.starts_with("### CTC 01: Specify\n\n⚠️ 1 change to the PMI."),
         "{md}"
     );
 }
