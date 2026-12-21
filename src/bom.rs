@@ -963,13 +963,14 @@ fn number(row: &Item) -> Option<u64> {
         .or_else(|| row.item_number.value.as_str().and_then(|s| s.parse().ok()))
 }
 
-/// Whether `e` was fingerprinted by an earlier quiddity (fingerprint/3, before 0.5.0).
+/// Whether `correspond` cannot read the fingerprint version stored in `e`.
 fn stale(e: &Entry) -> bool {
-    e.geometry.fingerprint_version != qc::FINGERPRINT_VERSION
+    let version = e.geometry.fingerprint_version.as_str();
+    version != qc::FINGERPRINT_VERSION && !qc::READABLE_VERSIONS.contains(&version)
 }
 
-/// Re-fingerprint the [`stale`] entries. `correspond` refuses their fingerprints rather than
-/// migrating them, so they would match no part and every part would be renumbered. Every such
+/// Leave the current version and those in `READABLE_VERSIONS` for `correspond` to match
+/// directly. Re-fingerprint only the [`stale`] entries (e.g. fingerprint/3). Each such
 /// entry first takes the fingerprints of the part of the history's own file (`rows`, `names`)
 /// that carries its item number; only then does an entry still unmatched take the one remaining
 /// part with its name, so a name never claims a part whose number belongs to another entry. An
@@ -1832,6 +1833,16 @@ mod tests {
             optional: none(),
             stock: none(),
         }
+    }
+    #[test]
+    fn refingerprint_leaves_readable_fingerprints_unchanged() {
+        let mut old = pin();
+        old.fingerprint_version = "quiddity-rust/fingerprint/4".into();
+        let mut h = initial(old.clone(), &["pin"]);
+        refingerprint(&mut h, &[row(Some(1))], &["pin".into()], |_| {
+            panic!("requested new fingerprints for a readable entry")
+        });
+        assert_eq!(h.entries[0].geometry, old);
     }
     #[test]
     fn an_old_entry_matches_by_number_before_any_matches_by_name() {

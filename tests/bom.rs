@@ -1021,26 +1021,30 @@ fn bom_questions_are_routine_with_their_proposal_as_the_reason() {
     );
 }
 
-/// `bytes` as Specify wrote them before quiddity 0.5.0: the BOM history's fingerprints are
-/// version 3, which quiddity now refuses to correspond. Only the version differs; that alone
-/// makes every stored entry unmatchable.
-fn aged(bytes: Vec<u8>, entries: usize) -> part::File {
+/// Change only the fingerprint version in each BOM history entry.
+fn aged(bytes: Vec<u8>, entries: usize, version: u8) -> part::File {
     let text = String::from_utf8(bytes).unwrap();
     let current = quiddity::correspondence::FINGERPRINT_VERSION;
     assert_eq!(text.matches(current).count(), entries);
     file(
-        text.replace(current, "quiddity-rust/fingerprint/3")
+        text.replace(current, &format!("quiddity-rust/fingerprint/{version}"))
             .into_bytes(),
     )
 }
 #[test]
 fn a_history_fingerprinted_before_quiddity_0_5_keeps_its_numbers() {
-    let old = aged(write(&fixture(), &answers()), 2);
+    let old = aged(write(&fixture(), &answers()), 2, 3);
     let rows = bom::read_bytes(write(&old, &answers())).unwrap();
     assert_eq!(rows[0].item_number.value, 1);
     assert_eq!(rows[1].item_number.value, 2);
     assert_eq!(rows[0].description.value, "Mounting plate");
     assert_eq!(rows[1].description.value, "Locating pin");
+}
+
+#[test]
+fn a_history_with_version_4_fingerprints_keeps_its_numbers() {
+    let old = aged(write(&fixture(), &answers()), 2, 4);
+    assert_eq!(item_numbers(write(&old, &answers())), [json!(1), json!(2)]);
 }
 
 /// `new` with `old`'s BOM carried onto it (ADR P11: `carry`, where `diff`'s answers carried it
@@ -1186,7 +1190,7 @@ fn a_part_removed_from_an_old_history_keeps_its_number_retired() {
     let mut given = answers();
     given.push(json!({"bom.make_buy":"made"}).as_object().unwrap().clone());
     // Two history records, each of three entries: the carry's, then the write's.
-    let grown = aged(write(&carried(&first, &expanded), &given), 6);
+    let grown = aged(write(&carried(&first, &expanded), &given), 6, 3);
     assert_eq!(
         item_numbers(grown.bytes().as_ref().clone()),
         [json!(1), json!(2), json!(3)]
@@ -1245,7 +1249,7 @@ fn a_removed_assembly_part_reports_every_stated_characteristic() {
 #[test]
 fn renamed_parts_of_an_old_history_keep_their_numbers() {
     let source = fixture();
-    let old = aged(write(&source, &answers()), 2);
+    let old = aged(write(&source, &answers()), 2, 3);
     let rows = bom::read(&carried(&old, &renamed(&source))).unwrap();
     assert_eq!(rows[0].item_number.value, 1);
     assert_eq!(rows[1].item_number.value, 2);
