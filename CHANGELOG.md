@@ -6,6 +6,13 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 
 ## Unreleased
 
+### Fixed
+
+- **BOM history keeps older fingerprints that quiddity can still read.** Specify now
+  recalculates a history entry's fingerprints only when quiddity cannot read their format, such
+  as fingerprint/3. Entries in fingerprint/4, which quiddity 0.7.3 still reads, are matched as
+  they are.
+
 ## 0.5.1 (2026-12-17)
 
 ### Changed
