@@ -6,8 +6,18 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 
 ## Unreleased
 
+### Changed
+
+- **quiddity and haecceity 0.7.4.** It finds more features, exact half rounds above all, such as a
+  pocket's rounded end. Where it does, a part saved by an earlier Specify reads as changed once: its
+  saved answers that write no PMI, such as "none" for a coating, are listed for you to decide again,
+  and none is lost. The requirements in the file stay as they are.
+
 ### Fixed
 
+- **A part keeps its feature table when a flat face has no area.** quiddity 0.7.4 gives none where
+  the face's holes overlap. No datum is proposed on such a face; one the file already has there stays,
+  and you can put one there yourself.
 - **BOM history keeps older fingerprints that quiddity can still read.** Specify now
   recalculates a history entry's fingerprints only when quiddity cannot read their format, such
   as fingerprint/3. Entries in fingerprint/4, which quiddity 0.7.3 still reads, are matched as
