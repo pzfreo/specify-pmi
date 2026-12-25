@@ -1860,8 +1860,31 @@ fn ctc04rd_040_twin_hole_position_decisions_follow_shared_rows() {
             "hole.function:hole_patterns.rectangle:69.70.71.72.74.75.76.77.83.84.85.86.88.89.90.91.144.145.146.147.169.170.171.172",
         ],
     });
-    let reopened = saved_with_payload(&bare, edits, &payload, "ctc04rd.saved-by-0.4.0.step");
+    let reopened = saved_with_payload(
+        &bare,
+        edits.clone(),
+        &payload,
+        "ctc04rd.saved-by-0.4.0.step",
+    );
 
+    // quiddity 0.7.4 finds five exact half rounds here that the saved fingerprints lack, so the
+    // part reads changed: every answer is listed with its value, and none is applied.
+    let answers = payload["answers"].as_object().unwrap();
+    let (analysis, warnings) = specify_pmi::api::analyse_reporting(&reopened).unwrap();
+    let listed = unresolved_map(&analysis);
+    assert_eq!(listed.len(), answers.len(), "{listed:?}");
+    for (id, value) in answers {
+        assert_eq!(listed.get(id).map(|(v, _)| v), Some(value), "{id}");
+        assert!(
+            warnings.iter().any(|w| w.contains(id)),
+            "{id}: {warnings:?}"
+        );
+    }
+    assert_eq!(analysis["resume"]["answers"], json!({}));
+
+    // Saved with today's fingerprints, the same answers follow the shared rows.
+    let payload = resume::payload(&bare, answers).unwrap();
+    let reopened = saved_with_payload(&bare, edits, &payload, "ctc04rd.saved-today.step");
     let (analysis, warnings) = specify_pmi::api::analyse_reporting(&reopened).unwrap();
     assert!(
         analysis["resume"].get("dropped_answers").is_none(),

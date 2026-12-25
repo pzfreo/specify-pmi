@@ -132,7 +132,7 @@ fn answers_with_their_evidence_migrate_as_answers_stored_in_the_step_do() {
             // id, which follows quiddity's tie-break: 188 since 0.7.3-rc.1 (#722). No answer is
             // lost (8 migrate, none unresolved).
             "hole.general_sizes:hole_patterns.linear:130.132.134.136.138.140.142.144.146.147.148.149",
-            "hole.general_sizes:hole_patterns.linear:188.189.190.191.192.193",
+            "hole.general_sizes:hole_patterns.linear:194.195.196.197.198.199",
             "hole.general_sizes:holes:174.175",
             "hole.general_sizes:holes:176.177",
         ])
