@@ -86,6 +86,7 @@ fn a_plate_with_overlapping_holes_keeps_its_feature_table() {
             message.starts_with(&format!("Face {face}'s area")),
             "{message}"
         );
+        assert!(message.contains("its holes overlap"), "{message}");
         assert!(!message.contains("left out"), "{message}");
     }
 }
@@ -214,6 +215,32 @@ fn a_location_from_a_face_without_an_area_names_its_axis() {
     let read = haecceity::pmi::read(&doc, std::slice::from_ref(&written.definition)).unwrap();
     let source = pmi_origin::read(&read.parts[0], NoteOwner::Dimension(DimensionId(0))).source;
     assert_eq!(source.unwrap().parameter, "location.length.z");
+}
+
+/// Face 3 of this corpus part is flat and has no area either, but not through its holes: quiddity
+/// drops every feature on such a face, and the warning says so.
+#[test]
+fn a_flat_face_without_an_area_for_another_reason_says_its_features_are_left_out() {
+    let Some(corpus) = common::corpus_dir() else {
+        return;
+    };
+    let path = corpus.join("inventory_refusal/13975.step.gz");
+    let analysis = api::analyse(&part::load(&path, Some(0)).unwrap()).unwrap();
+    assert_eq!(withheld(&analysis), [] as [i64; 0]);
+    let review = api::review(&analysis, &Map::new()).unwrap();
+    let told: Vec<&Value> = review["problems"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|p| p["code"] == "unmeasured_face")
+        .collect();
+    let of_face = told.iter().find(|p| p["faces"] == json!([3])).unwrap();
+    let message = of_face["message"].as_str().unwrap();
+    assert!(
+        message.contains("every feature on it is left out"),
+        "{message}"
+    );
+    assert!(message.contains("you can choose it"), "{message}");
 }
 
 /// With no area on any plane there is no datum to propose, and no error.

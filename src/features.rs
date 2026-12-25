@@ -215,11 +215,17 @@ pub fn unmeasured_findings(loaded: &LoadedPart) -> Vec<Value> {
     unmeasured_faces(loaded)
         .into_iter()
         .map(|face| {
-            // A flat face keeps its exact plane: only what needs its area is missing.
-            let detail = if haecceity::measure::plane(&loaded.part, face).is_some() {
+            // A flat face keeps its exact plane, so a datum can be on it. quiddity keeps the
+            // features on one whose holes overlap, and drops those on any other.
+            let detail = if loaded.part.face_has_hole_overlap(face) {
                 format!(
-                    "face {face}'s area and centroid cannot be computed (for example because \
-                     its holes overlap): it is not proposed as a datum, but you can choose it"
+                    "face {face}'s area and centroid cannot be computed because its holes \
+                     overlap: it is not proposed as a datum, but you can choose it"
+                )
+            } else if haecceity::measure::plane(&loaded.part, face).is_some() {
+                format!(
+                    "face {face}'s area and centroid cannot be computed: every feature on it is \
+                     left out, and it is not proposed as a datum, but you can choose it"
                 )
             } else {
                 format!(

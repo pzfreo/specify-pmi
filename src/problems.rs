@@ -66,7 +66,7 @@ pub fn problems(analysis: &Value, answers: &Map<String, Value>) -> Result<Vec<Va
         .flatten()
     {
         if let (Some(face), Some(detail)) = (finding["face"].as_i64(), finding["detail"].as_str()) {
-            // A flat face is not left out (`features::unmeasured_findings`).
+            // A flat face itself is not left out (`features::unmeasured_findings`).
             let flat =
                 usize::try_from(face).is_ok_and(|i| analysis["faces"][i]["plane"].is_object());
             let message = match detail.strip_prefix("face ") {

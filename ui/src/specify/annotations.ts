@@ -74,7 +74,6 @@ export interface Annotations {
   dispose(): void;
 }
 
-/** Labels over ``nav``'s scene, anchored on ``mesh`` faces. */
 /** A face's centroid, or for one without (its area cannot be computed) the middle of its mesh. */
 export function middleOf(
   face: PmiFace, mesh: Pick<PmiMesh, 'faces' | 'indices' | 'positions'>,
@@ -92,6 +91,7 @@ export function middleOf(
   return sum.divideScalar(count * 3);
 }
 
+/** Labels over ``nav``'s scene, anchored on ``mesh`` faces. */
 export function createAnnotations(
   nav: AnnotationHost,
   container: HTMLElement,
