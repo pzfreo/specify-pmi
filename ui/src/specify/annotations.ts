@@ -11,7 +11,7 @@ import { Line2 } from 'three/examples/jsm/lines/Line2.js';
 import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 
-import type { PmiAnalysis, PmiAnchor, PmiMesh } from '../types/pmi';
+import type { PmiAnalysis, PmiAnchor, PmiFace, PmiMesh } from '../types/pmi';
 
 import { ranges } from './characteristics';
 import { STANDARD_GAP_INK, STANDARD_INK, STANDARD_LIT_INK, STANDARD_UNSAVED_INK } from './drawn-layer';
@@ -75,6 +75,23 @@ export interface Annotations {
 }
 
 /** Labels over ``nav``'s scene, anchored on ``mesh`` faces. */
+/** A face's centroid, or for one without (its area cannot be computed) the middle of its mesh. */
+export function middleOf(
+  face: PmiFace, mesh: Pick<PmiMesh, 'faces' | 'indices' | 'positions'>,
+): THREE.Vector3 | null {
+  if (face.centroid) return new THREE.Vector3(...face.centroid);
+  const [start, count] = mesh.faces[face.id] ?? [0, 0];
+  if (!count) return null;
+  const sum = new THREE.Vector3();
+  for (let k = start * 3; k < (start + count) * 3; k++) {
+    const v = mesh.indices[k] ?? 0;
+    sum.add(new THREE.Vector3(
+      mesh.positions[3 * v] ?? 0, mesh.positions[3 * v + 1] ?? 0, mesh.positions[3 * v + 2] ?? 0,
+    ));
+  }
+  return sum.divideScalar(count * 3);
+}
+
 export function createAnnotations(
   nav: AnnotationHost,
   container: HTMLElement,
@@ -106,7 +123,8 @@ export function createAnnotations(
     const f = faces.get(id);
     const [start, count] = mesh.faces[id] ?? [0, 0];
     if (!f || !count) return null;
-    const c = new THREE.Vector3(...f.centroid);
+    const c = middleOf(f, mesh);
+    if (!c) return null;
     let best: THREE.Vector3 | null = null;
     let bestD = Infinity;
     for (let k = start * 3; k < (start + count) * 3; k++) {
@@ -164,7 +182,9 @@ export function createAnnotations(
     const target = faces.get(ids[0] ?? -1);
     if (!plane || plane.kind !== 'plane' || !target) return null;
     const n = new THREE.Vector3(...(plane.direction ?? [0, 0, 1])).normalize();
-    const mid = span.axis ? new THREE.Vector3(...span.axis) : new THREE.Vector3(...target.centroid);
+    const mid = span.axis ? new THREE.Vector3(...span.axis) : middleOf(target, mesh);
+    const base = middleOf(plane, mesh);
+    if (!mid || !base) return null;
     // Out to the side the end lies on; on the axis, the part's widest side.
     const out = mid.clone().sub(centre).addScaledVector(n, -mid.clone().sub(centre).dot(n));
     if (out.lengthSq() < (d * 0.01) ** 2) {
@@ -178,7 +198,7 @@ export function createAnnotations(
     out.normalize();
     const to = span.axis ? mid : furthest(ids, out);
     if (!to) return null;
-    const from = to.clone().addScaledVector(n, -to.clone().sub(new THREE.Vector3(...plane.centroid)).dot(n));
+    const from = to.clone().addScaledVector(n, -to.clone().sub(base).dot(n));
     const key = [span.reference.join(','), out.toArray().map((v) => v.toFixed(2)).join(',')].join('|');
     const rank = stacked.get(key) ?? 0;
     stacked.set(key, rank + 1);

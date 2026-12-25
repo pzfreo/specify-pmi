@@ -803,3 +803,49 @@ test('annotations: a revealed label is not hidden behind the part (#390)', async
     globalThis.document = prevDocument;
   }
 });
+
+// A flat face whose holes overlap has no area and no centroid (quiddity 0.7.4), but a datum can be on it.
+test('annotations and origin: a face without a centroid still takes a datum and a length', async () => {
+  const { THREE, createAnnotations } = await bundleSpecifyRuntime();
+  const prevDocument = globalThis.document;
+  const dom = fakeDom();
+  globalThis.document = dom;
+  try {
+    const camera = new THREE.PerspectiveCamera();
+    camera.position.set(0, 0, 100);
+    camera.lookAt(0, 0, 0);
+    camera.updateMatrixWorld();
+    const nav = { scene: new THREE.Scene(), camera, diagonal: 20, size: () => [800, 600], onFrame() {} };
+    const mesh = {
+      format: 'pmi-assist-mesh', version: 2, binding: { schema: 1 }, bbox: [[0, 0, 0], [10, 10, 10]],
+      positions: [0, 0, 10, 10, 0, 10, 0, 10, 10, 0, 0, 0, 0, 10, 0, 10, 0, 0], indices: [0, 1, 2, 3, 4, 5],
+      faces: [[0, 1], [1, 1]], edges: [], missing: [],
+    };
+    const plane = (id, z, direction) => ({ id, kind: 'plane', unmeasured: true, direction, plane: { normal: direction, point: [500, 0, z] } });
+    const analysis = { binding: { schema: 1 }, faces: [plane(0, 10, [0, 0, 1]), plane(1, 0, [0, 0, -1])], features: [], existing: [] };
+    const annotations = createAnnotations(nav, dom.createElement('div'), { mesh, analysis, onClick() {}, occluders: () => [] });
+    annotations.set([
+      { id: 'pending:datum.A', question: 'datum.A', kind: 'datum', group: 'default', faces: [0], cells: ['A'] },
+      { id: 'length', question: 'length', kind: 'dimension', group: 'default', faces: [0], cells: ['10'], span: { reference: [1] } },
+    ]);
+    const points = annotations.points();
+    assert.ok(points.length >= 2, `both are drawn: ${points.length}`);
+    // Beside the part, not out at the plane's far point.
+    for (const p of points) assert.ok(p.length() < 60, JSON.stringify(p.toArray()));
+    annotations.dispose();
+  } finally {
+    globalThis.document = prevDocument;
+  }
+
+  const datum = (type, id) => ({ kind: 'datum', type, faces: [id] });
+  const face = (id, direction, point, rest) => ({ id, kind: 'plane', direction, plane: { normal: direction, point }, ...rest });
+  const analysis = {
+    faces: [
+      face(0, [0, 0, 1], [7, 7, 5], { unmeasured: true }),
+      face(1, [1, 0, 0], [3, 9, 9], { area: 1, centroid: [3, 0, 0] }),
+      face(2, [0, 1, 0], [9, 4, 9], { area: 1, centroid: [0, 4, 0] }),
+    ],
+    features: [], existing: [datum('A', 0), datum('B', 1), datum('C', 2)],
+  };
+  assert.deepEqual(resolveStatedOrigin(null, analysis, null)?.position.map((v) => Math.round(v * 1e9) / 1e9), [3, 4, 5]);
+});

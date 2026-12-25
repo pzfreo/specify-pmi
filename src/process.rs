@@ -389,9 +389,17 @@ fn sheet_metal_bends(analysis: &Map<String, Value>) -> Option<usize> {
         .collect();
     let (mut sheet, mut all) = (0.0, 0.0);
     for face in analysis.get("faces")?.as_array()? {
-        let area = face["area"].as_f64()?;
+        let in_sheet = named.contains(&face["id"].as_u64()?);
+        // One without an area can't count against the sheet where it is part of it. Beside the
+        // sheet, nobody knows how much it is.
+        let Some(area) = face["area"].as_f64() else {
+            if in_sheet {
+                continue;
+            }
+            return None;
+        };
         all += area;
-        if named.contains(&face["id"].as_u64()?) {
+        if in_sheet {
             sheet += area;
         }
     }

@@ -4,10 +4,11 @@
 
 mod common;
 
+use haecceity::pmi::{DimensionId, NoteOwner};
 use serde_json::{Map, Value, json};
-use specify_pmi::api;
 use specify_pmi::part::{self, LoadedPart};
-use specify_pmi::rules::{DatumCandidates, Faces, default_datums};
+use specify_pmi::rules::{self, DatumCandidates, Faces, default_datums};
+use specify_pmi::{api, pmi_origin, writer};
 
 /// The two large faces of the plate below: the only ones the overlapping holes open on.
 const LARGE: [i64; 2] = [2, 4];
@@ -65,7 +66,96 @@ fn a_plate_with_overlapping_holes_keeps_its_feature_table() {
         );
     }
     let review = api::review(&analysis, &Map::new()).unwrap();
-    assert!(!review["questions"].as_array().unwrap().is_empty());
+    let asked = review["questions"].as_array().unwrap();
+    let a = asked.iter().find(|q| q["id"] == "datum.A").unwrap();
+    assert!(
+        a["basis"].as_str().unwrap().contains("not considered"),
+        "{a}"
+    );
+    // The warning doesn't call the face left out: it can be chosen, and a callout lands on it.
+    let told: Vec<&str> = review["problems"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|p| p["code"] == "unmeasured_face")
+        .map(|p| p["message"].as_str().unwrap())
+        .collect();
+    assert_eq!(told.len(), LARGE.len(), "{told:?}");
+    for (message, face) in told.iter().zip(LARGE) {
+        assert!(
+            message.starts_with(&format!("Face {face}'s area")),
+            "{message}"
+        );
+        assert!(!message.contains("left out"), "{message}");
+    }
+}
+
+/// The five-flange sheet's base, which has no area on either side but can be meshed (the plate's
+/// large faces can't), so a label can land on it.
+#[test]
+fn a_callout_has_an_anchor_on_a_face_without_an_area() {
+    let anchors = api::anchors(&five_flanges(), &[vec![3], vec![4], vec![3, 4]]);
+    for face in ["3", "4"] {
+        assert!(anchors.contains_key(face), "{anchors:?}");
+    }
+    // Of two faces nobody knows the larger one.
+    assert!(!anchors.contains_key("3,4"), "{anchors:?}");
+}
+
+fn five_flanges() -> LoadedPart {
+    let path = common::fixtures().join("parts/sheet-metal/five-flanges-overlapping-holes.step.gz");
+    part::load(&path, None).unwrap()
+}
+
+fn suggested_process(analysis: &Value) -> Value {
+    let questions = api::questions(analysis, &Map::new()).unwrap();
+    let process = questions.iter().find(|q| q.id == "part.process").unwrap();
+    process.default.clone().unwrap()
+}
+
+/// The sheet's base has no area on either side, but both sides are the sheet's.
+#[test]
+fn a_bent_sheet_with_overlapping_holes_is_still_suggested_as_sheet_metal() {
+    let mut analysis = api::analyse(&five_flanges()).unwrap();
+    assert_eq!(withheld(&analysis), [3, 4]);
+    assert_eq!(suggested_process(&analysis), "sheet metal");
+    // Were one of them not the sheet's, nobody could say how much of the part the sheet is.
+    for f in analysis["features"].as_array_mut().unwrap() {
+        if f["family"] == "sheet_metal_bodies" {
+            f["faces"].as_array_mut().unwrap().retain(|i| *i != 3);
+        }
+    }
+    assert_eq!(suggested_process(&analysis), "machined");
+}
+
+/// Two public sheet-metal parts. None of their holes overlap, so the area of the largest face is
+/// taken out of the analysis by hand.
+#[test]
+fn a_real_sheet_metal_part_keeps_its_suggestion_without_one_area() {
+    let Some(corpus) = common::corpus_dir() else {
+        return;
+    };
+    for name in [
+        "ttt_inputs/sm-hanger",
+        "planex2d_cleanroom/sheet-metal-bracket",
+    ] {
+        let path = corpus.join(format!("{name}.step"));
+        let mut analysis = api::analyse(&part::load(&path, None).unwrap()).unwrap();
+        assert_eq!(suggested_process(&analysis), "sheet metal", "{name}");
+        let area = |f: &Value| f["area"].as_f64().unwrap();
+        let faces = analysis["faces"].as_array_mut().unwrap();
+        let largest = faces
+            .iter_mut()
+            .filter(|f| f["kind"] == "plane")
+            .max_by(|a, b| area(a).total_cmp(&area(b)))
+            .unwrap()
+            .as_object_mut()
+            .unwrap();
+        largest.remove("area");
+        largest.remove("centroid");
+        largest.insert("unmeasured".into(), json!(true));
+        assert_eq!(suggested_process(&analysis), "sheet metal", "{name}");
+    }
 }
 
 #[test]
@@ -101,6 +191,29 @@ fn a_corpus_part_with_overlapping_holes_keeps_its_feature_table() {
         "{warnings:?}"
     );
     assert_eq!(rows(&analysis).len(), 25);
+}
+
+/// A length from such a face is recorded along the face's own normal (z here), not along x.
+#[test]
+fn a_location_from_a_face_without_an_area_names_its_axis() {
+    let Some(corpus) = common::corpus_dir() else {
+        return;
+    };
+    let loaded = part::load(&corpus.join("inventory_refusal/14052.step.gz"), Some(0)).unwrap();
+    let mut intent = rules::Intent::new(json!(loaded.binding));
+    let length = json!({"kind": "location", "faces": [20, 23], "reference": [1],
+        "distance": 5., "upper": 0.1, "lower": -0.1});
+    intent
+        .requirements
+        .push(length.as_object().unwrap().clone());
+    let bytes = writer::write_bytes(&loaded, &intent, Some(&Map::new()))
+        .unwrap()
+        .0;
+    let written = part::load_bytes("14052-length.step", bytes).unwrap();
+    let doc = haecceity::p21::Document::parse(written.bytes.to_vec()).unwrap();
+    let read = haecceity::pmi::read(&doc, std::slice::from_ref(&written.definition)).unwrap();
+    let source = pmi_origin::read(&read.parts[0], NoteOwner::Dimension(DimensionId(0))).source;
+    assert_eq!(source.unwrap().parameter, "location.length.z");
 }
 
 /// With no area on any plane there is no datum to propose, and no error.

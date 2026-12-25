@@ -609,6 +609,15 @@ pub(crate) fn datum_questions(
         "The largest flat face: usually what the part sits on or is clamped by."
     }
     .to_string();
+    // A face whose area quiddity withholds is passed over: it may be the larger one.
+    let withheld = ctx
+        .candidates
+        .planes
+        .iter()
+        .any(|group| group.face_areas.contains(&None));
+    if withheld && !turned {
+        basis_a.push_str(" Faces whose area cannot be computed are not considered.");
+    }
     let basis_b = if turned {
         "The locating face perpendicular to A: assembly contact first, otherwise the largest \
          area, excluding recess walls unless the only perpendicular face."

@@ -13,8 +13,12 @@ export interface PmiBinding {
 export interface PmiFace {
   readonly id: number;
   readonly kind: 'plane' | 'cylinder' | 'cone' | 'torus' | 'other';
-  readonly area: number;
-  readonly centroid: PmiVec;
+  /** Absent, like ``centroid``, where the engine cannot compute it (``unmeasured``). */
+  readonly area?: number;
+  readonly centroid?: PmiVec;
+  readonly unmeasured?: boolean;
+  /** A flat face's exact plane; its point can lie off the face. */
+  readonly plane?: { readonly normal: PmiVec; readonly point: PmiVec };
   /** Outward normal of a plane; axis of a surface of revolution. */
   readonly direction?: PmiVec;
   readonly origin?: PmiVec;

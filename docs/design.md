@@ -176,11 +176,13 @@ except where a hash is taken (resume fingerprint, `pyjson.rs`).
   sentence. `faces` stays one entry per face, position = `id`: the unmeasured face's entry
   has its `kind` (and `direction`, `origin`, `radius` where its surface gives them), `area`
   and `centroid` absent, and `unmeasured: true`. In Rust `Face.area` and `Face.centroid` are
-  `Option`. The rules do not see such an entry (`Faces::from_values` skips it), so nothing is
-  asked of it; no feature uses it (a record on it, and a hole pattern with such a member, is
-  dropped, whatever quiddity reports); diff leaves it out of the face changes; PMI-origin
-  metadata and resume drift read it by position, never by its moments; and no written PMI
-  names it. The review's `problems` carries a `warning` with `code: "unmeasured_face"` and
+  `Option`. Unless the face is flat, the rules do not see such an entry (`Faces::from_values`
+  skips it), so nothing is asked of it; no feature uses it (a record on it, and a hole pattern
+  with such a member, is dropped, whatever quiddity reports); and no written PMI names it. A
+  flat face (quiddity 0.7.4 withholds the area where its holes overlap) keeps its exact plane
+  and its features: no datum is proposed on it, but one may be on it. Diff leaves both kinds
+  out of the face changes, and PMI-origin metadata and resume drift read them by position,
+  never by their moments. The review's `problems` carries a `warning` with `code: "unmeasured_face"` and
   the face, and CLI/serve/MCP warnings say it. The rest of the part is specified and written.
   Quiddity needs the solid's volume for the part frame, so such a part has no planner frame:
   `dimensioning` is `{"applicable": false, "reason": "dimensioning frame: unmeasured-face"}`,
