@@ -363,7 +363,7 @@ Example:
 {
   "part.material":"6061-T6",
   "_specify": {
-    "evidence":{"schema":3,"face_count":12,"geometry":{"fingerprint_version":"quiddity-rust/fingerprint/5","scale":100.0,"features":[],"faces":[]}},
+    "evidence":{"schema":3,"face_count":12,"geometry":{"fingerprint_version":"quiddity-rust/fingerprint/6","scale":100.0,"features":[],"faces":[]}},
     "unresolved":{"datum.A":"face 4 has no match in the new part"}
   }
 }

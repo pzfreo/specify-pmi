@@ -231,7 +231,7 @@ except where a hash is taken (resume fingerprint, `pyjson.rs`).
 ### Saved answers across kernel upgrades
 
 New writes always store **schema 3** with Quiddity's own versioned fingerprints (`geometry`:
-`fingerprint_version`, `scale`, `features`, `faces`, currently `quiddity-rust/fingerprint/5`),
+`fingerprint_version`, `scale`, `features`, `faces`, currently `quiddity-rust/fingerprint/6`),
 replacing Specify's fragile 0.001 mm rounded-centroid SHA-256 hash (`faces`). Legacy schemas 1
 and 2 remain readable and are rewritten as schema 3 on the next save.
 
