@@ -2250,20 +2250,29 @@ fn features_joined(source: &Source, part: usize, after: &Document, read: &PartPm
         .filter_map(plain)
         .filter(|f| !had.contains(f))
         .collect();
+    let kept = |ids: &Vec<u64>| {
+        !ids.is_empty()
+            && ids.iter().all(|&id| {
+                same_text(id) && source.doc.referrers(id).iter().all(|&by| same_text(by))
+            })
+    };
+    // A difference names what a feature is on, not which one it is: all on the same must be kept.
+    let lost: Vec<&Feature> = old
+        .features
+        .iter()
+        .zip(ids)
+        .filter(|(_, ids)| !kept(ids))
+        .map(|(feature, _)| feature)
+        .collect();
     let mut out = Vec::new();
-    for (feature, ids) in old.features.iter().zip(ids) {
+    for feature in &old.features {
         let Some(items) = plain(feature) else {
             continue;
         };
         let joined = added
             .iter()
             .any(|whole| whole.len() > items.len() && items.iter().all(|a| whole.contains(a)));
-        if joined
-            && !ids.is_empty()
-            && ids.iter().all(|&id| {
-                same_text(id) && source.doc.referrers(id).iter().all(|&by| same_text(by))
-            })
-        {
+        if joined && !lost.contains(&feature) {
             let mut alone = PartPmi::default();
             alone.features.push(feature.clone());
             out.extend(differences_as_stated(&alone, &PartPmi::default()));

@@ -1390,7 +1390,7 @@ fn the_check_accepts_a_joined_feature_only_while_the_file_still_has_it() {
         panic!("on one edge");
     };
     assert_eq!(edge.len(), 1);
-    let whole = Feature::Items(vec![edge[0].clone(), Anchor::Edge(pmi::EdgeIndex(0))]);
+    let whole = Feature::Items(vec![edge[0], Anchor::Edge(pmi::EdgeIndex(0))]);
     let mut read = old.clone();
     read.features[at] = whole.clone();
     let of = |doc: &Document, read: &PartPmi| features_joined(&source, 0, doc, read);
@@ -1411,6 +1411,11 @@ fn the_check_accepts_a_joined_feature_only_while_the_file_still_has_it() {
         let changed = Document::parse(text.replace(what, other).into_bytes()).unwrap();
         assert!(of(&changed, &read).is_empty(), "{what}");
     }
+    // Nor where another feature on the same edge is gone.
+    let mut twin = Source::of(&loaded.bytes).unwrap();
+    twin.read.parts[0].features.push(old.features[at].clone());
+    twin.read.provenance.parts[0].features.push(vec![u64::MAX]);
+    assert!(features_joined(&twin, 0, &source.doc, &read).is_empty());
     // A larger feature the file had already takes nothing over.
     let mut before = Source::of(&loaded.bytes).unwrap();
     before.read.parts[0].features.push(whole);

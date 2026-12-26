@@ -65,9 +65,15 @@ fn one_requirement_is_added() {
 }
 
 /// Every open suggestion at once. On STC-07 the new dimensions reuse three edges' shape aspects.
+/// FTC-07 and STC-10 add no other case: like the corpus pass's slowest file, they run where
+/// `SPECIFY_CORPUS_MAIN` is 1 (pushes to main, nightly).
 #[test]
 fn every_open_suggestion_is_added() {
+    let all = std::env::var("SPECIFY_CORPUS_MAIN").is_ok_and(|v| v == "1");
     for name in FILES {
+        if !all && !["nist_ftc_10_asme1_ap242-e2", "nist_stc_07_asme1_ap242-e3"].contains(&name) {
+            continue;
+        }
         let Some(loaded) = load(name) else { return };
         let analysis = api::analyse(&loaded).unwrap();
         let open: Vec<&Value> = analysis["table"]["rows"]
