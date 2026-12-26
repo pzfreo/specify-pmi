@@ -8,6 +8,11 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 
 ### Fixed
 
+- **Requirements can be added to a file whose datum is a group of coplanar faces (#474).** Every save
+  was refused with "the file written does not read back", though the file was right: the check took
+  the group and the plain list of its faces for two datums. NIST's FTC-07, FTC-10, STC-07 and STC-10
+  AP242 files are of this kind. A datum on other faces is still refused, and so is a geometric
+  tolerance on all faces of such a datum together, which would be written for each face alone.
 - **BOM history keeps older fingerprints that quiddity can still read.** Specify now
   recalculates a history entry's fingerprints only when quiddity cannot read their format, such
   as fingerprint/3. Entries in fingerprint/4, which quiddity 0.7.3 still reads, are matched as

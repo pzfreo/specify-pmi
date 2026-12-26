@@ -1268,3 +1268,157 @@ fn a_derived_axis_point_is_compared_as_a_number() {
         written.derived_geometry[0].point
     );
 }
+
+fn faces_on(ids: &[usize]) -> Feature {
+    Feature::Items(ids.iter().map(|&i| Anchor::Face(FaceIndex(i))).collect())
+}
+
+/// A file's PMI: `datum` on a group with one member per face, and what a new plan states: the
+/// same letter on `planned`, in one plain feature.
+fn grouped_datum(faces: &[usize], letter: &str, planned: &[usize]) -> (PartPmi, PartPmi) {
+    let datum = |letter: &str, f: usize| {
+        Datum::new(
+            DatumLabel::new(letter).unwrap(),
+            Some(FeatureId(f)),
+            Vec::new(),
+        )
+        .unwrap()
+    };
+    let mut old = PartPmi::default();
+    old.features = faces.iter().map(|&i| faces_on(&[i])).collect();
+    old.features.push(Feature::Group {
+        members: (0..faces.len()).map(FeatureId).collect(),
+        kind: pmi::GroupKind::MultipleElements,
+    });
+    old.datums.push(datum("D", faces.len()));
+    let mut new = PartPmi::default();
+    new.features.push(faces_on(planned));
+    new.datums.push(datum(letter, 0));
+    (old, new)
+}
+
+#[test]
+fn a_planned_datum_is_the_files_group_only_on_the_same_faces_and_letter() {
+    let stated = |p: &PartPmi| differences_as_stated(&PartPmi::default(), p);
+    let (old, new) = grouped_datum(&[10, 4, 7], "D", &[4, 7, 10]);
+    let same = with_grouped_datums(&new, &old);
+    assert!(matches!(same.features[0], Feature::Group { .. }));
+    let file: BTreeSet<String> = stated(&old).into_iter().collect();
+    for item in stated(&same) {
+        assert!(file.contains(&item), "{item}");
+    }
+    // A tolerance on the datum's faces together would be weaker on each of them alone.
+    let mut toleranced = new.clone();
+    toleranced.tolerances.push(pmi::GeometricTolerance::new(
+        ToleranceKind::Flatness,
+        pmi::ToleranceTarget::Feature(FeatureId(0)),
+    ));
+    assert_eq!(with_grouped_datums(&toleranced, &old), toleranced);
+    // One face fewer, one more, another one, or another letter: as planned.
+    for (letter, faces) in [
+        ("D", &[4, 7][..]),
+        ("D", &[4, 7, 10, 11]),
+        ("D", &[4, 7, 11]),
+        ("E", &[4, 7, 10]),
+    ] {
+        let (old, new) = grouped_datum(&[10, 4, 7], letter, faces);
+        assert_eq!(with_grouped_datums(&new, &old), new, "{letter} {faces:?}");
+    }
+}
+
+fn nist_ap242(name: &str) -> Option<LoadedPart> {
+    let corpus = ["QUIDDITY_CORPUS", "SPECIFY_CORPUS"]
+        .iter()
+        .filter_map(std::env::var_os)
+        .map(std::path::PathBuf::from)
+        .find(|dir| dir.is_dir());
+    assert!(corpus.is_some() || std::env::var_os("QUIDDITY_CORPUS_REQUIRED").is_none());
+    let path = corpus?.join(format!("nist_ap242/{name}.stp"));
+    Some(crate::part::load(&path, Some(0)).unwrap())
+}
+
+/// NIST FTC-10's datum D is a group of three coplanar faces. The check takes the plan's D on the
+/// same faces for it, and still refuses a plan on fewer faces and a file whose D has moved.
+#[test]
+fn the_check_still_refuses_a_grouped_datum_that_differs() {
+    let Some(loaded) = nist_ap242("nist_ftc_10_asme1_ap242-e2") else {
+        return;
+    };
+    let source = Source::of(&loaded.bytes).unwrap();
+    let check = |faces: &[usize], back: &[u8]| {
+        let (_, plan) = grouped_datum(&[10, 4, 7], "D", faces);
+        verify(&source, &[(PartId(0), plan)], &[Mode::Add], back)
+    };
+    check(&[4, 7, 10], &loaded.bytes).unwrap();
+    let fewer = check(&[4, 7], &loaded.bytes).unwrap_err();
+    assert!(
+        fewer.0.contains("datum only in the second: D"),
+        "{}",
+        fewer.0
+    );
+    // The file written has D's face 7 on face 8 instead.
+    let text = String::from_utf8(loaded.bytes.to_vec()).unwrap();
+    let [from, to] = [7, 8].map(|f| format!(",#{})", loaded.face_entity(f)));
+    let moved: String = text
+        .split_inclusive(';')
+        .map(|entity| {
+            if entity.contains("GEOMETRIC_ITEM_SPECIFIC_USAGE") {
+                entity.replace(&from, &to)
+            } else {
+                entity.to_string()
+            }
+        })
+        .collect();
+    assert_ne!(moved, text);
+    let moved = check(&[4, 7, 10], moved.as_bytes()).unwrap_err();
+    assert!(moved.0.contains("lost: datum"), "{}", moved.0);
+}
+
+/// Of STC-07's shape aspects, #11757 is on one edge of a hole, and only a graphic names it
+/// (#11759). A new feature on that edge and another one can take it as a part. The check accepts
+/// that only while the aspect and its link to the graphic are as they were.
+#[test]
+fn the_check_accepts_a_joined_feature_only_while_the_file_still_has_it() {
+    let Some(loaded) = nist_ap242("nist_stc_07_asme1_ap242-e3") else {
+        return;
+    };
+    let source = Source::of(&loaded.bytes).unwrap();
+    let old = &source.read.parts[0];
+    let ids = &source.read.provenance.parts[0].features;
+    let at = ids.iter().position(|ids| ids.contains(&11757)).unwrap();
+    let Feature::Items(edge) = old.features[at].clone() else {
+        panic!("on one edge");
+    };
+    assert_eq!(edge.len(), 1);
+    let whole = Feature::Items(vec![edge[0], Anchor::Edge(pmi::EdgeIndex(0))]);
+    let mut read = old.clone();
+    read.features[at] = whole.clone();
+    let of = |doc: &Document, read: &PartPmi| features_joined(&source, 0, doc, read);
+    let gone = differences_as_stated(old, &read);
+    let accepted = of(&source.doc, &read);
+    assert_eq!(accepted.len(), 1, "{accepted:?}");
+    assert!(gone.contains(&accepted[0]), "{gone:?}");
+    // Without the aspect, or with its graphic linked to another one.
+    let text = String::from_utf8(loaded.bytes.to_vec()).unwrap();
+    for (what, other) in [
+        (
+            "#11757=SHAPE_ASPECT('','GDT'",
+            "#11757=SHAPE_ASPECT('x','GDT'",
+        ),
+        ("('','',#11757,", "('','',#11563,"),
+    ] {
+        assert_eq!(text.matches(what).count(), 1, "{what}");
+        let changed = Document::parse(text.replace(what, other).into_bytes()).unwrap();
+        assert!(of(&changed, &read).is_empty(), "{what}");
+    }
+    // Nor where another feature on the same edge is gone.
+    let mut twin = Source::of(&loaded.bytes).unwrap();
+    twin.read.parts[0].features.push(old.features[at].clone());
+    twin.read.provenance.parts[0].features.push(vec![u64::MAX]);
+    assert!(features_joined(&twin, 0, &source.doc, &read).is_empty());
+    // A larger feature the file had already takes nothing over.
+    let mut before = Source::of(&loaded.bytes).unwrap();
+    before.read.parts[0].features.push(whole);
+    before.read.provenance.parts[0].features.push(vec![11757]);
+    assert!(features_joined(&before, 0, &source.doc, &read).is_empty());
+}
