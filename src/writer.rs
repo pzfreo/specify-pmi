@@ -2154,7 +2154,9 @@ fn with_read_points(written: &PartPmi, read: &PartPmi) -> PartPmi {
 /// `new`, to be added to `old`, with each datum the file already states as a group of features
 /// (NIST FTC-07's A, one member per face) stated by that group. The intent gives such a datum its
 /// faces alone, and haecceity's add resolves it to the file's when they are the same faces. Every
-/// item on the datum's feature is read back on the group. A datum on other faces stays as given.
+/// item on the datum's feature is read back on the group. A datum on other faces stays as given,
+/// and so does one whose feature a tolerance is on: one flatness over three faces together is
+/// more than three faces that are each flat, so writing it on the group is refused.
 fn with_grouped_datums(new: &PartPmi, old: &PartPmi) -> PartPmi {
     /// Copies the group's member `f`, itself on faces or edges or a group of such. `None` for any
     /// other: what it names has another number in `out`.
@@ -2187,7 +2189,15 @@ fn with_grouped_datums(new: &PartPmi, old: &PartPmi) -> PartPmi {
             continue;
         };
         let on = faces(old, g);
-        if !matches!(old.features.get(g.0), Some(Feature::Group { .. }))
+        let toleranced = new.tolerances.iter().any(|t| match &t.target {
+            pmi::ToleranceTarget::Feature(x) => *x == f,
+            pmi::ToleranceTarget::Relation {
+                relating, related, ..
+            } => *relating == f || *related == f,
+            _ => false,
+        });
+        if toleranced
+            || !matches!(old.features.get(g.0), Some(Feature::Group { .. }))
             || on.is_empty()
             || on != faces(new, f)
         {
@@ -2206,36 +2216,60 @@ fn with_grouped_datums(new: &PartPmi, old: &PartPmi) -> PartPmi {
     out
 }
 
-/// The differences that say a feature of `old` is gone from `read` where a new feature has it as a
-/// part: haecceity's add reuses a shape aspect of the file for a part of what it writes (NIST
-/// STC-07 has some on a hole's edges, which only a graphic names), and the reader then gives the
-/// whole only. Nothing is lost by it: an item that names a feature is compared with all it names.
-fn features_joined(old: &PartPmi, read: &PartPmi) -> BTreeSet<String> {
-    let plain = |f: &Feature| match f {
-        Feature::Items(items)
-            if items
-                .iter()
-                .all(|a| matches!(a, Anchor::Face(_) | Anchor::Edge(_))) =>
-        {
-            Some(items.clone())
+/// The differences that say a feature of part `part` is gone from `read` where it is still in the
+/// file, now also as a part of a larger feature the write added: haecceity's add reuses a shape
+/// aspect of the file for that (NIST STC-07 has some on a hole's edges, which only a graphic
+/// names), and the reader then gives the whole only. The aspect's own instances and everything
+/// that referred to one must have kept their text, the links to graphics among them.
+fn features_joined(source: &Source, part: usize, after: &Document, read: &PartPmi) -> Vec<String> {
+    fn plain(f: &Feature) -> Option<&Vec<Anchor>> {
+        match f {
+            Feature::Items(items)
+                if items
+                    .iter()
+                    .all(|a| matches!(a, Anchor::Face(_) | Anchor::Edge(_))) =>
+            {
+                Some(items)
+            }
+            _ => None,
         }
-        _ => None,
+    }
+    let same_text = |id: u64| {
+        let text = |doc: &Document| doc.span(id).map(|s| doc.bytes()[s].to_vec());
+        text(&source.doc).is_some_and(|before| text(after) == Some(before))
     };
-    let after: Vec<Vec<Anchor>> = read.features.iter().filter_map(plain).collect();
-    old.features
+    // Source::of and `verify` checked that both reads have every part.
+    let (old, ids) = (
+        &source.read.parts[part],
+        &source.read.provenance.parts[part].features,
+    );
+    let had: Vec<&Vec<Anchor>> = old.features.iter().filter_map(plain).collect();
+    let added: Vec<&Vec<Anchor>> = read
+        .features
         .iter()
         .filter_map(plain)
-        .filter(|part| {
-            after
-                .iter()
-                .any(|whole| whole.len() > part.len() && part.iter().all(|a| whole.contains(a)))
-        })
-        .flat_map(|part| {
+        .filter(|f| !had.contains(f))
+        .collect();
+    let mut out = Vec::new();
+    for (feature, ids) in old.features.iter().zip(ids) {
+        let Some(items) = plain(feature) else {
+            continue;
+        };
+        let joined = added
+            .iter()
+            .any(|whole| whole.len() > items.len() && items.iter().all(|a| whole.contains(a)));
+        if joined
+            && !ids.is_empty()
+            && ids.iter().all(|&id| {
+                same_text(id) && source.doc.referrers(id).iter().all(|&by| same_text(by))
+            })
+        {
             let mut alone = PartPmi::default();
-            alone.features.push(Feature::Items(part));
-            differences_as_stated(&alone, &PartPmi::default())
-        })
-        .collect()
+            alone.features.push(feature.clone());
+            out.extend(differences_as_stated(&alone, &PartPmi::default()));
+        }
+    }
+    out
 }
 
 /// Checks the file `back` (read from disk) against what was written (the stand-in for upstream
@@ -2323,10 +2357,10 @@ fn verify(
                         keys(&alone)
                     })
                     .collect();
-                let joined = features_joined(old, read);
+                let mut joined = features_joined(source, i, &after_doc, read);
                 for d in differences_as_stated(old, read) {
-                    if joined.contains(&d) {
-                        // Still in the file, now also part of a new feature.
+                    if let Some(at) = joined.iter().position(|k| *k == d) {
+                        joined.remove(at);
                     } else if !d.contains(" only in the second: ") {
                         problems.push(format!("part {i}: lost: {d}"));
                     } else if let Some(at) = expected.iter().position(|k| *k == d) {

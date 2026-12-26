@@ -88,3 +88,22 @@ fn every_open_suggestion_is_added() {
         assert!(count(&after) > count(&before) + 25, "{name}");
     }
 }
+
+/// One flatness over the datum's three faces together would be written on the group, where each
+/// face has to be flat for itself only. That is less than asked for, so it is still refused.
+#[test]
+fn a_flatness_on_the_grouped_faces_is_still_refused() {
+    let Some(loaded) = load("nist_ftc_10_asme1_ap242-e2") else {
+        return;
+    };
+    let list = specify_pmi::edits::parse_value(json!({"fill": {"extra.f":
+        {"kind": "flatness", "faces": [4, 7, 10], "value": "0.0123"}}}))
+    .unwrap();
+    let refused = specify_pmi::writer::apply::apply(&loaded, &list).unwrap_err();
+    assert!(
+        refused
+            .iter()
+            .any(|f| f.reason.contains("does not read back")),
+        "{refused:?}"
+    );
+}
