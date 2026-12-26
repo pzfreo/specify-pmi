@@ -2151,6 +2151,93 @@ fn with_read_points(written: &PartPmi, read: &PartPmi) -> PartPmi {
     out
 }
 
+/// `new`, to be added to `old`, with each datum the file already states as a group of features
+/// (NIST FTC-07's A, one member per face) stated by that group. The intent gives such a datum its
+/// faces alone, and haecceity's add resolves it to the file's when they are the same faces. Every
+/// item on the datum's feature is read back on the group. A datum on other faces stays as given.
+fn with_grouped_datums(new: &PartPmi, old: &PartPmi) -> PartPmi {
+    /// Copies the group's member `f`, itself on faces or edges or a group of such. `None` for any
+    /// other: what it names has another number in `out`.
+    fn member(old: &PartPmi, f: FeatureId, out: &mut PartPmi) -> Option<FeatureId> {
+        let copy = match old.features.get(f.0)? {
+            Feature::Items(items)
+                if items
+                    .iter()
+                    .all(|a| matches!(a, Anchor::Face(_) | Anchor::Edge(_))) =>
+            {
+                Feature::Items(items.clone())
+            }
+            Feature::Group { members, kind } => Feature::Group {
+                members: members
+                    .iter()
+                    .map(|&m| member(old, m, out))
+                    .collect::<Option<_>>()?,
+                kind: kind.clone(),
+            },
+            _ => return None,
+        };
+        out.features.push(copy);
+        Some(FeatureId(out.features.len() - 1))
+    }
+    let faces = |p: &PartPmi, f: FeatureId| crate::existing::faces_in_arena(&p.features, &[f]);
+    let mut out = new.clone();
+    for d in &new.datums {
+        let stated = old.datums.iter().find(|o| o.label() == d.label());
+        let (Some(f), Some(g)) = (d.feature(), stated.and_then(|o| o.feature())) else {
+            continue;
+        };
+        let on = faces(old, g);
+        if !matches!(old.features.get(g.0), Some(Feature::Group { .. }))
+            || on.is_empty()
+            || on != faces(new, f)
+        {
+            continue;
+        }
+        let before = out.features.len();
+        match member(old, g, &mut out) {
+            Some(_) => {
+                if let Some(group) = out.features.pop() {
+                    out.features[f.0] = group;
+                }
+            }
+            None => out.features.truncate(before),
+        }
+    }
+    out
+}
+
+/// The differences that say a feature of `old` is gone from `read` where a new feature has it as a
+/// part: haecceity's add reuses a shape aspect of the file for a part of what it writes (NIST
+/// STC-07 has some on a hole's edges, which only a graphic names), and the reader then gives the
+/// whole only. Nothing is lost by it: an item that names a feature is compared with all it names.
+fn features_joined(old: &PartPmi, read: &PartPmi) -> BTreeSet<String> {
+    let plain = |f: &Feature| match f {
+        Feature::Items(items)
+            if items
+                .iter()
+                .all(|a| matches!(a, Anchor::Face(_) | Anchor::Edge(_))) =>
+        {
+            Some(items.clone())
+        }
+        _ => None,
+    };
+    let after: Vec<Vec<Anchor>> = read.features.iter().filter_map(plain).collect();
+    old.features
+        .iter()
+        .filter_map(plain)
+        .filter(|part| {
+            after
+                .iter()
+                .any(|whole| whole.len() > part.len() && part.iter().all(|a| whole.contains(a)))
+        })
+        .flat_map(|part| {
+            let mut alone = PartPmi::default();
+            alone.features.push(Feature::Items(part));
+            differences_as_stated(&alone, &PartPmi::default())
+        })
+        .collect()
+}
+
 /// Checks the file `back` (read from disk) against what was written (the stand-in for upstream
 /// need U7, `quiddity pmi write`'s check restated): the parts and their faces are unchanged; a
 /// part written by replace reads back as exactly what was written, and nothing the reader
@@ -2198,7 +2285,7 @@ fn verify(
                     .map(|d| format!("part {i} (not written): {d}")),
             ),
             Some((new, Mode::Add)) => {
-                let new = &with_read_points(new, read);
+                let new = &with_grouped_datums(&with_read_points(new, read), old);
                 let keys = |p: &PartPmi| differences_as_stated(&PartPmi::default(), p);
                 let shared: BTreeSet<String> = keys(old)
                     .into_iter()
@@ -2236,8 +2323,11 @@ fn verify(
                         keys(&alone)
                     })
                     .collect();
+                let joined = features_joined(old, read);
                 for d in differences_as_stated(old, read) {
-                    if !d.contains(" only in the second: ") {
+                    if joined.contains(&d) {
+                        // Still in the file, now also part of a new feature.
+                    } else if !d.contains(" only in the second: ") {
                         problems.push(format!("part {i}: lost: {d}"));
                     } else if let Some(at) = expected.iter().position(|k| *k == d) {
                         expected.remove(at);

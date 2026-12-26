@@ -1268,3 +1268,115 @@ fn a_derived_axis_point_is_compared_as_a_number() {
         written.derived_geometry[0].point
     );
 }
+
+fn faces_on(ids: &[usize]) -> Feature {
+    Feature::Items(ids.iter().map(|&i| Anchor::Face(FaceIndex(i))).collect())
+}
+
+/// A file's PMI: `datum` on a group with one member per face, and what a new plan states: the
+/// same letter on `planned`, in one plain feature.
+fn grouped_datum(faces: &[usize], letter: &str, planned: &[usize]) -> (PartPmi, PartPmi) {
+    let datum = |letter: &str, f: usize| {
+        Datum::new(
+            DatumLabel::new(letter).unwrap(),
+            Some(FeatureId(f)),
+            Vec::new(),
+        )
+        .unwrap()
+    };
+    let mut old = PartPmi::default();
+    old.features = faces.iter().map(|&i| faces_on(&[i])).collect();
+    old.features.push(Feature::Group {
+        members: (0..faces.len()).map(FeatureId).collect(),
+        kind: pmi::GroupKind::MultipleElements,
+    });
+    old.datums.push(datum("D", faces.len()));
+    let mut new = PartPmi::default();
+    new.features.push(faces_on(planned));
+    new.datums.push(datum(letter, 0));
+    (old, new)
+}
+
+#[test]
+fn a_planned_datum_is_the_files_group_only_on_the_same_faces_and_letter() {
+    let stated = |p: &PartPmi| differences_as_stated(&PartPmi::default(), p);
+    let (old, new) = grouped_datum(&[10, 4, 7], "D", &[4, 7, 10]);
+    let same = with_grouped_datums(&new, &old);
+    assert!(matches!(same.features[0], Feature::Group { .. }));
+    let file: BTreeSet<String> = stated(&old).into_iter().collect();
+    for item in stated(&same) {
+        assert!(file.contains(&item), "{item}");
+    }
+    // One face fewer, one more, another one, or another letter: as planned.
+    for (letter, faces) in [
+        ("D", &[4, 7][..]),
+        ("D", &[4, 7, 10, 11]),
+        ("D", &[4, 7, 11]),
+        ("E", &[4, 7, 10]),
+    ] {
+        let (old, new) = grouped_datum(&[10, 4, 7], letter, faces);
+        assert_eq!(with_grouped_datums(&new, &old), new, "{letter} {faces:?}");
+    }
+}
+
+#[test]
+fn a_feature_is_joined_only_where_a_new_one_has_all_of_it() {
+    let file = |features: &[&[usize]]| {
+        let mut p = PartPmi::default();
+        p.features = features.iter().map(|f| faces_on(f)).collect();
+        p
+    };
+    let old = file(&[&[1], &[2, 3]]);
+    let joined = features_joined(&old, &file(&[&[1, 5], &[2, 5]]));
+    let gone = differences_as_stated(&old, &file(&[&[1, 5], &[2, 5]]));
+    let gone: Vec<&String> = gone.iter().filter(|d| d.contains("in the first")).collect();
+    assert_eq!(gone.len(), 2, "{gone:?}");
+    assert_eq!(joined.len(), 1, "{joined:?}");
+    assert!(gone.contains(&joined.iter().next().unwrap()));
+    assert!(features_joined(&old, &old).is_empty());
+}
+
+/// NIST FTC-10's datum D is a group of three coplanar faces. The check takes the plan's D on the
+/// same faces for it, and still refuses a plan on fewer faces and a file whose D has moved.
+#[test]
+fn the_check_still_refuses_a_grouped_datum_that_differs() {
+    let Some(corpus) = ["QUIDDITY_CORPUS", "SPECIFY_CORPUS"]
+        .iter()
+        .filter_map(std::env::var_os)
+        .map(std::path::PathBuf::from)
+        .find(|dir| dir.is_dir())
+    else {
+        assert!(std::env::var_os("QUIDDITY_CORPUS_REQUIRED").is_none());
+        return;
+    };
+    let path = corpus.join("nist_ap242/nist_ftc_10_asme1_ap242-e2.stp");
+    let loaded = crate::part::load(&path, Some(0)).unwrap();
+    let source = Source::of(&loaded.bytes).unwrap();
+    let check = |faces: &[usize], back: &[u8]| {
+        let (_, plan) = grouped_datum(&[10, 4, 7], "D", faces);
+        verify(&source, &[(PartId(0), plan)], &[Mode::Add], back)
+    };
+    check(&[4, 7, 10], &loaded.bytes).unwrap();
+    let fewer = check(&[4, 7], &loaded.bytes).unwrap_err();
+    assert!(
+        fewer.0.contains("datum only in the second: D"),
+        "{}",
+        fewer.0
+    );
+    // The file written has D's face 7 on face 8 instead.
+    let text = String::from_utf8(loaded.bytes.to_vec()).unwrap();
+    let [from, to] = [7, 8].map(|f| format!(",#{})", loaded.face_entity(f)));
+    let moved: String = text
+        .split_inclusive(';')
+        .map(|entity| {
+            if entity.contains("GEOMETRIC_ITEM_SPECIFIC_USAGE") {
+                entity.replace(&from, &to)
+            } else {
+                entity.to_string()
+            }
+        })
+        .collect();
+    assert_ne!(moved, text);
+    let moved = check(&[4, 7, 10], moved.as_bytes()).unwrap_err();
+    assert!(moved.0.contains("lost: datum"), "{}", moved.0);
+}
