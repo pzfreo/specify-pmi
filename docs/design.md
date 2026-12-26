@@ -90,8 +90,8 @@ the resume correspondence rule below handles feature-ID changes.
 ## Dependency plan
 
 - `quiddity` and `haecceity` by git from `https://github.com/pzfreo/quiddity`,
-  pinned to release tag `v0.6.0` in both manifests and Cargo.lock; the root manifest also
-  names the same crates.io version (`version = "=0.6.0"`), which the published crate uses
+  pinned to release tag `v0.7.4` in both manifests and Cargo.lock; the root manifest also
+  names the same crates.io version (`version = "=0.7.4"`), which the published crate uses
   (crates.yml refuses a release whose version and tag differ); the root crate takes
   quiddity with `default-features = false, features = ["presentation"]`, so clap stays out.
   Update only these packages with `cargo update -p quiddity -p haecceity`, then run
@@ -100,12 +100,12 @@ the resume correspondence rule below handles feature-ID changes.
   Specify serialises `PublishedFeatures` (see the axis consumer audit below).
   Specify consumes the document for defining faces and pattern types only: modelled
   threads are additive features; their claimed freeforms become thread faces. The
-  upstream document is recognition/6 with complete face accounting (#66). Specify has no
+  upstream document is recognition/7 with complete face accounting (#66). Specify has no
   unclaimed/unrecognised-face display, so it does not add a new UI for that accounting.
   Specify keeps its own analysis schema and binding because face numbering
   is unchanged. Derived PMI geometry is followed through its deriving faces by
   `existing::faces_of`; Specify reads PMI anew from STEP, never persists the upstream
-  PMI JSON (version 2, now reader binding `haecceity-pmi-read/19`; older readings must be reread).
+  PMI JSON (version 2, now reader binding `haecceity-pmi-read/21`; older readings must be reread).
   It builds its own write report, so upstream parts/write-report version 2 and the
   graphic-only `Accounting::presentation` do not change its existing keys. The v0.4.6
   `geometry_carrier_exemptions`, `presentation_warnings` and `preserved_normalizations`
