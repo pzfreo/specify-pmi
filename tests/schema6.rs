@@ -615,10 +615,11 @@ fn published_body_level_frames_reconstruct_the_physical_supports() {
 fn published_profile_bounds_measure_the_body_in_their_stated_basis() {
     for (case, count) in [
         ("corpus/cadgenbench/threaded_connector_109", 10),
-        // Five since quiddity 0.7.3-rc.1: its corrected face areas (#726) read faces
-        // 321.330.332.334.336.338.340.342 as a turned step, not a boss, as quiddity's evidence
-        // already said; the turned step publishes a profile (Paul accepted the correction).
-        ("corpus/cadgenbench_inputs/cgb217", 5),
+        // Four, as through quiddity 0.7.2. 0.7.3 read faces 321.330.332.334.336.338.340.342 (the
+        // 60 mm hub) as a turned step 1 mm high, where the solid is 95 mm across. 0.7.4 reads the
+        // 95 mm rim as one step 5 mm long and the hub as a boss, which publishes no profile
+        // (quiddity #888).
+        ("corpus/cadgenbench_inputs/cgb217", 4),
     ] {
         let Some(path) = common::case(case).input() else {
             continue;

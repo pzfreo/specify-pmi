@@ -59,8 +59,8 @@ pub struct Face {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub centroid: Option<[f64; 3]>,
     /// True for a face haecceity could not measure ([`unmeasured_faces`]): it has its place in
-    /// the list (the list is positional) but no area or centroid, and nothing is asked of it,
-    /// called out on it or written to it.
+    /// the list (the list is positional) but no area or centroid. Unless it is flat, nothing is
+    /// asked of it, called out on it or written to it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unmeasured: bool,
     /// A plane's outward normal (the surface normal, flipped for a reversed face), or a surface
@@ -192,8 +192,9 @@ pub const UNMEASURED_REASON: &str = "area_and_centroid_not_computable";
 /// The faces whose surface resolved but whose area and centroid haecceity cannot integrate
 /// (`Part::face_moments` gives none), for example a cylinder bounded by one closed circle, as
 /// some converters write a degenerate face. Ascending. Each is described without area or
-/// centroid ([`describe_faces`], `unmeasured`), and quiddity keeps no record that defines one,
-/// so it is in no feature ([`recognise`]): no value is guessed.
+/// centroid ([`describe_faces`], `unmeasured`): no value is guessed. quiddity keeps no record
+/// that defines one, so it is in no feature ([`recognise`]), except a flat face whose holes
+/// overlap (0.7.4 on): that one keeps its features and its exact plane.
 /// A face whose surface did not resolve is not one of these: it has its own handling.
 pub fn unmeasured_faces(loaded: &LoadedPart) -> Vec<usize> {
     let part = &loaded.part;
@@ -214,16 +215,27 @@ pub fn unmeasured_findings(loaded: &LoadedPart) -> Vec<Value> {
     unmeasured_faces(loaded)
         .into_iter()
         .map(|face| {
-            serde_json::json!({
-                "face": face,
-                "reason": UNMEASURED_REASON,
-                "detail": format!(
+            // A flat face keeps its exact plane, so a datum can be on it. quiddity keeps the
+            // features on one whose holes overlap, and drops those on any other.
+            let detail = if loaded.part.face_has_hole_overlap(face) {
+                format!(
+                    "face {face}'s area and centroid cannot be computed because its holes \
+                     overlap: it is not proposed as a datum, but you can choose it"
+                )
+            } else if haecceity::measure::plane(&loaded.part, face).is_some() {
+                format!(
+                    "face {face}'s area and centroid cannot be computed: every feature on it is \
+                     left out, and it is not proposed as a datum, but you can choose it"
+                )
+            } else {
+                format!(
                     "face {face}'s area and centroid cannot be computed (haecceity \
                      Part::face_moments gave none; for example a cylinder bounded by one \
                      closed circle): it is left out, with every feature on it, rather than \
                      described with guessed values"
-                ),
-            })
+                )
+            };
+            serde_json::json!({"face": face, "reason": UNMEASURED_REASON, "detail": detail})
         })
         .collect()
 }

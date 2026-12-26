@@ -156,8 +156,8 @@ const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFi
  * without a measured area or centroid is left out.
  */
 export function faceSamples(faces: readonly PmiFace[], entities?: readonly number[], count = SAMPLES): FaceSample[] {
-  const measured = faces.filter((f) => finite(f.area) && f.area > 0 && Array.isArray(f.centroid)
-    && f.centroid.length === 3 && f.centroid.every(finite));
+  const measured = faces.filter((f): f is PmiFace & Required<Pick<PmiFace, 'area' | 'centroid'>> => finite(f.area)
+    && f.area > 0 && Array.isArray(f.centroid) && f.centroid.length === 3 && f.centroid.every(finite));
   const step = Math.max(1, measured.length / count);
   const out: FaceSample[] = [];
   for (let k = 0; k < measured.length && out.length < count; k += step) {

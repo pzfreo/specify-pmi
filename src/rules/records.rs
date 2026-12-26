@@ -176,12 +176,14 @@ impl Faces {
     pub fn from_values(values: &[Value]) -> Result<Faces> {
         let mut faces = Faces::default();
         for value in values {
+            let face = Face::from_value(value)?;
             // A face that could not be measured keeps its place in the analysis's list but is
-            // not one the rules know: nothing is asked of it, and nothing refers to it.
-            if value.get("unmeasured").and_then(Value::as_bool) == Some(true) {
+            // not one the rules know: nothing is asked of it, and nothing refers to it. A flat
+            // one still has its exact plane, so a datum may be on it; none is proposed there.
+            let unmeasured = value.get("unmeasured").and_then(Value::as_bool) == Some(true);
+            if unmeasured && face.plane.is_none() {
                 continue;
             }
-            let face = Face::from_value(value)?;
             match faces.index.get(&face.id) {
                 // index is private and records only positions appended to list; list is never shortened.
                 Some(&i) => faces.list[i] = face,
@@ -461,10 +463,12 @@ pub struct AxisCandidate {
 #[derive(Debug, Clone, Default, PartialEq, serde::Deserialize)]
 pub struct PlaneCandidate {
     pub faces: Vec<i64>,
-    /// Each face's area, in the order of `faces`.
-    pub face_areas: Vec<f64>,
+    /// Each face's area, in the order of `faces`; `None` (null) where quiddity withholds it
+    /// because the face's holes overlap.
+    pub face_areas: Vec<Option<f64>>,
     pub normal: [f64; 3],
-    pub area: f64,
+    /// The faces' total area; `None` where one of them has none.
+    pub area: Option<f64>,
     /// Floors, walls, closed end walls and flat hole bottoms.
     #[serde(default)]
     pub recess_faces: Vec<i64>,

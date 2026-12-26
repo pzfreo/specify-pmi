@@ -78,23 +78,32 @@ fn anchor(
     // The largest face, the first of equals (Python's `max`), over every face of the group in
     // range, as Python's: an unresolved face is not passed over for a smaller one. If it is the
     // largest, or a face's area cannot be measured (so the largest is not known), the group
-    // gets no anchor rather than one on a face Python would not have chosen.
-    let mut face = None;
-    let mut largest = f64::NEG_INFINITY;
-    for &i in faces.iter().filter(|&&i| i < loaded.binding.face_count) {
-        let area = part
-            .face_moments(i)
-            .map(|m| m.area)
-            // face_mass returns a fixed-size mass-properties array, so component 0 exists.
-            .or_else(|| part.face_mass(i).map(|m| m[0]))?;
-        if face.is_none() || area > largest {
-            (face, largest) = (Some(i), area);
+    // gets no anchor rather than one on a face Python would not have chosen. A face alone needs
+    // no area to be chosen by.
+    let known: Vec<usize> = faces
+        .iter()
+        .copied()
+        .filter(|&i| i < loaded.binding.face_count)
+        .collect();
+    let face = if let [only] = known[..] {
+        only
+    } else {
+        let (mut face, mut largest) = (None, f64::NEG_INFINITY);
+        for i in known {
+            let area = part
+                .face_moments(i)
+                .map(|m| m.area)
+                // face_mass returns a fixed-size mass-properties array, so component 0 exists.
+                .or_else(|| part.face_mass(i).map(|m| m[0]))?;
+            if face.is_none() || area > largest {
+                (face, largest) = (Some(i), area);
+            }
         }
-    }
-    if face.is_some_and(unresolved) {
+        face?
+    };
+    if unresolved(face) {
         return None;
     }
-    let face = face?;
     let found = part.face_anchor(face).ok()?;
     let (at, uv) = (found.point, found.uv);
     leader(loaded, face, at, uv, tester, trusted)

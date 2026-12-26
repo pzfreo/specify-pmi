@@ -90,8 +90,8 @@ the resume correspondence rule below handles feature-ID changes.
 ## Dependency plan
 
 - `quiddity` and `haecceity` by git from `https://github.com/pzfreo/quiddity`,
-  pinned to release tag `v0.6.0` in both manifests and Cargo.lock; the root manifest also
-  names the same crates.io version (`version = "=0.6.0"`), which the published crate uses
+  pinned to release tag `v0.7.4` in both manifests and Cargo.lock; the root manifest also
+  names the same crates.io version (`version = "=0.7.4"`), which the published crate uses
   (crates.yml refuses a release whose version and tag differ); the root crate takes
   quiddity with `default-features = false, features = ["presentation"]`, so clap stays out.
   Update only these packages with `cargo update -p quiddity -p haecceity`, then run
@@ -100,12 +100,12 @@ the resume correspondence rule below handles feature-ID changes.
   Specify serialises `PublishedFeatures` (see the axis consumer audit below).
   Specify consumes the document for defining faces and pattern types only: modelled
   threads are additive features; their claimed freeforms become thread faces. The
-  upstream document is recognition/6 with complete face accounting (#66). Specify has no
+  upstream document is recognition/7 with complete face accounting (#66). Specify has no
   unclaimed/unrecognised-face display, so it does not add a new UI for that accounting.
   Specify keeps its own analysis schema and binding because face numbering
   is unchanged. Derived PMI geometry is followed through its deriving faces by
   `existing::faces_of`; Specify reads PMI anew from STEP, never persists the upstream
-  PMI JSON (version 2, now reader binding `haecceity-pmi-read/19`; older readings must be reread).
+  PMI JSON (version 2, now reader binding `haecceity-pmi-read/21`; older readings must be reread).
   It builds its own write report, so upstream parts/write-report version 2 and the
   graphic-only `Accounting::presentation` do not change its existing keys. The v0.4.6
   `geometry_carrier_exemptions`, `presentation_warnings` and `preserved_normalizations`
@@ -176,13 +176,16 @@ except where a hash is taken (resume fingerprint, `pyjson.rs`).
   sentence. `faces` stays one entry per face, position = `id`: the unmeasured face's entry
   has its `kind` (and `direction`, `origin`, `radius` where its surface gives them), `area`
   and `centroid` absent, and `unmeasured: true`. In Rust `Face.area` and `Face.centroid` are
-  `Option`. The rules do not see such an entry (`Faces::from_values` skips it), so nothing is
-  asked of it; no feature uses it (a record on it, and a hole pattern with such a member, is
-  dropped, whatever quiddity reports); diff leaves it out of the face changes; PMI-origin
-  metadata and resume drift read it by position, never by its moments; and no written PMI
-  names it. The review's `problems` carries a `warning` with `code: "unmeasured_face"` and
+  `Option`. Unless the face is flat, the rules do not see such an entry (`Faces::from_values`
+  skips it), so nothing is asked of it; no feature uses it (a record on it, and a hole pattern
+  with such a member, is dropped, whatever quiddity reports); and no written PMI names it. A
+  flat face keeps its exact plane: no datum is proposed on it, but one may be on it. Where it has
+  no area because its holes overlap (quiddity 0.7.4), it keeps its features too, and the part its
+  planner frame. Diff leaves both kinds
+  out of the face changes, and PMI-origin metadata and resume drift read them by position,
+  never by their moments. The review's `problems` carries a `warning` with `code: "unmeasured_face"` and
   the face, and CLI/serve/MCP warnings say it. The rest of the part is specified and written.
-  Quiddity needs the solid's volume for the part frame, so such a part has no planner frame:
+  Quiddity needs the solid's volume for the part frame, so otherwise such a part has no planner frame:
   `dimensioning` is `{"applicable": false, "reason": "dimensioning frame: unmeasured-face"}`,
   the rule-made intent is written as stated, without planned dimensions, and a `warning`
   problem (`code: "dimensions_not_planned"`), an analysis warning and a write-report warning
@@ -228,7 +231,7 @@ except where a hash is taken (resume fingerprint, `pyjson.rs`).
 ### Saved answers across kernel upgrades
 
 New writes always store **schema 3** with Quiddity's own versioned fingerprints (`geometry`:
-`fingerprint_version`, `scale`, `features`, `faces`, currently `quiddity-rust/fingerprint/5`),
+`fingerprint_version`, `scale`, `features`, `faces`, currently `quiddity-rust/fingerprint/6`),
 replacing Specify's fragile 0.001 mm rounded-centroid SHA-256 hash (`faces`). Legacy schemas 1
 and 2 remain readable and are rewritten as schema 3 on the next save.
 

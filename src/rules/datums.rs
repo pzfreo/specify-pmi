@@ -118,19 +118,21 @@ struct Flat<'c> {
     group: &'c PlaneCandidate,
 }
 
-/// Every candidate flat face, in face order.
-fn flats(candidates: &DatumCandidates) -> Vec<Flat<'_>> {
-    let mut out: Vec<Flat<'_>> = candidates
-        .planes
-        .iter()
-        .flat_map(|group| {
-            group
-                .faces
-                .iter()
-                .zip(&group.face_areas)
-                .map(move |(&id, &area)| Flat { id, area, group })
+/// The faces of `group` that have an area: one without is never proposed.
+fn measured(group: &PlaneCandidate) -> impl Iterator<Item = Flat<'_>> {
+    let faces = group.faces.iter().zip(&group.face_areas);
+    faces.filter_map(move |(&id, &area)| {
+        Some(Flat {
+            id,
+            area: area?,
+            group,
         })
-        .collect();
+    })
+}
+
+/// Every candidate flat face that has an area, in face order.
+fn flats(candidates: &DatumCandidates) -> Vec<Flat<'_>> {
+    let mut out: Vec<Flat<'_>> = candidates.planes.iter().flat_map(measured).collect();
     out.sort_by_key(|f| f.id);
     out
 }
@@ -397,22 +399,14 @@ fn contact_area(face: &Face) -> Result<f64> {
 /// (quiddity's coplanar group), facing elsewhere, is nearly as large. Each is named by its
 /// largest face.
 pub(crate) fn datum_a_doubt(candidates: &DatumCandidates) -> String {
-    let [first, second, ..] = candidates.planes.as_slice() else {
+    let mut planes = candidates.planes.iter().filter_map(|g| Some((g.area?, g)));
+    let (Some((largest_area, first)), Some((area, second))) = (planes.next(), planes.next()) else {
         return String::new();
     };
-    if second.area < 0.8 * first.area {
+    if area < 0.8 * largest_area {
         return String::new();
     }
-    let lead = |group: &PlaneCandidate| {
-        largest(
-            group
-                .faces
-                .iter()
-                .zip(&group.face_areas)
-                .map(|(&id, &area)| Flat { id, area, group }),
-        )
-        .map_or(-1, |f| f.id)
-    };
+    let lead = |group: &PlaneCandidate| largest(measured(group)).map_or(-1, |f| f.id);
     format!(
         "face {} is nearly as large as face {}; the primary datum is whichever the part is \
          mounted on",
@@ -615,6 +609,15 @@ pub(crate) fn datum_questions(
         "The largest flat face: usually what the part sits on or is clamped by."
     }
     .to_string();
+    // A face whose area quiddity withholds is passed over: it may be the larger one.
+    let withheld = ctx
+        .candidates
+        .planes
+        .iter()
+        .any(|group| group.face_areas.contains(&None));
+    if withheld && !turned {
+        basis_a.push_str(" Faces whose area cannot be computed are not considered.");
+    }
     let basis_b = if turned {
         "The locating face perpendicular to A: assembly contact first, otherwise the largest \
          area, excluding recess walls unless the only perpendicular face."

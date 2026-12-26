@@ -749,12 +749,12 @@ fn trim_measurement_distinguishes_cap_and_cone_parameter_cuts() {
 /// Regression for the toroidal patch whose worst point the fixed sample lattice missed.
 /// Use an independent analytic distance and 66 lattice points per output triangle.
 ///
-/// Ignored on Quiddity 0.6.0: the mesher now follows the STEP-selected boundary (quiddity #349,
-/// so face 78 no longer disagrees with `face_moments`), but face 109 cannot be meshed to 0.1 mm
-/// (best 0.0999 mm, "triangulator did not converge"), so the call returns an error before the
-/// torus check runs. Re-enable when quiddity meshes cgb207 at 0.1 mm.
+/// Ignored since Quiddity 0.6.0, which could not mesh face 109 to 0.1 mm. 0.7.3 and 0.7.4 refuse
+/// face 78 first ("its refinement stalls far off the surface at this deflection"), so the call
+/// returns an error before the torus check runs. Whether face 109 meshes now is not known.
+/// Re-enable when quiddity meshes cgb207 at 0.1 mm.
 #[test]
-#[ignore = "quiddity 0.6.0 cannot mesh cgb207 face 109 within 0.1 mm"]
+#[ignore = "quiddity 0.7.4 cannot mesh cgb207 face 78 within 0.1 mm"]
 fn cgb207_torus_dense_deviation() {
     let Some(root) = common::corpus_dir() else {
         return;

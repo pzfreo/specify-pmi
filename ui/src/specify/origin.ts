@@ -68,15 +68,17 @@ function resolveFileDatumFrame(
 
   const planeOf = (fids: readonly number[]) => {
     const f = fids.map((id) => faceById.get(id)).find((x) => x?.kind === 'plane' && x.direction);
-    if (!f?.direction) return null;
+    // Any point of the plane does: a face without a centroid still has one.
+    const p = f?.centroid ?? f?.plane?.point;
+    if (!f?.direction || !p) return null;
     const n = unit(f.direction);
-    return n ? { point: [f.centroid[0], f.centroid[1], f.centroid[2]] as Vec3, normal: n } : null;
+    return n ? { point: [p[0], p[1], p[2]] as Vec3, normal: n } : null;
   };
   const cylOf = (fids: readonly number[]) => {
     const f = fids.map((id) => faceById.get(id)).find((x) => x?.kind === 'cylinder' && x.direction);
-    if (!f?.direction) return null;
+    const o = f?.origin ?? f?.centroid;
+    if (!f?.direction || !o) return null;
     const d = unit(f.direction);
-    const o = f.origin ?? f.centroid;
     return d ? { origin: [o[0], o[1], o[2]] as Vec3, dir: d } : null;
   };
 

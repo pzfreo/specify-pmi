@@ -141,6 +141,36 @@ fn each_sealed_void_is_an_info_fact_with_its_faces_and_size() {
     }
 }
 
+/// quiddity gives a void no volume (null) where its shell's mass is refused: it is stated all
+/// the same, without one.
+#[test]
+fn a_void_without_a_volume_is_still_stated() {
+    for sized in [true, false] {
+        let mut analysis = sealed_cavities();
+        for f in analysis["features"].as_array_mut().unwrap() {
+            if f["id"] == "interior_voids:6.7.8" {
+                f["record"]["estimated_volume"] = Value::Null;
+                if !sized {
+                    f["record"]["cylinder"] = Value::Null;
+                }
+            }
+        }
+        let review = api::review(&analysis, &Map::new()).unwrap();
+        let facts = void_facts(&review["problems"]);
+        assert_eq!(facts.len(), 4);
+        assert_eq!(facts[0]["faces"], json!(CAVITY_FACES[0]));
+        assert!(facts[0].get("estimated_volume").is_none(), "{}", facts[0]);
+        let what = if sized { " ⌀2.5 × 12 long" } else { "" };
+        assert_eq!(
+            facts[0]["message"],
+            format!(
+                "Closed internal cavity{what}: no opening to the outside; can't be drilled, \
+                 tapped or moulded as modelled."
+            )
+        );
+    }
+}
+
 #[test]
 fn serve_returns_the_same_void_facts() {
     let analysis = sealed_cavities();

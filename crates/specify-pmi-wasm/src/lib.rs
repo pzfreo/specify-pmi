@@ -78,7 +78,7 @@ export interface AnalysisFace {
   origin?: [number, number, number];
   radius?: number;
   contact?: unknown;
-  /** True for a face whose area and centroid cannot be computed; it is left out of features and PMI. */
+  /** True for a face whose area and centroid cannot be computed. Features on it are left out, unless it is flat and its holes overlap; PMI can be put on it only if it is flat. */
   unmeasured?: boolean;
 }
 export interface GeometryCarrierExemption {

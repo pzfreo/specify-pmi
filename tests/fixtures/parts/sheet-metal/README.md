@@ -4,6 +4,10 @@ Made for `tests/process.rs` with build123d (25 November 2026), by the script bel
 this repository's licence. `bent-bracket` is the only one Specify should suggest sheet metal for: the others are thin
 parts a machinist would make (a flat plate, an L with no bend radius, trays, a bracket-shaped block) and tubes (`split-ring` could be rolled sheet; it is not recognised).
 
+`five-flanges-overlapping-holes` is not from the script. It is quiddity's test fixture `sheet-metal/coaxial-flanges` with two
+round holes drilled through its base, 2 mm across and 2 mm apart, so that they overlap: the base has no area on either
+side (`tests/withheld_area.rs`). quiddity's own test (`src/features/overlap_publication.rs`) makes the same part. Specify should still suggest sheet metal.
+
 ```python
 from build123d import *
 import sys
