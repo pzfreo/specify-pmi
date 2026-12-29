@@ -23,15 +23,19 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
   `DiffOptions { scenes: true, ..Default::default() }`.
 - **quiddity and haecceity 0.7.6** (from 0.7.3).
   - **Some parts ask for their saved answers again, once.** quiddity finds more features, exact half
-    rounds above all, such as a pocket's rounded end. A part where it does reads as changed, so its
+    rounds above all, such as a pocket's rounded end. Such a part usually reads as changed, so its
     saved answers that write no PMI ("none" for a coating, a turned-down suggestion) are listed for
-    you to decide again. Of 169 test parts saved by 0.5.1, 22 do this; the other 147 reuse every
-    answer. No answer is lost, and every requirement in the files reads back as it was.
-  - **More files open.** Of 1,375 public test parts, 32 that 0.5.1 refused are now read, and none
-    that it read is refused.
-  - **Malformed B-spline knots are no longer read wrongly in silence.** The edge or face is listed as
-    unresolved. With such knots on a closed edge the whole file is refused, and the error names the
-    edge. None of the 1,375 parts is newly refused for this.
+    you to decide again. Of 169 test parts saved by 0.5.1, 22 do this; the other 147 open as they do
+    in 0.5.1. No answer is lost, and every requirement in the files reads back as it was.
+  - **More shapes open:** hollow solids whose voids are written as plain closed shells, and some
+    offset, parabolic, hyperbolic and revolved faces. No file of our 1,375 test parts that 0.5.1
+    read is refused.
+  - **Some spline faces have no area any more**, where it could not be computed safely. Such a face is
+    left out, with every feature on it, and a warning names it.
+  - **Malformed B-spline knots no longer crash Specify.** A part with such knots on a closed edge is
+    refused, and the error names the edge; so is one with a face that can't be measured for it. An
+    open edge with such knots is read as a straight line between its ends, and Specify does not say
+    so yet. None of our 1,375 test parts reads differently for this.
 
 ### WASM API
 
