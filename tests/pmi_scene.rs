@@ -1698,9 +1698,15 @@ fn diff_scenes_keep_editor_ids_and_old_ghost_links() {
         } else {
             old
         };
-        let report =
-            revision::diff_with_options(&old, &new, revision::DiffOptions { scenes: true })
-                .unwrap();
+        let report = revision::diff_with_options(
+            &old,
+            &new,
+            revision::DiffOptions {
+                scenes: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
         let scenes = report.pmi.scenes.as_ref().unwrap();
         for scene in [&scenes.old, &scenes.new] {
             validate(scene);
@@ -1822,8 +1828,15 @@ fn schema_two_before_floor_ownership_keeps_editor_ids_and_no_false_removal() {
     for prefix in ["thread", "position"] {
         assert!(ids.contains(&format!("{prefix}:{hole}")), "{ids:?}");
     }
-    let report =
-        revision::diff_with_options(&old, &old, revision::DiffOptions { scenes: true }).unwrap();
+    let report = revision::diff_with_options(
+        &old,
+        &old,
+        revision::DiffOptions {
+            scenes: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
     assert!(report.pmi.items.is_empty(), "{:?}", report.pmi.items);
     let scenes = report.pmi.scenes.unwrap();
     assert_eq!(editor_ids(&scenes.old), ids);

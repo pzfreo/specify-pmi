@@ -125,11 +125,13 @@ assembly from bytes too). The same file loaded from bytes and from a path is the
 the same binding and analysis. A `LoadedPart` recognises its features once, on first use: after
 `analyse(old)`, each `diff(old, new_i)` recognises only `new_i`.
 
-`diff(old, new, *, title, part, scenes, image_width=None)` returns
+`diff(old, new, *, title, part, scenes, image_width=None, face_map=False)` returns
 `{"report", "markdown"}`, from the two files' geometry and PMI only (no answers are taken); the report's `other_faces` and `unchanged_faces` cover face changes no
 feature explains (see [diff](diff.md)). With `image_width` (1 to 4096 pixels, the whole PNG's width) the result also has `"image"`:
 the Before and After PNG that `specify-pmi diff` writes as `model.png`, drawn from the same
-comparison, so loaded parts are not read or recognised again.
+comparison, so loaded parts are not read or recognised again. `face_map=True` adds where every old
+face went and the motion the parts were matched under: `face_map`, `new_faces` and `alignment`
+(see [diff](diff.md#checking-the-matching-against-your-own)).
 
 It is a PyO3 extension built with maturin (abi3, one wheel per platform for CPython 3.11 and
 later): `maturin build --release -m crates/specify-pmi-py/Cargo.toml`. `tests/python` is a

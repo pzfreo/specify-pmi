@@ -416,6 +416,25 @@ console.log('assembly diff: compared part by part');
     assert.equal(result.report.answers, undefined);
   }
 }
+// The face map and the alignment, asked for, as native; left out otherwise (#229).
+{
+  const paths = ['plate', 'plate_longer'].map(name => fileURLToPath(new URL(`tests/fixtures/face_map/${name}.step.gz`, root)));
+  const [old, next] = paths.map(path => gunzipSync(readFileSync(path)));
+  const asked = JSON.parse(diff('old.step', old, 'new.step', next, 'Plate', false, true)).report;
+  const native = spawnSync(executable, [], {
+    cwd: fileURLToPath(root), encoding: 'utf8', maxBuffer: 64 * 1024 * 1024,
+    input: JSON.stringify({ diff: paths, face_map: true }),
+  });
+  assert.equal(native.status, 0, native.error?.message ?? native.stderr);
+  const expected = JSON.parse(native.stdout).report;
+  delete expected.pmi.scenes;
+  compare(asked, expected);
+  assert.equal(Object.keys(asked.face_map).length, 8);
+  assert.equal(asked.alignment.unit, 'mm');
+  const { face_map, new_faces, alignment, ...rest } = asked;
+  assert.deepEqual(JSON.parse(diff('old.step', old, 'new.step', next, 'Plate')).report, rest);
+}
+console.log('face map: WASM as native, and left out unless asked for');
 console.log('spindle diff: the files\' PMI and full scene parity passed');
 
 // Explicit edits in the WASM session write only the dimensions named by their rows.

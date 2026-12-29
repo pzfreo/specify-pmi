@@ -174,7 +174,10 @@ fn optional_scenes_use_the_same_report_without_changing_defaults() {
         ("old.step", &old),
         ("new.step", &new),
         "Scenes",
-        revision::DiffOptions { scenes: true },
+        revision::DiffOptions {
+            scenes: true,
+            ..Default::default()
+        },
     )
     .unwrap();
     let scenes = included["report"]["pmi"]
@@ -193,7 +196,10 @@ fn spindle_diff_scenes_obey_the_editor_link_rule() {
         ("old.step", &old),
         ("new.step", &new),
         "Spindle",
-        revision::DiffOptions { scenes: true },
+        revision::DiffOptions {
+            scenes: true,
+            ..Default::default()
+        },
     )
     .unwrap();
     for side in ["old", "new"] {

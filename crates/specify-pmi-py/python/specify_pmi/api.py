@@ -195,6 +195,7 @@ def diff(
     part: int | None = None,
     scenes: bool = False,
     image_width: int | None = None,
+    face_map: bool = False,
 ) -> dict[str, Any]:
     """Compare revisions of a selected part: ``{report, markdown}``.
 
@@ -206,6 +207,9 @@ def diff(
     ``report["other_faces"]`` lists the face-level changes no entry of ``report["features"]``
     explains (a plane's ``offset`` along its ``normal``, a cylinder's ``radius`` and ``axis_move``,
     ``area``) and ``report["unchanged_faces"]`` counts the faces carried unchanged.
+    ``face_map=True`` adds ``report["face_map"]`` (every old face, by its id as a string: the new
+    face, None when gone, or a list of candidates), ``report["new_faces"]`` and
+    ``report["alignment"]`` (the motion old to new, in mm, or None).
     ``image_width`` (1 to 4096 pixels, the whole PNG's width) also draws the Before and After
     picture the command line writes as ``model.png`` (Before with changed, moved and gone faces and old changed or
     removed callouts red; After with changed faces orange, new green, gone translucent red) from
@@ -215,7 +219,7 @@ def diff(
     if image_width is not None and not 1 <= image_width <= 4096:
         raise ValueError(f"image_width must be 1 to 4096 pixels, not {image_width}")
     text, image = _native.diff(
-        _step(old), _step(new), title, part, scenes, image_width
+        _step(old), _step(new), title, part, scenes, image_width, face_map
     )
     result = json.loads(text)
     if image is not None:

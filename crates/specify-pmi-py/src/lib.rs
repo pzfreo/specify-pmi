@@ -215,7 +215,7 @@ fn mesh(
 /// `image_width` the Before and After picture of the change (a PNG of that width in pixels)
 /// drawn from the same comparison: `(json, png or None)`.
 #[pyfunction]
-#[pyo3(signature = (old, new, title="Revision", part=None, scenes=false, image_width=None))]
+#[pyo3(signature = (old, new, title="Revision", part=None, scenes=false, image_width=None, face_map=false))]
 #[allow(clippy::too_many_arguments)]
 fn diff<'py>(
     py: Python<'py>,
@@ -225,6 +225,7 @@ fn diff<'py>(
     part: Option<usize>,
     scenes: bool,
     image_width: Option<u32>,
+    face_map: bool,
 ) -> PyResult<(String, Option<Bound<'py, PyBytes>>)> {
     if let Some(width) = image_width
         && !(1..=specify_pmi::revision::MAX_PICTURE_WIDTH).contains(&width)
@@ -255,7 +256,7 @@ fn diff<'py>(
             let report = specify_pmi::revision::diff_with_options(
                 &old.loaded,
                 &new.loaded,
-                specify_pmi::revision::DiffOptions { scenes },
+                specify_pmi::revision::DiffOptions { scenes, face_map },
             )?;
             let png = image_width.map(|width| {
                 specify_pmi::revision::picture(&old.loaded, &new.loaded, &report, width)

@@ -18,7 +18,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 ("old.step", old.bytes()),
                 ("new.step", new.bytes()),
                 "Spindle",
-                specify_pmi::revision::DiffOptions { scenes: true },
+                specify_pmi::revision::DiffOptions {
+                    scenes: true,
+                    face_map: request["face_map"] == true,
+                },
             )?
         );
         return Ok(());

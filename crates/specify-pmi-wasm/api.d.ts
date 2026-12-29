@@ -33,7 +33,7 @@ export function acceptDefaults(analysis: string, answers: string): string;
 
 export function answerEdit(state: string, answers: string): string;
 
-export function diff(old_name: string, old: Uint8Array, new_name: string, _new: Uint8Array, title: string, scenes?: boolean | null): string;
+export function diff(old_name: string, old: Uint8Array, new_name: string, _new: Uint8Array, title: string, scenes?: boolean | null, face_map?: boolean | null): string;
 
 export function initSync(module: { module: SyncInitInput } | SyncInitInput): InitOutput;
 
@@ -75,6 +75,25 @@ export interface AnswerFileMetadata {
   unresolved?: Record<string, string>;
 }
 
+export interface DiffAlignment extends DiffMotion {
+  alternatives: DiffMotion[];
+  axis?: { point: [number, number, number]; direction: [number, number, number] };
+  more_alternatives?: true;
+  one_of_several: boolean;
+  unit: "mm";
+}
+
+export interface DiffMatching {
+  alignment: DiffAlignment | null;
+  face_map: Record<string, number | null | number[]>;
+  new_faces: number[];
+}
+
+export interface DiffMotion {
+  rotation: [[number, number, number], [number, number, number], [number, number, number]];
+  translation: [number, number, number];
+}
+
 export interface DiffPmi {
   answers_from: "given" | "stored" | "none";
   existing: unknown[];
@@ -103,7 +122,7 @@ export interface InitOutput {
   readonly __wbindgen_start: () => void;
   readonly acceptDefaults: (a: number, b: number, c: number, d: number) => [number, number, number, number];
   readonly answerEdit: (a: number, b: number, c: number, d: number) => [number, number, number, number];
-  readonly diff: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => [number, number, number, number];
+  readonly diff: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number) => [number, number, number, number];
   readonly editedfile_bytes: (a: number) => [number, number];
   readonly editedfile_json: (a: number) => [number, number];
   readonly intentengine_bom: (a: number, b: number) => [number, number, number, number];

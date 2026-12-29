@@ -1340,7 +1340,10 @@ impl Server {
             &read(&old)?,
             &read(&new)?,
             part,
-            revision::DiffOptions::default(),
+            revision::DiffOptions {
+                face_map: flag(args, "face_map")?,
+                ..Default::default()
+            },
         )?;
         let (kind, markdown) = match &compared {
             revision::Comparison::Part { revised, .. } => ("part", revised.markdown(&title, None)),
@@ -2359,7 +2362,8 @@ pub fn tools() -> Vec<Value> {
             "inputSchema": input(json!({
                 "old": {"type": "string", "description": "The STEP file as it was."},
                 "new": {"type": "string", "description": "The STEP file as it is now."},
-                "part": {"type": "integer", "minimum": 0, "description": "Compare one part of an assembly."}
+                "part": {"type": "integer", "minimum": 0, "description": "Compare one part of an assembly."},
+                "face_map": {"type": "boolean", "description": "Add to the report (in an assembly, to each part's) face_map (every old face: its new face, null when gone, or a list of candidates), new_faces, and alignment (the motion old to new, in mm, and whether others fit as well). One entry per face: large on a large part."}
             }), &["old", "new"]),
             "outputSchema": output(json!({
                 "kind": {"type": "string", "enum": ["part", "assembly"]},

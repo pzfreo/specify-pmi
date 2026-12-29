@@ -11,7 +11,7 @@
 //!                    apply an edit list in place, all or nothing (writer/apply.rs)
 //! specify-pmi write STEP EDITS.json --check
 //!                    validate an edit list against the file (edits.rs); writes nothing
-//! specify-pmi diff OLD NEW -o DIR [--part K] [--title TITLE] [--viewer URL] [--pmi-scenes]
+//! specify-pmi diff OLD NEW -o DIR [--part K] [--title TITLE] [--viewer URL] [--pmi-scenes] [--face-map]
 //!                    what changed between two revisions of a part and the requirements
 //!                    their PMI states (revision.rs), or of an assembly, part by part
 //!                    (revision/assembly.rs)
@@ -196,6 +196,10 @@ wasm-pack pkg/; a build made without the app needs SPECIFY_APP_DIR. See docs/mcp
         /// include the compared PMI scenes in report.json
         #[arg(long)]
         pmi_scenes: bool,
+        /// include face_map, new_faces and alignment in report.json: where every old face went
+        /// and the motion the parts were matched under
+        #[arg(long)]
+        face_map: bool,
     },
     /// carry an older revision's requirements onto a new revision of the geometry
     #[command(long_about = "\
@@ -472,6 +476,7 @@ fn run(cmd: Cmd, out: &mut impl Write) -> Result<(), Exit> {
             title,
             viewer,
             pmi_scenes,
+            face_map,
         } => diff(
             &old,
             &new,
@@ -481,6 +486,7 @@ fn run(cmd: Cmd, out: &mut impl Write) -> Result<(), Exit> {
                 title,
                 viewer,
                 scenes: pmi_scenes,
+                face_map,
             },
             out,
         ),
@@ -766,6 +772,7 @@ struct Compared {
     title: Option<String>,
     viewer: Option<String>,
     scenes: bool,
+    face_map: bool,
 }
 
 /// `diff`: what changed from OLD to NEW, read from the two files' geometry and PMI only, and
@@ -793,6 +800,7 @@ fn diff(old: &Path, new: &Path, args: &Compared, out: &mut impl Write) -> Result
         part,
         crate::revision::DiffOptions {
             scenes: args.scenes,
+            face_map: args.face_map,
         },
     )
     .map_err(refused)?;

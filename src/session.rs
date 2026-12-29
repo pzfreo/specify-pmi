@@ -457,7 +457,10 @@ impl Session {
             part,
             // With the PMI scenes, as WASM `diff(..., scenes: true)`: the page draws PMI
             // changes from them without comparing again.
-            crate::revision::DiffOptions { scenes: true },
+            crate::revision::DiffOptions {
+                scenes: true,
+                ..Default::default()
+            },
         )?;
         session.compared = Some(compared.diff_json(&session.file.name));
         session.old = Some(old);
