@@ -74,8 +74,7 @@ the report and compare the two (#229). The report then has three more members:
   "rotation": [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
   "translation": [-3, 0, 0],
   "one_of_several": true,
-  "alternatives": [{"rotation": [[-1, 0, 0], [0, -1, 0], [0, 0, 1]], "translation": [3, 0, 0]}],
-  "alternatives_complete": false
+  "alternatives": [{"rotation": [[-1, 0, 0], [0, -1, 0], [0, 0, 1]], "translation": [3, 0, 0]}]
 }
 ```
 
@@ -92,18 +91,22 @@ the report and compare the two (#229). The report then has three more members:
     millimetres per unit (25.4 for inches): `new = (rotation × (old × mm_old) + translation) / mm_new`.
     Between two inch files the translation in inches is `translation / 25.4`.
   - **Frame:** each part's own. Where an assembly places the part is not in it.
-  - **`one_of_several`** says other motions fit as well, as on a symmetric part. The one taken is
-    the one nearest the file's frame, and **`face_map` follows it**: a plate with two like holes, turned
-    180° and saved, has each hole matched to the one now in its place, so the two are swapped. Another
-    program that follows the turn is not wrong; the turn is among the `alternatives`.
-  - **`alternatives`** are the others, each a whole motion old to new like the one taken
-    (`frame_tie`'s `alternative` is the turn relative to the one taken).
-  - **`alternatives_complete`** is `true` only when no motion but those listed can fit as well. It
-    is `false` when the list was cut (at most 24 are listed), when a turn is free, and when faces of
-    both parts changed: a plate made longer fits as well with either end kept, and such a shift
-    is not listed even where `one_of_several` is `false`. On a body of revolution **`axis`**
-    (`{point, direction}`, on the new part, in mm) is the line any turn about which fits as well;
-    that alone gives no `frame_tie`, since it moves no face.
+  - **`one_of_several`** says that quiddity found other motions that fit as well, as on a symmetric
+    part. The one taken is the one nearest the file's frame, and **`face_map` follows it**: a plate
+    with two like holes, turned 180° and saved, has each hole matched to the one now in its place, so
+    the two are swapped. Another program that follows the turn is not wrong.
+  - **`alternatives`** are the others found, each a whole motion old to new like the one taken
+    (`frame_tie`'s `alternative` is the turn relative to the one taken). **Don't take the list for
+    every motion that fits.** A plain hexagonal prism fits twelve ways and three others are listed; a
+    plate made longer fits as well with either end kept, and only turned versions of the second are
+    listed. Nor does `one_of_several` `false` prove that no other fits. To accept a motion that is not
+    listed, check it against the faces.
+  - **`more_alternatives`** is `true` when more are certain to fit than are listed: at most 24 are
+    listed, and a free turn stands for any number of them. It is left out otherwise.
+  - **`axis`** (`{point, direction}`, on the new part, in mm) is there when both parts are bodies of
+    revolution: any turn about that line fits as well, and moves no face. `frame_tie` is never given
+    for such a part, even when it also fits turned end for end, which does swap faces; that turn is
+    in `alternatives`.
 
 Ask with `--face-map` on the command line, `diff(..., face_map=True)` in Python,
 `DiffOptions { face_map: true, ..Default::default() }` in Rust, a last argument `true` to WASM's

@@ -73,8 +73,8 @@ fn pair(old: &str, new: &str) -> Pair {
         .filter(|f| !named.contains(f))
         .collect();
     assert_eq!(m.new_faces, rest);
-    // The tie in words and the tie in numbers say the same. A turned part's free turn is no tie
-    // in words: there `axis` says it.
+    // The tie in words and the tie in numbers say the same, but for a body of revolution, which has
+    // `axis` and no tie in words.
     match &m.alignment {
         None => assert!(p.revised.frame_tie.is_none()),
         Some(a) => {
@@ -84,7 +84,7 @@ fn pair(old: &str, new: &str) -> Pair {
                 a.one_of_several && a.axis.is_none()
             );
             if !a.one_of_several {
-                assert!(a.alternatives.is_empty() && a.axis.is_none());
+                assert!(a.alternatives.is_empty() && !a.more_alternatives && a.axis.is_none());
             }
             for motion in a.alternatives.iter().chain([&a.motion]) {
                 proper(motion);
@@ -162,8 +162,7 @@ fn a_renumbered_hole_is_followed_and_the_added_one_is_new() {
     assert_eq!(p.target(7), 8);
     assert_eq!(p.matching().new_faces, [7]);
     let a = p.matching().alignment.as_ref().unwrap();
-    // Every old face is still there, so no other motion can fit as well.
-    assert!(!a.one_of_several && a.alternatives_complete);
+    assert!(!a.one_of_several);
     let (old, new) = (faces(&p.old), faces(&p.new));
     common::assert_near(old[7].centroid, new[8].centroid);
 }
@@ -176,17 +175,8 @@ fn a_plate_made_longer_maps_every_face_and_lists_the_other_motions() {
         a.motion,
         json!({"rotation": [[1, 0, 0], [0, 1, 0], [0, 0, 1]], "translation": [-3, 0, 0]}),
     );
-    // The other end kept instead (+3, unturned) fits as well and is not among the others, so the
-    // list does not say it is whole.
-    let other_end = Motion {
-        rotation: a.motion.rotation,
-        translation: [3.0, 0.0, 0.0],
-    };
-    assert!(a.one_of_several && a.alternatives.len() > 1);
-    assert_eq!(
-        a.alternatives_complete,
-        a.alternatives.iter().any(|m| same(m, &other_end))
-    );
+    assert!(a.one_of_several && !a.more_alternatives);
+    assert_eq!(a.alternatives.len(), 6);
     // Under the motion taken, the hole at −10 and the −X end stay, the other hole and end are
     // 6 mm further out, and the four long faces, whose centres follow the length, 3 mm.
     let (was, moved) = (faces(&p.old), moves(&p, &a.motion));
@@ -224,7 +214,7 @@ fn a_symmetric_plate_turned_keeps_the_file_s_frame_and_lists_the_turn() {
         rotation: [[-1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, 1.0]],
         translation: [0.0; 3],
     };
-    assert!(a.one_of_several && a.alternatives_complete);
+    assert!(a.one_of_several && !a.more_alternatives);
     assert!(a.alternatives.iter().any(|m| same(m, &turn)));
     assert_eq!(a.alternatives.len(), 3);
 }
@@ -253,14 +243,15 @@ fn a_mirrored_part_is_never_matched_by_a_reflection() {
     let p = pair("face_map/keyed", "face_map/keyed_mirrored");
     common::assert_near(p.motion().rotation, [[-1, 0, 0], [0, 1, 0], [0, 0, -1]]);
     lands(&p, &p.motion());
-    // With a blind hole no turn does (`pair` checks that whatever is reported is proper).
+    // With a blind hole no turn does (`pair` checks that whatever is reported is proper): the hole
+    // is not where any motion reported puts it.
     let p = pair("face_map/handed", "face_map/handed_mirrored");
-    assert!(
-        !p.matching()
-            .alignment
-            .as_ref()
-            .is_some_and(|a| a.alternatives_complete)
-    );
+    let blind = hole(&p.old, 8.0, -4.0);
+    if let Some(a) = &p.matching().alignment {
+        for m in a.alternatives.iter().chain([&a.motion]) {
+            assert!(!on_a_face(&p, m, blind));
+        }
+    }
 }
 
 #[test]
@@ -274,45 +265,86 @@ fn no_alignment_is_null_never_the_identity() {
     assert_eq!(report["new_faces"], json!([0, 1, 2, 3, 4, 5]));
 }
 
+/// Whether *motion* puts old face *i* on some new face: its kind, its area and its centre.
+fn on_a_face(p: &Pair, motion: &Motion, i: usize) -> bool {
+    let was = &faces(&p.old)[i];
+    let at = put(motion, was.centroid.unwrap());
+    faces(&p.new).iter().any(|now| {
+        let c = now.centroid.unwrap();
+        now.kind == was.kind
+            && (now.area.unwrap() - was.area.unwrap()).abs() < 1e-6
+            && (0..3).all(|k| (c[k] - at[k]).abs() < 1e-6)
+    })
+}
+
 #[test]
-fn a_list_that_cannot_hold_every_motion_says_so() {
+fn every_alternative_is_a_whole_motion_that_fits() {
+    // A square block turned 90° and moved fits eight ways. Each one listed puts every old face on
+    // a new one by itself, not after the motion taken.
+    let p = pair("face_map/square", "face_map/square_moved");
+    let a = p.matching().alignment.as_ref().unwrap();
+    lands(&p, &a.motion);
+    assert!(a.one_of_several && !a.more_alternatives);
+    assert_eq!(a.alternatives.len(), 7);
+    for (n, m) in a.alternatives.iter().enumerate() {
+        for i in 0..p.old.part.faces.len() {
+            assert!(on_a_face(&p, m, i), "alternative {n}, old face {i}");
+        }
+        assert!(!a.alternatives[..n].iter().any(|o| same(o, m)));
+    }
+}
+
+#[test]
+fn a_list_known_to_lack_motions_says_so() {
+    let fields = |p: &Pair| serde_json::to_value(p.matching()).unwrap()["alignment"].clone();
     // 30 turns fit the ring: the one taken and 29 others, of which quiddity lists 24.
     let p = pair("face_map/ring", "face_map/ring");
     let a = p.matching().alignment.as_ref().unwrap();
-    assert!(a.one_of_several && !a.alternatives_complete);
+    assert!(a.one_of_several && a.more_alternatives);
     assert_eq!(a.alternatives.len(), 24);
-    // Six turns fit this one, all listed, and so do six turned over, which are not.
-    let p = pair("face_map/ring_of_six", "face_map/ring_of_six");
-    let a = p.matching().alignment.as_ref().unwrap();
-    assert!(a.one_of_several && !a.alternatives_complete);
-    // A square block fits eight ways: seven others, all listed.
-    let p = pair("face_map/square", "face_map/square");
-    let a = p.matching().alignment.as_ref().unwrap();
-    assert!(a.one_of_several && a.alternatives_complete);
-    assert_eq!(a.alternatives.len(), 7);
+    assert_eq!(fields(&p)["more_alternatives"], true);
     // Any turn about its axis fits the shaft.
     let p = pair("face_map/shaft", "face_map/shaft");
     let a = p.matching().alignment.as_ref().unwrap();
-    assert!(a.one_of_several && !a.alternatives_complete);
+    assert!(a.one_of_several && a.more_alternatives);
     let axis = a.axis.unwrap();
     common::assert_near(
         [axis.point[0], axis.point[1], axis.direction[2].abs()],
         [0, 0, 1],
     );
+    // Not known to lack any: the member is left out, as it is no promise.
+    let p = pair("face_map/plate", "face_map/plate_longer");
+    assert!(fields(&p).get("more_alternatives").is_none());
 }
 
 #[test]
-fn candidates_are_a_list_in_json() {
-    let p = pair("revisions/plate_split.old", "revisions/plate_split.new");
-    let report = serde_json::to_value(&p.revised).unwrap();
-    for (old, target) in &p.matching().face_map {
-        let json = &report["face_map"][old.to_string()];
-        match target {
-            FaceTarget::Face(face) => assert_eq!(json, &json!(face)),
-            FaceTarget::Gone => assert!(json.is_null()),
-            FaceTarget::Candidates(faces) => assert_eq!(json, &json!(faces)),
-        }
+fn a_pin_turned_over_lists_the_turn_that_swaps_its_ends() {
+    // `frame_tie` leaves bodies of revolution out; the numbers do not.
+    let p = pair("face_map/pin", "face_map/pin_over");
+    let a = p.matching().alignment.as_ref().unwrap();
+    lands(&p, &a.motion);
+    assert!(a.one_of_several && a.more_alternatives && a.axis.is_some());
+    assert!(p.revised.frame_tie.is_none());
+    let over = |m: &Motion| m.rotation[2][2] * a.motion.rotation[2][2] < 0.0;
+    assert!(a.alternatives.iter().any(over));
+    for m in &a.alternatives {
+        assert!((0..p.old.part.faces.len()).all(|i| on_a_face(&p, m, i)));
     }
+}
+
+#[test]
+fn a_face_that_could_be_several_has_a_list() {
+    // One hole at the centre, then two alike, 10 mm to either side: it could be either.
+    let p = pair("face_map/plate_one", "face_map/plate");
+    let was = hole(&p.old, 0.0, 0.0);
+    let mut two = [hole(&p.new, -10.0, 0.0), hole(&p.new, 10.0, 0.0)];
+    two.sort_unstable();
+    let report = serde_json::to_value(&p.revised).unwrap();
+    assert_eq!(report["face_map"][was.to_string()], json!(two));
+    assert_eq!(report["new_faces"], json!([]));
+    // A list stays one with a single entry.
+    let one = serde_json::to_value(FaceTarget::Candidates(vec![4])).unwrap();
+    assert_eq!(one, json!([4]));
 }
 
 /// The report with the three members taken out, which must be there.

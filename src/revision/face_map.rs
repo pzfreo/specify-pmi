@@ -50,14 +50,16 @@ pub struct Alignment {
     pub unit: &'static str,
     #[serde(flatten)]
     pub motion: Motion,
-    /// Another motion fits as well as the one taken, which is the one nearest the identity.
+    /// quiddity found another motion that fits as well as the one taken, which is the one nearest
+    /// the identity.
     pub one_of_several: bool,
-    /// The others, each a whole motion old to new like the one taken, not relative to it.
+    /// Those others, each a whole motion old to new like the one taken, not relative to it.
     pub alternatives: Vec<Motion>,
-    /// Whether `alternatives` is known to hold every other motion that fits. False when it was cut
-    /// at [`qc::MAX_ALTERNATIVES`], when a turn is free, and when faces of both parts changed, so
-    /// that it can't be told.
-    pub alternatives_complete: bool,
+    /// More motions fit than `alternatives` lists, for certain: it was cut at
+    /// [`qc::MAX_ALTERNATIVES`], or a turn is free. In the JSON only when true: without it the list
+    /// can still lack some, as it holds those quiddity found.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub more_alternatives: bool,
     /// Both parts are bodies of revolution: any turn about this line of the new part fits as well.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub axis: Option<Axis>,
@@ -71,7 +73,7 @@ pub struct Axis {
 }
 
 impl Matching {
-    pub(super) fn of(corr: &Correspondence, new: &qc::Fingerprints) -> Matching {
+    pub(super) fn of(corr: &Correspondence) -> Matching {
         Matching {
             face_map: corr
                 .faces
@@ -86,15 +88,14 @@ impl Matching {
                 })
                 .collect(),
             new_faces: corr.new_faces.clone(),
-            alignment: corr.alignment.found.then(|| Alignment::of(corr, new)),
+            alignment: corr.alignment.found.then(|| Alignment::of(&corr.alignment)),
         }
     }
 }
 
 impl Alignment {
-    fn of(corr: &Correspondence, new: &qc::Fingerprints) -> Alignment {
-        let a = &corr.alignment;
-
+    fn of(a: &qc::Alignment) -> Alignment {
+        let listed = a.alternative_motions.len();
         Alignment {
             unit: "mm",
             motion: Motion {
@@ -110,77 +111,13 @@ impl Alignment {
                     translation: m.t,
                 })
                 .collect(),
-            alternatives_complete: complete(corr, new),
+            more_alternatives: match a.fold {
+                Some(turns) => listed + 1 < turns,
+                None => {
+                    a.axisymmetric || a.symmetric && (listed == 0 || listed >= qc::MAX_ALTERNATIVES)
+                }
+            },
             axis: a.axis.map(|[point, direction]| Axis { point, direction }),
         }
     }
-}
-
-/// Whether no motion but those listed can fit as well. quiddity does not say, so this is true only
-/// where it can be told:
-/// - every face of one of the two parts kept its surface. Otherwise other faces can agree on
-///   another shift just as well (a plate made longer at either end), which quiddity does not list;
-/// - with others listed, the turn is fixed, neither by repeats about an axis (`fold`, whose
-///   end-for-end flips are not listed) nor left free, and the list was not cut;
-/// - one motion after another gives a third of them, as a part's symmetries do: the search
-///   samples a large part, and a list that lacks one fails this.
-fn complete(corr: &Correspondence, new: &qc::Fingerprints) -> bool {
-    let a = &corr.alignment;
-    let kept: Vec<[f64; 3]> = corr
-        .faces
-        .iter()
-        .filter(|e| e.class == Class::Carried || e.trimmed)
-        .filter_map(|e| Some(new.faces.get(e.new?)?.axis.unwrap_or_default()))
-        .collect();
-    if kept.len() < corr.faces.len() && kept.len() < new.faces.len() {
-        return false;
-    }
-    if !a.symmetric {
-        return true;
-    }
-    let dot = |a: [f64; 3], b: [f64; 3]| (0..3).map(|i| a[i] * b[i]).sum::<f64>();
-    // Two directions (planes' normals, cylinders' axes) that are not parallel leave no turn free.
-    let first = kept.iter().find(|d| dot(**d, **d) > 0.5);
-    let turn_fixed = first.is_some_and(|f| {
-        kept.iter()
-            .any(|d| dot(*d, *d) > 0.5 && dot(*f, *d).abs() < 0.99)
-    });
-    let listed = &a.alternative_motions;
-    if a.fold.is_some()
-        || a.axisymmetric
-        || !turn_fixed
-        || !(1..qc::MAX_ALTERNATIVES).contains(&listed.len())
-    {
-        return false;
-    }
-    // Each motion after the one taken undone: the symmetries of the new part.
-    let mut symmetries = vec![Motion {
-        rotation: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
-        translation: [0.0; 3],
-    }];
-    symmetries.extend(listed.iter().map(|m| {
-        let rotation = [0, 1, 2].map(|i| [0, 1, 2].map(|j| dot(m.r[i], a.rotation[j])));
-        Motion {
-            rotation,
-            translation: [0, 1, 2].map(|i| m.t[i] - dot(rotation[i], a.translation)),
-        }
-    }));
-    symmetries.iter().all(|x| {
-        symmetries.iter().all(|y| {
-            let turned = y.rotation;
-            let rotation = [0, 1, 2]
-                .map(|i| [0, 1, 2].map(|j| (0..3).map(|k| x.rotation[i][k] * turned[k][j]).sum()));
-            let translation =
-                [0, 1, 2].map(|i| dot(x.rotation[i], y.translation) + x.translation[i]);
-            symmetries.iter().any(|z| {
-                (0..3).all(|i| {
-                    (z.translation[i] - translation[i]).abs() < 0.01 * new.scale
-                        && (0..3).all(|j| {
-                            let got: f64 = rotation[i][j];
-                            (z.rotation[i][j] - got).abs() < 0.01
-                        })
-                })
-            })
-        })
-    })
 }

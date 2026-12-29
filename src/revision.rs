@@ -1823,9 +1823,7 @@ pub fn diff_with_options(
             new: new_size,
         },
         frame_tie: None,
-        matching: options
-            .face_map
-            .then(|| Matching::of(&corr, &new_q.fingerprints)),
+        matching: options.face_map.then(|| Matching::of(&corr)),
         new_unstated,
         faces: face_class,
         gone,

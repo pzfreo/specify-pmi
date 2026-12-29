@@ -181,7 +181,8 @@ export interface DiffAlignment extends DiffMotion {
   one_of_several: boolean;
   /** Each a whole motion old to new, not relative to the one taken. */
   alternatives: DiffMotion[];
-  alternatives_complete: boolean;
+  /** True when more fit than are listed; without it the list can still lack some. */
+  more_alternatives?: true;
   /** Bodies of revolution: any turn about this line of the new part fits as well. */
   axis?: { point: [number, number, number]; direction: [number, number, number] };
 }

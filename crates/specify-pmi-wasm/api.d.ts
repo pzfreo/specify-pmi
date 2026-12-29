@@ -77,8 +77,8 @@ export interface AnswerFileMetadata {
 
 export interface DiffAlignment extends DiffMotion {
   alternatives: DiffMotion[];
-  alternatives_complete: boolean;
   axis?: { point: [number, number, number]; direction: [number, number, number] };
+  more_alternatives?: true;
   one_of_several: boolean;
   unit: "mm";
 }
