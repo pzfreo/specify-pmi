@@ -1,7 +1,7 @@
 # Comparing revisions: `specify-pmi diff`
 
 ```bash
-specify-pmi diff old.step new.step [--title TITLE] [--part N] [--pmi-scenes] [--viewer URL] -o DIR
+specify-pmi diff old.step new.step [--title TITLE] [--part N] [--pmi-scenes] [--face-map] [--viewer URL] -o DIR
 ```
 
 `diff` compares two revisions of a part, or of an assembly part by part (see
@@ -60,6 +60,56 @@ by the motion nearest the file's frame (turned 90° about Z); …" when the part
 none), the other in words (`null` when no turn names it: "another rigid motion") and the sentence. The verdict is unchanged by it: a tie alone is
 `ok`. A turned part's free turn about its own axis is no tie and is not reported. Features that
 remain alike after the motion is chosen are still `ambiguous`, as above.
+
+## Checking the matching against your own
+
+A program that follows faces from one revision to the next itself can ask for the matching behind
+the report and compare the two (#229). The report then has three more members:
+
+```json
+"face_map": {"0": 0, "1": [1, 3], "7": null},
+"new_faces": [7, 12],
+"alignment": {
+  "unit": "mm",
+  "rotation": [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
+  "translation": [-3, 0, 0],
+  "one_of_several": true,
+  "alternatives": [{"rotation": [[-1, 0, 0], [0, -1, 0], [0, 0, 1]], "translation": [3, 0, 0]}],
+  "alternatives_complete": false
+}
+```
+
+- **`face_map`** has every face of the old part, those of no feature included: the new face it
+  was matched to, unchanged or changed; `null` when it is gone; or a list of the new faces it could
+  be when that can't be told (a list even when it has one entry).
+- **`new_faces`** are the new part's other faces: the ones `face_map` names nowhere, neither as a
+  match nor as a candidate.
+- **`alignment`** is the motion the parts were matched under, `new = rotation × old + translation`,
+  the rotation by rows. It is always a turn and a move, never a reflection. It is `null` when
+  no motion was found; the faces were then matched without one.
+  - **Units:** millimetres, whatever units the files are in, because the two files can have
+    different ones. To take a point from the old file's units to the new file's, with each file's
+    millimetres per unit (25.4 for inches): `new = (rotation × (old × mm_old) + translation) / mm_new`.
+    Between two inch files the translation in inches is `translation / 25.4`.
+  - **Frame:** each part's own. Where an assembly places the part is not in it.
+  - **`one_of_several`** says other motions fit as well, as on a symmetric part. The one taken is
+    the one nearest the file's frame, and **`face_map` follows it**: a plate with two like holes, turned
+    180° and saved, has each hole matched to the one now in its place, so the two are swapped. Another
+    program that follows the turn is not wrong; the turn is among the `alternatives`.
+  - **`alternatives`** are the others, each a whole motion old to new like the one taken
+    (`frame_tie`'s `alternative` is the turn relative to the one taken).
+  - **`alternatives_complete`** is `true` only when no motion but those listed can fit as well. It
+    is `false` when the list was cut (at most 24 are listed), when a turn is free, and when faces of
+    both parts changed: a plate made longer fits as well with either end kept, and such a shift
+    is not listed even where `one_of_several` is `false`. On a body of revolution **`axis`**
+    (`{point, direction}`, on the new part, in mm) is the line any turn about which fits as well;
+    that alone gives no `frame_tie`, since it moves no face.
+
+Ask with `--face-map` on the command line, `diff(..., face_map=True)` in Python,
+`DiffOptions { face_map: true, ..Default::default() }` in Rust, a last argument `true` to WASM's
+`diff`, or `"face_map": true` in the MCP `diff` tool. In an assembly each part in both files has
+its own, in its own `report`. They are left out unless asked for, because there is an entry for
+each face, and the rest of the report is the same either way.
 
 ## What the report says
 
@@ -255,7 +305,7 @@ Datum-system references do not add the datum's faces to the controlled feature.
 
 Opt in to `report.pmi.scenes: {"old": PmiScene, "new": PmiScene}` using:
 
-- Rust: `revision::diff_with_options(old, new, DiffOptions { scenes: true })`
+- Rust: `revision::diff_with_options(old, new, DiffOptions { scenes: true, ..Default::default() })`
   (also `revision::assembly::diff_with_options`). `revision::diff` keeps its default.
 - CLI: `specify-pmi diff old.step new.step -o result --pmi-scenes`.
 - WASM: `diff(oldName, oldBytes, newName, newBytes, title, true)`.

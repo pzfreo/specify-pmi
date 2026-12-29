@@ -68,7 +68,10 @@ fn same_as_the_browser(case: &str, old_name: &str, new_name: &str) {
         ("old.step", &old),
         ("new.step", &new),
         "new.step",
-        specify_pmi::revision::DiffOptions { scenes: true },
+        specify_pmi::revision::DiffOptions {
+            scenes: true,
+            ..Default::default()
+        },
     )
     .unwrap();
     assert_eq!(served_diff, browser, "{case}");

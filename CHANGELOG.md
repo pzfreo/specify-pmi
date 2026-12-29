@@ -6,12 +6,31 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 
 ## Unreleased
 
+### Added
+
+- **A diff can say where every face went, and how the parts were lined up (#229).** Ask for it and
+  the report gains `face_map` (each old face's new face, `null` when it is gone, or the candidates),
+  `new_faces`, and `alignment`: the motion from old to new in millimetres, whether others fit as
+  well, and those others. `--face-map` on the command line, `face_map=True` in Python,
+  `DiffOptions::face_map` in Rust, a last argument to WASM's `diff`, `face_map` in the MCP tool. A
+  report that is not asked for them is unchanged. See
+  [docs/diff.md](docs/diff.md#checking-the-matching-against-your-own).
+
 ### Changed
 
+- **Rust: `revision::DiffOptions` has a new field, `face_map`.** Code that writes every field out,
+  such as `DiffOptions { scenes: true }`, no longer compiles: write
+  `DiffOptions { scenes: true, ..Default::default() }`.
 - **quiddity and haecceity 0.7.4.** It finds more features, exact half rounds above all, such as a
   pocket's rounded end. Where it does, a part saved by an earlier Specify reads as changed once: its
   saved answers that write no PMI, such as "none" for a coating, are listed for you to decide again,
   and none is lost. The requirements in the file stay as they are.
+
+### WASM API
+
+- **`diff` takes a last optional argument, `face_map`**, and the types `DiffMatching`,
+  `DiffAlignment` and `DiffMotion` describe what it adds to a part's report (#229). Existing calls
+  are unchanged.
 
 ### Fixed
 

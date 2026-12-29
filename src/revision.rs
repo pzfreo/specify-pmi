@@ -25,7 +25,9 @@ use crate::part::LoadedPart;
 use haecceity::Part;
 
 pub mod assembly;
+mod face_map;
 mod pmi;
+pub use face_map::{Alignment, Axis, FaceTarget, Matching, Motion};
 pub(crate) use pmi::FaceChanged;
 
 mod pmi_picture;
@@ -70,6 +72,9 @@ pub struct Revised {
     /// symmetric part): the tie is broken by the file's frame, and the report says so.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub frame_tie: Option<FrameTie>,
+    /// `face_map`, `new_faces` and `alignment`, only when asked for ([`DiffOptions::face_map`]).
+    #[serde(flatten, skip_serializing_if = "Option::is_none")]
+    pub matching: Option<Matching>,
     /// Information only: the features new in this revision (no counterpart in the old part) that
     /// have neither PMI nor a stored decision. It never changes the verdict or `check`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -283,6 +288,8 @@ pub struct PmiScenes {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct DiffOptions {
     pub scenes: bool,
+    /// Where every old face went and the motion taken ([`Revised::matching`]).
+    pub face_map: bool,
 }
 
 /// Mesh face anchors, in the same form as scene links.
@@ -1816,6 +1823,9 @@ pub fn diff_with_options(
             new: new_size,
         },
         frame_tie: None,
+        matching: options
+            .face_map
+            .then(|| Matching::of(&corr, &new_q.fingerprints)),
         new_unstated,
         faces: face_class,
         gone,

@@ -93,8 +93,15 @@ fn a_moved_holes_general_location_changes_without_a_stored_location_answer() {
         write(&before, &accepted(&before)),
         write(&after, &accepted(&after)),
     );
-    let report =
-        revision::diff_with_options(&old, &new, revision::DiffOptions { scenes: true }).unwrap();
+    let report = revision::diff_with_options(
+        &old,
+        &new,
+        revision::DiffOptions {
+            scenes: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
     let changes: Vec<_> = report
         .pmi
         .items
@@ -732,8 +739,15 @@ fn compared_scenes_are_opt_in_and_are_each_file_s_own_pmi() {
     );
     let new = load("revisions/hole_moved.new.step.gz");
     let default = revision::diff(&old, &new).unwrap();
-    let included =
-        revision::diff_with_options(&old, &new, revision::DiffOptions { scenes: true }).unwrap();
+    let included = revision::diff_with_options(
+        &old,
+        &new,
+        revision::DiffOptions {
+            scenes: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
     let mut value = serde_json::to_value(&included).unwrap();
     value["pmi"].as_object_mut().unwrap().remove("scenes");
     assert_eq!(
@@ -760,8 +774,15 @@ fn compared_scenes_are_opt_in_and_are_each_file_s_own_pmi() {
     assert!(notes(&scenes.new).is_empty());
     // A written destination's scene is its own PMI.
     let stored = write(&new, &answers(json!({"part.notes":["Keep clean"]})));
-    let included =
-        revision::diff_with_options(&old, &stored, revision::DiffOptions { scenes: true }).unwrap();
+    let included = revision::diff_with_options(
+        &old,
+        &stored,
+        revision::DiffOptions {
+            scenes: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
     let scenes = included.pmi.scenes.unwrap();
     assert_eq!(notes(&scenes.new), ["Keep clean"]);
     assert_eq!(notes(&scenes.old), ["Keep dry"]);
@@ -783,8 +804,15 @@ fn semantic_only_attributes_have_both_sides_mesh_face_anchors() {
     };
     let old = foreign_model(&bare, model("CMM"));
     let new = foreign_model(&bare, model("gauge"));
-    let report =
-        revision::diff_with_options(&old, &new, revision::DiffOptions { scenes: true }).unwrap();
+    let report = revision::diff_with_options(
+        &old,
+        &new,
+        revision::DiffOptions {
+            scenes: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
     let change = report
         .pmi
         .items
@@ -1017,8 +1045,15 @@ fn gramil_end_chamfer_does_not_swap_fresh_dimensions() {
     // Each revision written with its own defaults, numbered independently.
     let old = with_defaults(&load("revisions/gramil_shaft.old.step.gz"));
     let new = with_defaults(&load("revisions/gramil_shaft.new.step.gz"));
-    let report =
-        revision::diff_with_options(&old, &new, revision::DiffOptions { scenes: true }).unwrap();
+    let report = revision::diff_with_options(
+        &old,
+        &new,
+        revision::DiffOptions {
+            scenes: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
     // No dimension is paired with another of a different value.
     assert!(
         !report
@@ -1114,9 +1149,15 @@ fn fresh_revision_fixture_pairs_never_cross_requirement_types() {
         // paired by faces and kind (ADR P11).
         let old = with_defaults(&load(&format!("revisions/{case}.old.step.gz")));
         let new = with_defaults(&load(&format!("revisions/{case}.new.step.gz")));
-        let report =
-            revision::diff_with_options(&old, &new, revision::DiffOptions { scenes: true })
-                .unwrap();
+        let report = revision::diff_with_options(
+            &old,
+            &new,
+            revision::DiffOptions {
+                scenes: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
         let counts = ["changed", "renumbered", "added", "removed"]
             .map(|class| report.pmi.items.iter().filter(|i| i.class == class).count());
         assert_eq!(counts, expected, "{case}: {:?}", report.pmi.items);
@@ -1531,7 +1572,10 @@ fn the_report_is_the_same_whatever_answers_the_files_store() {
         ),
     ];
     for (old, new) in pairs {
-        let options = revision::DiffOptions { scenes: true };
+        let options = revision::DiffOptions {
+            scenes: true,
+            ..Default::default()
+        };
         let stored = revision::diff_with_options(&old, &new, options).unwrap();
         let (old_bare, new_bare) = (without_stored_answers(&old), without_stored_answers(&new));
         let stripped = revision::diff_with_options(&old_bare, &new_bare, options).unwrap();

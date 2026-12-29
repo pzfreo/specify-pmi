@@ -170,6 +170,29 @@ export interface DiffPmi {
   answers_from: "given" | "stored" | "none";
   new_stored: boolean;
 }
+/** Old part to new, `new = rotation * old + translation`: rows of the rotation, and mm. */
+export interface DiffMotion {
+  rotation: [[number, number, number], [number, number, number], [number, number, number]];
+  translation: [number, number, number];
+}
+/** The motion the parts were matched under, in their own frames. */
+export interface DiffAlignment extends DiffMotion {
+  unit: "mm";
+  one_of_several: boolean;
+  /** Each a whole motion old to new, not relative to the one taken. */
+  alternatives: DiffMotion[];
+  alternatives_complete: boolean;
+  /** Bodies of revolution: any turn about this line of the new part fits as well. */
+  axis?: { point: [number, number, number]; direction: [number, number, number] };
+}
+/** Members of a part's `report` when `diff` is asked for `face_map`. */
+export interface DiffMatching {
+  /** Every old face: its new face, null when gone, or the candidates. */
+  face_map: Record<string, number | null | number[]>;
+  /** New faces that `face_map` names nowhere. */
+  new_faces: number[];
+  alignment: DiffAlignment | null;
+}
 "#;
 
     /// Types for the JSON returned by both scene entry points.
@@ -527,6 +550,7 @@ export interface PmiScene {
         new: &[u8],
         title: &str,
         scenes: Option<bool>,
+        face_map: Option<bool>,
     ) -> Result<String, JsValue> {
         limit("Title", title, input::TEXT_LIMIT)?;
         session::diff_with_options(
@@ -535,6 +559,7 @@ export interface PmiScene {
             title,
             specify_pmi::revision::DiffOptions {
                 scenes: scenes.unwrap_or(false),
+                face_map: face_map.unwrap_or(false),
             },
         )
         .map(|value| value.to_string())

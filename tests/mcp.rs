@@ -453,6 +453,19 @@ fn conversation(era: &'static str) {
     assert_eq!(compared["verdict"], json!(expected.verdict));
     assert_eq!(compared["summary"], json!(expected.summary));
     assert_eq!(compared["report"], serde_json::to_value(&expected).unwrap());
+    // Asked for the face map, the same report with it (#229).
+    let asked = client.call("diff", json!({"old": old, "new": new, "face_map": true}));
+    let expected = specify_pmi::revision::diff_with_options(
+        &specify_pmi::part::load(&old, None).unwrap(),
+        &specify_pmi::part::load(&new, None).unwrap(),
+        specify_pmi::revision::DiffOptions {
+            face_map: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert!(asked["report"]["face_map"].is_object());
+    assert_eq!(asked["report"], serde_json::to_value(&expected).unwrap());
 
     // carry == the command's carry, written where asked; an existing output only with
     // overwrite.
