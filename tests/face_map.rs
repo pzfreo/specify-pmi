@@ -280,7 +280,8 @@ fn on_a_face(p: &Pair, motion: &Motion, i: usize) -> bool {
 #[test]
 fn every_alternative_is_a_whole_motion_that_fits() {
     // A square block turned 90° and moved fits eight ways. Each one listed puts every old face on
-    // a new one by itself, not after the motion taken.
+    // a new one by itself, not after the motion taken. (Off the origin, so that a rotation written
+    // by columns would not.)
     let p = pair("face_map/square", "face_map/square_moved");
     let a = p.matching().alignment.as_ref().unwrap();
     lands(&p, &a.motion);

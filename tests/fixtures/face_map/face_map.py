@@ -16,7 +16,7 @@
 # square_moved:   square turned 90° about Z and moved as keyed_moved.
 # shaft:          Ø20 × 30 and Ø12 × 20 on Z: a body of revolution, any turn about Z fits.
 # ring:           a Ø100 × 10 disc with 30 Ø4 holes on Ø80 and a Ø20 bore: 30 turns fit.
-# square:         20 × 20 × 10 with a Ø6 through hole at its centre.
+# square:         20 × 20 × 10 about (30, 7, 2) with a Ø6 through hole at its centre.
 # pin, pin_over:  a Ø20 × 30 cylinder on Z, and the same turned over about X.
 # ball, block:    a Ø16 ball and a 6 × 7 × 8 block: no motion takes one to the other.
 #
@@ -77,7 +77,7 @@ for name, side in (("handed", 1), ("handed_mirrored", -1)):
 save("shaft", (Cylinder(10, 30) + Pos(0, 0, 25) * Cylinder(6, 20)).solid().wrapped)
 ring = Cylinder(50, 10) - Cylinder(10, 12) - PolarLocations(40, 30) * Cylinder(2, 12)
 save("ring", ring.solid().wrapped)
-square = (Box(20, 20, 10) - Cylinder(3, 12)).solid().wrapped
+square = turned((Box(20, 20, 10) - Cylinder(3, 12)).solid().wrapped, 0, (30, 7, 2))
 save("square", square)
 save("square_moved", turned(square, pi / 2, (25.4, -50.8, 12.7)))
 save("pin", Cylinder(10, 30).solid().wrapped)
