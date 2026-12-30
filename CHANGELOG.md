@@ -35,7 +35,7 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 - Some spline faces, and flat faces with holes that overlap each other or run over the face's edge,
   have no area any more. The spline face is left out with the features on it; no datum is suggested
   on the flat one.
-- Some parts take longer to read. Most take about as long as before, but 7 of 212 parts in our corpus
+- Some parts take longer to read. Most take about as long as before, but 9 of 212 parts in our corpus
   take over 20% more work, one of them 2.7 times as much.
 
 **What is still missing**
