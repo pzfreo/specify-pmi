@@ -16,9 +16,9 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
   discs, open it again and check both. 0.5.1 could write a tolerance on one and never ask about the
   other (#477, under Fixed).
 - **If you keep ids or edit lists outside the STEP file**, read the ids again from the feature table.
-  Some name another member of the same holes or another datum face now, and `write` refuses the old
-  one: on NIST's FTC-10, `hole.position:hole_patterns.linear:188…193` is now `…:194…199`. The two
-  sizes of #477 have new ids too. This isn't about answers saved in the file.
+  Some name another member of the same holes, or another or one more face now, and `write` refuses
+  the old one: on NIST's FTC-10, `hole.position:hole_patterns.linear:188…193` is now
+  `…:194…199`. The two sizes of #477 have new ids too. This isn't about answers saved in the file.
 - **Rust:** add `..Default::default()` where you write out `revision::DiffOptions`.
 - **TypeScript** (`@draftwright/specify-ui`): `area` and `centroid` of `PmiFace` can be absent. Check
   for that where you use them.
@@ -27,6 +27,8 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 - `diff` can say where every face went and how the two parts were lined up (#229).
 - Files whose datum is a group of coplanar faces can be saved (#474).
 - More features are found, above all exact half rounds, and more shapes open.
+- Slots and pockets whose flat walls the CAD system wrote as several faces are found as one more
+  often, and the outside of a raised rim is no longer read as a pocket.
 
 **What you lose**
 - **Some parts ask once more for the saved answers that write no PMI**, such as "none" for a coating:
@@ -35,7 +37,7 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 - Some spline faces, and flat faces with holes that overlap each other or run over the face's edge,
   have no area any more. The spline face is left out with the features on it; no datum is suggested
   on the flat one.
-- Some parts take longer to read. Most take about as long as before, but 9 of 212 parts in our corpus
+- Some parts take longer to read. Most take about as long as before, but 7 of 212 parts in our corpus
   take over 20% more work, one of them 2.7 times as much.
 
 **What is still missing**
@@ -61,21 +63,27 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 - **TypeScript: `area` and `centroid` of `PmiFace` are optional** in `@draftwright/specify-ui`, and it
   has two new optional fields, `unmeasured` and `plane`. `area` and `centroid` are absent on a face
   quiddity can't measure, so strict code that uses them without a check no longer compiles.
-- **quiddity and haecceity 0.7.6** (from 0.7.3).
+- **quiddity and haecceity 0.7.7** (from 0.7.3).
   - **Some parts ask for their saved answers again, once.** quiddity finds more features, exact half
     rounds above all, such as a pocket's rounded end. Such a part usually reads as changed, so its
     saved answers that write no PMI ("none" for a coating, a turned-down suggestion) are listed for
     you to decide again. Of 169 test parts saved by 0.5.1, 22 do this; the other 147 open as they do
     in 0.5.1. No answer is lost, and every requirement in the files reads back as it was.
   - **More shapes open:** hollow solids whose voids are written as plain closed shells, and some
-    offset, parabolic, hyperbolic and revolved faces. No file of our 1,375 test parts that 0.5.1
+    offset, parabolic, hyperbolic and revolved faces. No file of our 1,414 test parts that 0.5.1
     read is refused.
+  - **Slots and pockets with divided walls are read as one more often**, where a flat wall is written
+    as several faces that together fill one plain rectangle. Before, such a slot could be missing or
+    read as pockets half as deep. A size measured to such a divided floor now names all its faces, so
+    its id changes: a tolerance in the file stays, a saved "none" is listed for you again.
+  - **The outside of a raised rim is no longer read as a pocket.** No part in our corpus changes for
+    either of these two; we have seen them only on shapes made for testing.
   - **Some spline faces have no area any more**, where it could not be computed safely. Such a face is
     left out, with every feature on it, and a warning names it.
   - **Malformed B-spline knots no longer crash Specify.** A part with such knots on a closed edge is
     refused, and the error names the edge; so is one with a face that can't be measured for it. An
     open edge with such knots is read as a straight line between its ends, and Specify does not say
-    so yet. None of our 1,375 test parts reads differently for this.
+    so yet. We have seen such knots only in files made for testing.
 
 ### WASM API
 
@@ -101,7 +109,7 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
   tolerance on all faces of such a datum together, which would be written for each face alone.
 - **BOM history keeps older fingerprints that quiddity can still read.** Specify now
   recalculates a history entry's fingerprints only when quiddity cannot read their format, such
-  as fingerprint/3. Entries in fingerprint/4 and /5, which quiddity 0.7.6 still reads, are matched
+  as fingerprint/3. Entries in fingerprint/4 and /5, which quiddity 0.7.7 still reads, are matched
   as they are.
 
 ## 0.5.1 (2026-12-17)
