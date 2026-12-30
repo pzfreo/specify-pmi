@@ -749,12 +749,13 @@ fn trim_measurement_distinguishes_cap_and_cone_parameter_cuts() {
 /// Regression for the toroidal patch whose worst point the fixed sample lattice missed.
 /// Use an independent analytic distance and 66 lattice points per output triangle.
 ///
-/// Ignored for pzfreo/quiddity#381: the file gives one edge of face 78, and one of face 109, as
-/// two curves up to 0.05 and 0.10 mm apart. The mesh follows one and the exact area the other, so
-/// the mesh lacks a strip (2.3% and 11%) and is refused over the 1% area limit before the torus
-/// check runs. Re-enable when that is fixed.
+/// Ignored for pzfreo/quiddity#381: the file gives one edge of face 78 as two curves up to
+/// 0.05 mm apart. The mesh follows one and the exact area the other, so every mesh lacks a strip
+/// of 2.2% or more and is refused over the 1% area limit before the torus check runs. It is the
+/// only face refused. (Face 109 has such an edge too, but its third, finer mesh is accepted.)
+/// Re-enable when that is fixed.
 #[test]
-#[ignore = "pzfreo/quiddity#381: cgb207 faces 78 and 109 mesh short of their area"]
+#[ignore = "pzfreo/quiddity#381: cgb207 face 78 meshes short of its area"]
 fn cgb207_torus_dense_deviation() {
     let Some(root) = common::corpus_dir() else {
         return;
