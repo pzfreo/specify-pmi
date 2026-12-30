@@ -6,6 +6,36 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 
 ## Unreleased
 
+## 0.6.0 (2026-12-30)
+
+### Upgrading from 0.5.1
+
+**What you must do**
+- **Nothing, for most users.** Files saved by 0.5.1 open as they are.
+- **If a part has two overall sizes between the same two round faces**, such as two overlapping
+  discs, open it again and check both. 0.5.1 could write a tolerance on one and never ask about the
+  other (#477, under Fixed).
+- **Rust:** add `..Default::default()` where you write out `revision::DiffOptions`.
+
+**What you gain**
+- `diff` can say where every face went and how the two parts were lined up (#229).
+- Files whose datum is a group of coplanar faces can be saved (#474).
+- More features are found, above all exact half rounds, and more shapes open.
+
+**What you lose**
+- **Some parts ask once more for the saved answers that write no PMI**, such as "none" for a coating:
+  22 of 169 test parts saved by 0.5.1. The answers are listed for you, none is lost, and the
+  requirements in the file stay.
+- Some spline faces, and flat faces whose holes overlap, have no area any more. The spline face is
+  left out with the features on it; no datum is suggested on the flat one.
+- Some large parts take longer to read: 11%, 19% and 27% more on the three largest we tested. Most take
+  about as long as before.
+
+**What is still missing**
+- Specify doesn't tell you when it reads an edge with malformed B-spline knots as a straight line.
+- The known limits of 0.5.0 and 0.5.1 still apply, such as suggested tolerances on inch parts being
+  converted from metric (#228).
+
 ### Added
 
 - **A diff can say where every face went, and how the parts were lined up (#229).** Ask for it and
