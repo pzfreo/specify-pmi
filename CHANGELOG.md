@@ -37,6 +37,8 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 - Some spline faces, and flat faces with holes that overlap each other or run over the face's edge,
   have no area any more. The spline face is left out with the features on it; no datum is suggested
   on the flat one.
+- A few slots and pockets with divided walls are no longer found, without a warning, in parts turned
+  out of the axes and written with 6 decimals or fewer. Many more are found there than before.
 - Some parts take longer to read. Most take about as long as before, but 7 of 212 parts in our corpus
   take over 20% more work, one of them 2.7 times as much.
 
@@ -64,20 +66,24 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
   has two new optional fields, `unmeasured` and `plane`. `area` and `centroid` are absent on a face
   quiddity can't measure, so strict code that uses them without a check no longer compiles.
 - **quiddity and haecceity 0.7.7** (from 0.7.3).
-  - **Some parts ask for their saved answers again, once.** quiddity finds more features, exact half
-    rounds above all, such as a pocket's rounded end. Such a part usually reads as changed, so its
-    saved answers that write no PMI ("none" for a coating, a turned-down suggestion) are listed for
-    you to decide again. Of 169 test parts saved by 0.5.1, 22 do this; the other 147 open as they do
-    in 0.5.1. No answer is lost, and every requirement in the files reads back as it was.
+  - **Some parts ask for their saved answers again, once.** quiddity finds other features than
+    before, above all more exact half rounds, such as a pocket's rounded end. Such a part usually
+    reads as changed, so its saved answers that write no PMI ("none" for a coating, a turned-down
+    suggestion) are listed for you to decide again. Of 169 test parts saved by 0.5.1, 22 do this;
+    the other 147 open as they do in 0.5.1. No answer is lost, and every requirement in the files
+    reads back as it was.
   - **More shapes open:** hollow solids whose voids are written as plain closed shells, and some
     offset, parabolic, hyperbolic and revolved faces. No file of our 1,414 test parts that 0.5.1
     read is refused.
   - **Slots and pockets with divided walls are read as one more often**, where a flat wall is written
     as several faces that together fill one plain rectangle. Before, such a slot could be missing or
     read as pockets half as deep. A size measured to such a divided floor now names all its faces, so
-    its id changes: a tolerance in the file stays, a saved "none" is listed for you again.
-  - **The outside of a raised rim is no longer read as a pocket.** No part in our corpus changes for
-    either of these two; we have seen them only on shapes made for testing.
+    its id changes. A tolerance in the file stays; the part's saved answers that write no PMI are
+    listed for you again. Such a pocket can move from `prismatic_pockets` to `pockets` and lose its
+    entry in `section_recesses`. In parts turned out of the axes and written with 6 decimals or
+    fewer, a few that were found before are now missing: 19 against 447 new ones in quiddity's tests.
+  - **The outside of a raised rim is no longer read as a pocket**, on a closed solid. No part in our
+    corpus changes for either of these two; we have seen them only on shapes made for testing.
   - **Some spline faces have no area any more**, where it could not be computed safely. Such a face is
     left out, with every feature on it, and a warning names it.
   - **Malformed B-spline knots no longer crash Specify.** A part with such knots on a closed edge is
