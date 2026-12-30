@@ -847,7 +847,19 @@ fn diff(old: &Path, new: &Path, args: &Compared, out: &mut impl Write) -> Result
         &indent1_keeping_non_ascii(
             &json!({"verdict": compared.verdict(), "summary": compared.summary()}),
         ),
-    )
+    )?;
+    let unread: Vec<String> = match &compared {
+        crate::revision::Comparison::Part { revised, .. } => revised.unread.clone(),
+        crate::revision::Comparison::Assembly { compared, .. } => compared
+            .parts
+            .iter()
+            .flat_map(|p| p.unread.iter().map(|note| format!("{}: {note}", p.name)))
+            .collect(),
+    };
+    for note in unread {
+        eprintln!("warning: {note}");
+    }
+    Ok(())
 }
 
 /// `carry OLD NEW -o OUT`: OLD's requirements carried onto NEW and written to OUT, all or

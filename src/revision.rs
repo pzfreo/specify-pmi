@@ -72,6 +72,10 @@ pub struct Revised {
     /// symmetric part): the tie is broken by the file's frame, and the report says so.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub frame_tie: Option<FrameTie>,
+    /// The edges of either part that couldn't be read, a sentence for each part that has any:
+    /// what is compared beside them can be wrong. The verdict does not count them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unread: Vec<String>,
     /// `face_map`, `new_faces` and `alignment`, only when asked for ([`DiffOptions::face_map`]).
     #[serde(flatten, skip_serializing_if = "Option::is_none")]
     pub matching: Option<Matching>,
@@ -1288,6 +1292,9 @@ pub fn assembly_diff(
         .map(|p| {
             let mut row =
                 serde_json::json!({"name": p.name, "status": p.status, "old": p.old, "new": p.new});
+            if !p.unread.is_empty() {
+                row["unread"] = serde_json::json!(p.unread);
+            }
             if let Some(r) = &p.revised {
                 row["report"] = serde_json::to_value(r).expect("a revision report serialises");
                 if let ("changed", Some(o), Some(n)) = (p.status, &p.old, &p.new) {
@@ -1332,6 +1339,20 @@ pub fn compare(
         after: Box::new(after),
         revised: Box::new(revised),
     })
+}
+
+/// What could not be read of a part's two revisions ([`crate::features::unread_notes`]), each
+/// sentence saying which.
+pub(crate) fn unread_in(old: Option<&LoadedPart>, new: Option<&LoadedPart>) -> Vec<String> {
+    [("old", old), ("new", new)]
+        .into_iter()
+        .filter_map(|(which, part)| Some((which, part?)))
+        .flat_map(|(which, part)| {
+            crate::features::unread_notes(part)
+                .into_iter()
+                .map(move |note| format!("In the {which} part, {note}."))
+        })
+        .collect()
 }
 
 /// What changed from *old* to *new*: the geometry, matched face by face, and the requirements
@@ -1823,6 +1844,7 @@ pub fn diff_with_options(
             new: new_size,
         },
         frame_tie: None,
+        unread: unread_in(Some(old), Some(new)),
         matching: options.face_map.then(|| Matching::of(&corr)),
         new_unstated,
         faces: face_class,
@@ -2458,6 +2480,9 @@ impl Revised {
         }
         if let Some(tie) = &self.frame_tie {
             let _ = writeln!(s, "{}\n", tie.note);
+        }
+        for note in &self.unread {
+            let _ = writeln!(s, "⚠️ {note}\n");
         }
         if !self.features.is_empty() {
             s += "**What changed**\n\n";

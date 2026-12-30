@@ -154,6 +154,10 @@ refused.
 }
 ```
 
+`unread` is added only when an edge or face of either file couldn't be read: sentences that name
+them and say which file they are in. What is matched beside them can be wrong, so check it
+([diff.md](diff.md)).
+
 MCP has the same as the `carry` tool (`old`, `new`, `output`, `overwrite?`); Rust has
 `specify_pmi::carry::carry` and `carry_bytes`.
 

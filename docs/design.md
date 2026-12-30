@@ -192,6 +192,16 @@ except where a hash is taken (resume fingerprint, `pyjson.rs`).
   say "dimensions not planned: the part frame needs every face's area (face N cannot be
   measured)". Any other frame failure still refuses the write. An *unresolved* face (surface
   not resolved) keeps its own handling. The mesh lists the face as not triangulated.
+  `unread_edges` (`[{edge, entity, faces}]`: the edge's index, the `#N` of its `EDGE_CURVE`, the
+  faces it bounds) is present only when haecceity could not resolve an open edge's curve and its
+  chord stands in for it (#482). The part is read, specified and written, but features and sizes
+  beside such an edge can be wrong or missing: the review's `problems` carries one `warning`
+  (`code: "unread_edges"`) that names every edge, on the faces beside them, and CLI/serve/MCP
+  analysis warnings and every write report say the same. `diff` lists it in `report.json`'s
+  `unread` (each part's own in an assembly, also of one added or removed), in the Markdown and on
+  stderr; `carry` in its report's `unread`, for both files. A face whose surface did not resolve
+  has no area, so the part is refused, naming every such face; a closed edge that does not
+  resolve is refused by haecceity, naming the edge.
   The measured record and source-face indices remain the matching/PMI inputs;
   these descriptions introduce no feature questions. `dimensioning` is the shared typed
   planner input on success (unchanged), or `{"applicable": false, "reason": "..."}`

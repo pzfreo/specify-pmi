@@ -135,6 +135,10 @@ pub struct Report {
     /// The characteristic numbers the carry retired (none, ordinarily).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub retired: Vec<u64>,
+    /// The edges and faces of either file that couldn't be read, a sentence for each part and
+    /// kind: what is matched beside them can be wrong.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unread: Vec<String>,
     /// Why nothing was written: the carry's edit list could not be applied (all or nothing).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub refused: Vec<Failure>,
@@ -627,6 +631,7 @@ fn carry_part(old: &LoadedPart, new: &LoadedPart) -> Result<Outcome, Error> {
 
     let mut report = Report {
         new_unstated: revised.new_unstated.clone(),
+        unread: revised.unread.clone(),
         ..Report::default()
     };
     let mut list = EditList::default();
@@ -1622,7 +1627,24 @@ fn carry_assembly(old: &File, new: &File) -> Result<Outcome, Error> {
         old.load_all().map_err(|e| e.to_string())?,
         new.load_all().map_err(|e| e.to_string())?,
     );
-    let mut report = Report::default();
+    let of_file = |old: bool, parts: &[LoadedPart]| -> Vec<String> {
+        let named = |p: &LoadedPart| {
+            let notes = if old {
+                revision::unread_in(Some(p), None)
+            } else {
+                revision::unread_in(None, Some(p))
+            };
+            notes
+                .into_iter()
+                .map(|note| format!("{}: {note}", p.name))
+                .collect::<Vec<_>>()
+        };
+        parts.iter().flat_map(named).collect()
+    };
+    let mut report = Report {
+        unread: [of_file(true, &before), of_file(false, &after)].concat(),
+        ..Report::default()
+    };
     let carried = crate::bom::carry_assembly(&before, &after, new.bytes().as_ref())?;
     for k in &carried.kept {
         report.kept.push(Kept {
@@ -1846,6 +1868,9 @@ impl Report {
             "⚠️"
         };
         let mut s = format!("# Carry\n\n{mark} {}\n\n", self.summary());
+        for note in &self.unread {
+            let _ = writeln!(s, "⚠️ {note}\n");
+        }
         if !self.refused.is_empty() {
             s.push_str(
                 "Nothing was written. A carry is applied all or nothing, and these could not be \

@@ -26,6 +26,7 @@ fn report() -> Revised {
         pmi_graphics: vec![],
         check_lines: vec![],
         frame_tie: None,
+        unread: vec![],
         matching: None,
         new_unstated: Vec::new(),
         faces: BTreeMap::new(),

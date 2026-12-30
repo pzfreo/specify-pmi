@@ -305,9 +305,11 @@ fn applied_with(
 
 fn report(
     loaded: &LoadedPart,
-    lines: super::Lines,
+    mut lines: super::Lines,
     kernel: super::KernelWriteReport,
 ) -> WriteReport {
+    // Here, so that a list that plans no requirement says it too.
+    lines.warnings.extend(crate::features::unread_notes(loaded));
     WriteReport {
         output: loaded.path.clone(),
         written: lines.written,

@@ -240,6 +240,111 @@ pub fn unmeasured_findings(loaded: &LoadedPart) -> Vec<Value> {
         .collect()
 }
 
+/// The edges whose curve haecceity could not resolve (their chord, a straight line, stands in for
+/// each), as the analysis reports them in `unread_edges`: `edge` (its index), `entity` (the `#N`
+/// of its `EDGE_CURVE`) and `faces` (those it bounds).
+pub fn unread_edges(loaded: &LoadedPart) -> Vec<Value> {
+    let part = &loaded.part;
+    let edges: BTreeSet<usize> = loaded
+        .unresolved_edges
+        .iter()
+        .chain(part.unresolved_edges())
+        .copied()
+        .collect();
+    edges
+        .into_iter()
+        .map(|edge| {
+            let faces: BTreeSet<usize> = part
+                .edge_faces()
+                .get(edge)
+                .into_iter()
+                .flatten()
+                .copied()
+                .collect();
+            serde_json::json!({
+                "edge": edge,
+                "entity": loaded.definition.edges.get(edge),
+                "faces": faces,
+            })
+        })
+        .collect()
+}
+
+/// The warning for those [`unread_edges`], naming each; `None` when every edge was read.
+pub fn unread_edges_note(edges: &[Value]) -> Option<String> {
+    let named: Vec<String> = edges
+        .iter()
+        .map(|e| {
+            let faces: Vec<String> = e["faces"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(Value::to_string)
+                .collect();
+            let entity = e["entity"].as_u64().map(|n| format!("#{n}, "));
+            let faces = match faces.as_slice() {
+                [] => "on no face".to_string(),
+                [face] => format!("on face {face}"),
+                _ => format!("on faces {}", faces.join(", ")),
+            };
+            format!("edge {} ({}{faces})", e["edge"], entity.unwrap_or_default())
+        })
+        .collect();
+    let (count, each) = match named.len() {
+        0 => return None,
+        1 => ("1 edge".to_string(), "it"),
+        n => (format!("{n} edges"), "each"),
+    };
+    Some(format!(
+        "{count} couldn't be read, and a straight line stands in for {each}: {}. Features and \
+         sizes beside {} can be wrong or missing",
+        named.join("; "),
+        if named.len() == 1 { "it" } else { "them" }
+    ))
+}
+
+/// The faces whose surface haecceity could not resolve and which so have no area, each named with
+/// the `#N` it was read from; `None` when there are none.
+fn unread_faces_note(loaded: &LoadedPart) -> Option<String> {
+    let faces: BTreeSet<usize> = loaded
+        .unresolved_faces
+        .iter()
+        .chain(loaded.part.unresolved_faces())
+        .copied()
+        .filter(|&face| loaded.part.face_moments(face).is_none())
+        .collect();
+    let named: Vec<String> = faces
+        .iter()
+        .map(|&face| match loaded.definition.faces.get(face) {
+            Some(entity) => format!("face {face} (#{entity})"),
+            None => format!("face {face}"),
+        })
+        .collect();
+    let (count, them) = match named.len() {
+        0 => return None,
+        1 => ("1 face".to_string(), "it"),
+        n => (format!("{n} faces"), "them"),
+    };
+    Some(format!(
+        "{count} couldn't be read: {}. The part can't be analysed without {them}",
+        named.join("; ")
+    ))
+}
+
+/// Why a part can't be described: its [`unread_faces_note`].
+pub(crate) fn unread_faces_refusal(loaded: &LoadedPart) -> Option<String> {
+    unread_faces_note(loaded).map(|note| format!("part {}: {note}", loaded.binding.part))
+}
+
+/// What could not be read of a part, a sentence for its edges and one for its faces, each naming
+/// every one. Empty for a part read whole.
+pub fn unread_notes(loaded: &LoadedPart) -> Vec<String> {
+    unread_edges_note(&unread_edges(loaded))
+        .into_iter()
+        .chain(unread_faces_note(loaded))
+        .collect()
+}
+
 /// Every face of the part, one entry per face in index order (`Face::id` is the position), with
 /// what a datum or picking question needs (Python's `describe_faces`). A face whose surface
 /// haecceity could not resolve is `other`, where haecceity can still integrate it. A face with

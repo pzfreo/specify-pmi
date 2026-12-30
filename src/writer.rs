@@ -1465,6 +1465,7 @@ fn write_verified(
             )?;
             (pmi, lines, made)
         };
+        lines.warnings.extend(crate::features::unread_notes(loaded));
         if let Some(bom) = intent.part.get("bom").and_then(Json::as_object) {
             for (key, value) in bom {
                 lines.written.push(format!("BOM {key} {value}"));
