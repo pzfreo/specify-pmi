@@ -21,10 +21,21 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 - **Rust: `revision::DiffOptions` has a new field, `face_map`.** Code that writes every field out,
   such as `DiffOptions { scenes: true }`, no longer compiles: write
   `DiffOptions { scenes: true, ..Default::default() }`.
-- **quiddity and haecceity 0.7.4.** It finds more features, exact half rounds above all, such as a
-  pocket's rounded end. Where it does, a part saved by an earlier Specify reads as changed once: its
-  saved answers that write no PMI, such as "none" for a coating, are listed for you to decide again,
-  and none is lost. The requirements in the file stay as they are.
+- **quiddity and haecceity 0.7.6** (from 0.7.3).
+  - **Some parts ask for their saved answers again, once.** quiddity finds more features, exact half
+    rounds above all, such as a pocket's rounded end. Such a part usually reads as changed, so its
+    saved answers that write no PMI ("none" for a coating, a turned-down suggestion) are listed for
+    you to decide again. Of 169 test parts saved by 0.5.1, 22 do this; the other 147 open as they do
+    in 0.5.1. No answer is lost, and every requirement in the files reads back as it was.
+  - **More shapes open:** hollow solids whose voids are written as plain closed shells, and some
+    offset, parabolic, hyperbolic and revolved faces. No file of our 1,375 test parts that 0.5.1
+    read is refused.
+  - **Some spline faces have no area any more**, where it could not be computed safely. Such a face is
+    left out, with every feature on it, and a warning names it.
+  - **Malformed B-spline knots no longer crash Specify.** A part with such knots on a closed edge is
+    refused, and the error names the edge; so is one with a face that can't be measured for it. An
+    open edge with such knots is read as a straight line between its ends, and Specify does not say
+    so yet. None of our 1,375 test parts reads differently for this.
 
 ### WASM API
 
@@ -40,7 +51,7 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
   while the other was no longer asked, and "none" turned down both. They are `length:planes:0-6-0`
   and `length:planes:0-6-1` now. Every id that named one size stays as it was. A saved answer under the old id goes to the
   size whose length it names; if it names none, it is reported and both sizes are asked again.
-- **A part keeps its feature table when a flat face has no area.** quiddity 0.7.4 gives none where
+- **A part keeps its feature table when a flat face has no area.** quiddity now gives none where
   the face's holes overlap. No datum is proposed on such a face; one the file already has there stays,
   and you can put one there yourself.
 - **Requirements can be added to a file whose datum is a group of coplanar faces (#474).** Every save
@@ -50,7 +61,7 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
   tolerance on all faces of such a datum together, which would be written for each face alone.
 - **BOM history keeps older fingerprints that quiddity can still read.** Specify now
   recalculates a history entry's fingerprints only when quiddity cannot read their format, such
-  as fingerprint/3. Entries in fingerprint/4 and /5, which quiddity 0.7.4 still reads, are matched
+  as fingerprint/3. Entries in fingerprint/4 and /5, which quiddity 0.7.6 still reads, are matched
   as they are.
 
 ## 0.5.1 (2026-12-17)
