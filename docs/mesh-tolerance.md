@@ -103,8 +103,10 @@ with half the deflection, up to eight attempts per face. Area failures reduce
 the deflection by a factor of ten to resolve narrow faces without spending all
 attempts at an unsuitable scale. Retrying stops immediately when a triangulation
 reports `converged=false`; lowering its target cannot add a larger vertex budget.
-The refusal reports the **best** measured attempt, the actual attempt count, and
-the stopping reason, including when a later triangulation fails or worsens.
+The refusal reports the **best** measured attempt (the one nearest to passing both
+conditions), the actual attempt count, and the stopping reason, including when a later
+triangulation fails or worsens. For that attempt it gives the deviation and the area error,
+each with its limit and whether it was met.
 Each mesher retains its existing 60,000-vertex and 40-round bounds. If the local
 quality path fails, the opt-in path tries haecceity's existing `Part::triangulate`
 at the original target. Its edge-labelled boundary points identify physical trims,
