@@ -15,7 +15,13 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 - **If a part has two overall sizes between the same two round faces**, such as two overlapping
   discs, open it again and check both. 0.5.1 could write a tolerance on one and never ask about the
   other (#477, under Fixed).
+- **If you keep ids or edit lists outside the STEP file**, read the ids again from the feature table.
+  Some name another member of the same holes or another datum face now, and `write` refuses the old
+  one: on NIST's FTC-10, `hole.position:hole_patterns.linear:188…193` is now `…:194…199`. The two
+  sizes of #477 have new ids too. Answers saved in the file need nothing.
 - **Rust:** add `..Default::default()` where you write out `revision::DiffOptions`.
+- **TypeScript** (`@draftwright/specify-ui`): `area` and `centroid` of `PmiFace` can be absent. Check
+  for that where you use them.
 
 **What you gain**
 - `diff` can say where every face went and how the two parts were lined up (#229).
@@ -26,10 +32,11 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 - **Some parts ask once more for the saved answers that write no PMI**, such as "none" for a coating:
   22 of 169 test parts saved by 0.5.1. The answers are listed for you, none is lost, and the
   requirements in the file stay.
-- Some spline faces, and flat faces whose holes overlap, have no area any more. The spline face is
+- Some spline faces, and flat faces with holes that overlap each other or run over the face's edge,
+  have no area any more. The spline face is
   left out with the features on it; no datum is suggested on the flat one.
-- Some large parts take longer to read: 11%, 19% and 27% more on the three largest we tested. Most take
-  about as long as before.
+- Some parts take longer to read. Most take about as long as before, but 7 of 212 parts in our corpus
+  take over 20% more work, one of them 2.7 times as much.
 
 **What is still missing**
 - Specify doesn't tell you when it reads an edge with malformed B-spline knots as a straight line.
@@ -51,6 +58,9 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 - **Rust: `revision::DiffOptions` has a new field, `face_map`.** Code that writes every field out,
   such as `DiffOptions { scenes: true }`, no longer compiles: write
   `DiffOptions { scenes: true, ..Default::default() }`.
+- **TypeScript: `area` and `centroid` of `PmiFace` are optional** in `@draftwright/specify-ui`, and it
+  has two new optional fields, `unmeasured` and `plane`. `area` and `centroid` are absent on a face
+  quiddity can't measure, so strict code that uses them without a check no longer compiles.
 - **quiddity and haecceity 0.7.6** (from 0.7.3).
   - **Some parts ask for their saved answers again, once.** quiddity finds more features, exact half
     rounds above all, such as a pocket's rounded end. Such a part usually reads as changed, so its
@@ -82,7 +92,7 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
   and `length:planes:0-6-1` now. Every id that named one size stays as it was. A saved answer under the old id goes to the
   size whose length it names; if it names none, it is reported and both sizes are asked again.
 - **A part keeps its feature table when a flat face has no area.** quiddity now gives none where
-  the face's holes overlap. No datum is proposed on such a face; one the file already has there stays,
+  the face's holes overlap each other or run over its edge. No datum is proposed on such a face; one the file already has there stays,
   and you can put one there yourself.
 - **Requirements can be added to a file whose datum is a group of coplanar faces (#474).** Every save
   was refused with "the file written does not read back", though the file was right: the check took
