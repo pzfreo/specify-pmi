@@ -195,7 +195,11 @@ fn refine_measured(
     margin: f64,
     mut attempt: impl FnMut(f64) -> Result<(FaceMesh, Measured), String>,
 ) -> Result<(FaceMesh, f64), String> {
-    let (mut target, mut best, mut attempts) = (initial, f64::INFINITY, 0);
+    let (mut target, mut attempts) = (initial, 0);
+    let bound = margin * limit;
+    // How far an attempt is from being accepted: its worse condition, as a share of its limit.
+    let miss = |m: &Measured| (m.area_error / AREA_TOLERANCE).max(m.deviation / bound);
+    let mut best: Option<Measured> = None;
     let mut stopped = String::new();
     for round in 0..8 {
         attempts += 1;
@@ -206,22 +210,19 @@ fn refine_measured(
                 break;
             }
         };
-        best = best.min(measured.deviation);
-        if measured.area_error <= AREA_TOLERANCE && measured.deviation <= margin * limit {
+        if measured.area_error <= AREA_TOLERANCE && measured.deviation <= bound {
             return Ok((mesh, measured.deviation));
         }
-        stopped = format!(
-            "area error {:.6}% (maximum {}%); deviation verification bound {} mm",
-            100.0 * measured.area_error,
-            100.0 * AREA_TOLERANCE,
-            margin * limit
-        );
+        let order = |m: &Measured| (miss(m), m.deviation);
+        if best.is_none_or(|b| order(&measured) < order(&b)) {
+            best = Some(measured);
+        }
         if !mesh.converged {
-            stopped.push_str("; triangulator did not converge (vertex or round refinement limit)");
+            stopped = "triangulator did not converge (vertex or round refinement limit)".into();
             break;
         }
         if round == 7 {
-            stopped.push_str("; 8-attempt refinement limit");
+            stopped = "8-attempt refinement limit".into();
             break;
         }
         target *= if measured.area_error > AREA_TOLERANCE {
@@ -230,14 +231,27 @@ fn refine_measured(
             0.5
         };
     }
-    let best = if best.is_finite() {
-        format!("best measured {best} mm")
-    } else {
-        "no measurable attempt".into()
-    };
+    let best = best.map_or("no measurable attempt".into(), |m| m.verdict(bound));
     Err(format!(
-        "cannot meet max_deviation_mm {limit} mm after {attempts} attempt(s) ({best}; {stopped})"
+        "cannot meet max_deviation_mm {limit} mm after {attempts} attempt(s): {best}; stopped: {stopped}"
     ))
+}
+
+impl Measured {
+    /// Which of its two conditions a refused attempt failed and which it met, each with its
+    /// figure and its limit.
+    fn verdict(&self, bound: f64) -> String {
+        let said = |met: bool| if met { "met" } else { "not met" };
+        format!(
+            "best measured {} mm, deviation limit {} mm {}; area error {:.6}%, limit {}% {}",
+            self.deviation,
+            crate::pyfmt::g(bound),
+            said(self.deviation <= bound),
+            100.0 * self.area_error,
+            100.0 * AREA_TOLERANCE,
+            said(self.area_error <= AREA_TOLERANCE),
+        )
+    }
 }
 
 /// Mesh coordinates are written to 0.0001 mm, so a finer request cannot be met; the floor is ten
@@ -469,6 +483,11 @@ mod tolerance_tests {
         assert!(reason.contains("after 8 attempt(s)"), "{reason}");
         assert!(reason.contains("refinement limit"), "{reason}");
         assert!(
+            reason.contains("deviation limit 0.1 mm not met"),
+            "{reason}"
+        );
+        assert!(reason.contains("limit 1% met"), "{reason}");
+        assert!(
             reason.contains(&format!("best measured {} mm", 0.2 + targets[7])),
             "{reason}"
         );
@@ -530,6 +549,45 @@ mod tolerance_tests {
         assert!(measured.area_error > 0.4);
         let reason = verified_face(&loaded, 0, 0.1, 0.1, |_| Ok(mesh.clone())).unwrap_err();
         assert!(reason.contains("area error"), "{reason}");
+    }
+
+    /// As on cgb207 (pzfreo/quiddity#381): every mesh lies on the surface but covers too little
+    /// of the face, and the last triangulation fails.
+    #[test]
+    fn the_refusal_names_the_failed_condition_and_why_it_stopped() {
+        let loaded = sphere();
+        let whole = loaded
+            .part
+            .triangulate_for_deviation(0, 0.05, ANGULAR_DEFLECTION)
+            .unwrap();
+        let cut = |share: usize| {
+            let mut mesh = whole.clone();
+            mesh.triangles.truncate(mesh.triangles.len() * share / 100);
+            mesh
+        };
+        let mut attempts = vec![
+            Err("its refinement stalls".into()),
+            Ok(cut(50)),
+            Ok(cut(90)),
+            Ok(cut(60)),
+        ];
+        let best = FaceCheck::new(&loaded, 0)
+            .unwrap()
+            .measure(&cut(90))
+            .unwrap();
+        let reason = verified_face(&loaded, 0, 0.1, 0.1, |_| attempts.pop().unwrap()).unwrap_err();
+        assert!(attempts.is_empty());
+        assert!(reason.contains("after 4 attempt(s)"), "{reason}");
+        assert!(reason.contains("deviation limit 0.095 mm met"), "{reason}");
+        let area = format!(
+            "area error {:.6}%, limit 1% not met",
+            100.0 * best.area_error
+        );
+        assert!(reason.contains(&area), "{reason}");
+        assert!(
+            reason.ends_with("stopped: its refinement stalls"),
+            "{reason}"
+        );
     }
 
     #[test]
