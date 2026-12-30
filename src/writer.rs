@@ -3779,6 +3779,9 @@ fn part_pmi_observed(
         .or(stated_process);
     let mut upgraded;
     let mut lines = Lines::default();
+    lines.warnings.extend(crate::features::unread_edges_note(
+        &crate::features::unread_edges(loaded),
+    ));
     let intent = if !intent
         .requirements
         .iter()

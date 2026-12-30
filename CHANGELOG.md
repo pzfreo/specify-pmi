@@ -6,6 +6,22 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 
 ## Unreleased
 
+### Added
+- **A warning when an edge couldn't be read** (#482). Some STEP files have an edge whose curve
+  Specify can't read. If the edge is open, a straight line stands in for it, so features and sizes
+  beside it can be wrong or missing. Until now nothing said so. The command line, Python, MCP and
+  the app now name every such edge, with its number in the file and the faces beside it: when a
+  part is analysed, when it is written and when two revisions are compared. Check the features and
+  sizes there against your CAD model. A part whose edges can all be read gives no warning.
+  - In JSON: `unread_edges` in the analysis, a problem with `code: "unread_edges"` in the review,
+    and `unread` in `diff`'s report. Each is there only when there is something to say.
+  - Rust: `revision::Revised` has a new field, `unread`.
+
+### Changed
+- **A part refused because a face couldn't be read now says so and names every such face**, with its
+  number in the file (#482). The message named only the first, as a face whose area couldn't be
+  computed.
+
 ## 0.6.0 (2026-12-30)
 
 ### Upgrading from 0.5.1

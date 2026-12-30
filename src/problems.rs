@@ -83,6 +83,24 @@ pub fn problems(analysis: &Value, answers: &Map<String, Value>) -> Result<Vec<Va
             out.push(diagnostic);
         }
     }
+    if let Some(unread) = analysis["unread_edges"].as_array()
+        && let Some(note) = crate::features::unread_edges_note(unread)
+    {
+        let beside: BTreeSet<u64> = unread
+            .iter()
+            .filter_map(|e| e["faces"].as_array())
+            .flatten()
+            .filter_map(Value::as_u64)
+            .collect();
+        let mut diagnostic = problem(
+            "warning",
+            format!("{note}."),
+            beside.into_iter().map(Value::from).collect(),
+            "",
+        );
+        diagnostic["code"] = Value::from("unread_edges");
+        out.push(diagnostic);
+    }
     if let Some(note) = analysis
         .as_object()
         .and_then(crate::dimensioning::unplanned_in)

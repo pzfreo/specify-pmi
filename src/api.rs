@@ -346,6 +346,9 @@ fn analyse_with(
     // recognition's refusal names the part and why, which is the failure to pass on.
     let (features, _) =
         features::recognise_with_accounting(loaded, recognition).map_err(|e| refused(&e))?;
+    if let Some(why) = features::unread_faces_refusal(loaded) {
+        return Err(refused(&why));
+    }
     let faces = features::describe_faces(loaded).map_err(|e| refused(&e))?;
     let mut faces = serde_json::to_value(faces).map_err(|e| refused(&e))?;
     let mut analysis = Map::new();
@@ -401,6 +404,12 @@ fn analyse_with(
     }
     if !unmeasured.is_empty() {
         analysis.insert("unmeasured_faces".into(), Value::Array(unmeasured));
+    }
+    // An edge haecceity could not read is taken as a straight line; say which.
+    let unread = features::unread_edges(loaded);
+    if let Some(note) = features::unread_edges_note(&unread) {
+        warnings.push(note);
+        analysis.insert("unread_edges".into(), Value::Array(unread));
     }
     let dimensioning = match crate::dimensioning::input(&loaded.part) {
         Ok(input) => serde_json::to_value(input).map_err(|e| refused(&e))?,

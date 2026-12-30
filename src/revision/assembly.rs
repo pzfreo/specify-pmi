@@ -335,6 +335,12 @@ impl Assembly {
                 viewer.map(|v| format!("[Turn {} round in 3D]({v}&part={})", p.name, uri(&p.name)));
             s += &r.markdown_headed(&format!("#### {}", p.name), None, link.as_deref());
         }
+        // A part without a section of its own still says which of its edges couldn't be read.
+        for p in self.parts.iter().filter(|p| p.status != "changed") {
+            for note in p.revised.iter().flat_map(|r| &r.unread) {
+                let _ = writeln!(s, "⚠️ **{}** ({}): {note}\n", p.name, p.status);
+            }
+        }
         // A part without a section of its own still says how its symmetric tie was broken.
         for p in &self.parts {
             if let (Some(r), status) = (&p.revised, p.status)

@@ -61,6 +61,13 @@ none), the other in words (`null` when no turn names it: "another rigid motion")
 `ok`. A turned part's free turn about its own axis is no tie and is not reported. Features that
 remain alike after the motion is chosen are still `ambiguous`, as above.
 
+## Edges that couldn't be read
+
+Where a file has an open edge whose curve can't be read, a straight line stands in for it, and what
+is compared beside it can be wrong, also when nothing is reported as changed. `report.json` then has
+`unread`, a sentence for each part that names the edges, and the Markdown and the app show it. The
+verdict doesn't count it.
+
 ## Checking the matching against your own
 
 A program that follows faces from one revision to the next itself can ask for the matching behind

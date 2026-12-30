@@ -28,7 +28,7 @@ interface View {
   changes: Change[];
 }
 /** A comparison's report: its verdict and summary, and its PMI section with the two scenes it compared. */
-interface Report { verdict: string; summary: string; pmi?: DiffPmi }
+interface Report { verdict: string; summary: string; pmi?: DiffPmi; /** Edges that couldn't be read, a sentence for each part. */ unread?: string[] }
 /** ``part``: Specify's index of the part drawn, in the new file (or the old, for a removed part); 0 by default. */
 interface Diffed { report: Report; markdown: string; view: View; part?: number; /** Only the old file has it. */ removed?: boolean }
 /** Each revision's PMI scene, as the diff compared them, read for one comparison, or why it could not be. */
@@ -717,6 +717,7 @@ export default function StepDiff({ before, after, answers = NO_ANSWERS, compared
         {diffed && (
           <aside className="diff-panel">
             <p className="diff-summary"><Mark verdict={diffed.report.verdict} /> {diffed.report.summary}</p>
+            {diffed.report.unread?.map(note => <p key={note} role="status" className="diff-status">⚠️ {note}</p>)}
             {changes.length > 0 && (
               <section className="diff-pmi" aria-label="PMI changes">
                 <h3>PMI changes</h3>

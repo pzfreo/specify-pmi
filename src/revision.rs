@@ -72,6 +72,10 @@ pub struct Revised {
     /// symmetric part): the tie is broken by the file's frame, and the report says so.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub frame_tie: Option<FrameTie>,
+    /// The edges of either part that couldn't be read, a sentence for each part that has any:
+    /// what is compared beside them can be wrong. The verdict does not count them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unread: Vec<String>,
     /// `face_map`, `new_faces` and `alignment`, only when asked for ([`DiffOptions::face_map`]).
     #[serde(flatten, skip_serializing_if = "Option::is_none")]
     pub matching: Option<Matching>,
@@ -1823,6 +1827,14 @@ pub fn diff_with_options(
             new: new_size,
         },
         frame_tie: None,
+        unread: [("old", &old_analysis), ("new", &new_analysis)]
+            .into_iter()
+            .filter_map(|(which, analysis)| {
+                let edges = analysis["unread_edges"].as_array()?;
+                let note = crate::features::unread_edges_note(edges)?;
+                Some(format!("In the {which} part, {note}."))
+            })
+            .collect(),
         matching: options.face_map.then(|| Matching::of(&corr)),
         new_unstated,
         faces: face_class,
@@ -2458,6 +2470,9 @@ impl Revised {
         }
         if let Some(tie) = &self.frame_tie {
             let _ = writeln!(s, "{}\n", tie.note);
+        }
+        for note in &self.unread {
+            let _ = writeln!(s, "⚠️ {note}\n");
         }
         if !self.features.is_empty() {
             s += "**What changed**\n\n";
