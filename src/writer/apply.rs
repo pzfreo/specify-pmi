@@ -305,9 +305,12 @@ fn applied_with(
 
 fn report(
     loaded: &LoadedPart,
-    lines: super::Lines,
+    mut lines: super::Lines,
     kernel: super::KernelWriteReport,
 ) -> WriteReport {
+    // Of the file as given: the part planned on may have been read again without its PMI, its
+    // entities numbered otherwise.
+    lines.warnings.extend(crate::features::unread_notes(loaded));
     WriteReport {
         output: loaded.path.clone(),
         written: lines.written,

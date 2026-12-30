@@ -197,8 +197,9 @@ except where a hash is taken (resume fingerprint, `pyjson.rs`).
   chord stands in for it (#482). The part is read, specified and written, but features and sizes
   beside such an edge can be wrong or missing: the review's `problems` carries one `warning`
   (`code: "unread_edges"`) that names every edge, on the faces beside them, and CLI/serve/MCP
-  analysis warnings and the write report say the same. `diff` lists it for each part in
-  `report.json`'s `unread`, in the Markdown and on stderr. A face whose surface did not resolve
+  analysis warnings and every write report say the same. `diff` lists it in `report.json`'s
+  `unread` (each part's own in an assembly, also of one added or removed), in the Markdown and on
+  stderr; `carry` in its report's `unread`, for both files. A face whose surface did not resolve
   has no area, so the part is refused, naming every such face; a closed edge that does not
   resolve is refused by haecceity, naming the edge.
   The measured record and source-face indices remain the matching/PMI inputs;

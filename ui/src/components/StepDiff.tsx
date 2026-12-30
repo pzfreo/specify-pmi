@@ -28,7 +28,7 @@ interface View {
   changes: Change[];
 }
 /** A comparison's report: its verdict and summary, and its PMI section with the two scenes it compared. */
-interface Report { verdict: string; summary: string; pmi?: DiffPmi; /** Edges that couldn't be read, a sentence for each part. */ unread?: string[] }
+interface Report { verdict: string; summary: string; pmi?: DiffPmi; }
 /** ``part``: Specify's index of the part drawn, in the new file (or the old, for a removed part); 0 by default. */
 interface Diffed { report: Report; markdown: string; view: View; part?: number; /** Only the old file has it. */ removed?: boolean }
 /** Each revision's PMI scene, as the diff compared them, read for one comparison, or why it could not be. */
@@ -45,6 +45,8 @@ interface PartRow {
   report?: Report;
   markdown?: string;
   view?: View;
+  /** Its edges and faces that couldn't be read, a sentence for each kind. */
+  unread?: string[];
 }
 interface AssemblyDiffed { report: { verdict: string; summary: string }; markdown: string; parts: PartRow[] }
 
@@ -449,7 +451,7 @@ export default function StepDiff({ before, after, answers = NO_ANSWERS, compared
     }[row.status] ?? 'Unchanged.';
     return {
       part: at, removed: !row.new,
-      report: { verdict: 'ok', summary, ...row.report?.pmi ? { pmi: row.report.pmi } : {} }, markdown: '',
+      report: { verdict: 'ok', summary, ...row.report?.pmi ? { pmi: row.report.pmi } : {} }, markdown: (row.unread ?? []).map(note => `⚠️ ${note}\n`).join('\n'),
       view: {
         new: mesh, old: mesh, motion: null, changes: [],
         faces: row.status === 'added' ? Object.fromEntries(all.map(f => [String(f), 'new' as const])) : {},
@@ -678,6 +680,7 @@ export default function StepDiff({ before, after, answers = NO_ANSWERS, compared
             <p className="diff-summary"><Mark verdict={assembly.report.verdict} /> {assembly.report.summary}</p>
             <p className="diff-hint">Point at a part to light it; open one, here or on the assembly, to turn it round on its own, a changed one with its changes coloured. ✅ nothing to decide, ⚠️ a decision is needed, ❌ Specify's review finds problems.</p>
             <PartsTable assembly={assembly} onOpen={open} onPoint={setPointedPart} />
+            {assembly.parts.flatMap(p => (p.unread ?? []).map(note => <p key={`${p.name}:${note}`} className="diff-status">⚠️ <strong>{p.name}</strong>: {note}</p>))}
           </aside>
         </div>
       )}
@@ -717,7 +720,6 @@ export default function StepDiff({ before, after, answers = NO_ANSWERS, compared
         {diffed && (
           <aside className="diff-panel">
             <p className="diff-summary"><Mark verdict={diffed.report.verdict} /> {diffed.report.summary}</p>
-            {diffed.report.unread?.map(note => <p key={note} role="status" className="diff-status">⚠️ {note}</p>)}
             {changes.length > 0 && (
               <section className="diff-pmi" aria-label="PMI changes">
                 <h3>PMI changes</h3>

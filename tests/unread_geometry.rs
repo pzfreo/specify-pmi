@@ -82,8 +82,8 @@ fn diff_says_which_revision_has_the_unread_edge() {
     assert!(revised.markdown("part", None).contains(&revised.unread[0]));
 }
 
-#[test]
-fn a_refused_part_names_every_unread_face() {
+/// The sound part with both its flat faces on surfaces haecceity does not read.
+fn faceless() -> String {
     let mut text = sound();
     for (plane, frame, id) in [("#43", "#44", "#900"), ("#93", "#94", "#901")] {
         let was = format!("{plane} = PLANE('',{frame});");
@@ -93,13 +93,68 @@ fn a_refused_part_names_every_unread_face() {
             &format!("{plane} = OFFSET_SURFACE('',{id},0.,.F.);\n{id} = PLANE('',{frame});"),
         );
     }
-    let why = api::analyse_reporting(&load(&text))
+    text
+}
+
+const BOTH_FACES: &str = "2 faces couldn't be read: face 1 (#105); face 2 (#109)";
+
+#[test]
+fn a_refused_part_names_every_unread_face() {
+    let why = api::analyse_reporting(&load(&faceless()))
         .unwrap_err()
         .to_string();
-    assert!(
-        why.contains("2 faces couldn't be read: face 1 (#105); face 2 (#109)"),
-        "{why}"
-    );
+    assert!(why.contains(BOTH_FACES), "{why}");
+}
+
+#[test]
+fn an_assembly_names_the_unread_geometry_of_every_part() {
+    // Unchanged, added and removed: none has a section of its own in the report.
+    for (old, new, status, says, times) in [
+        (
+            vec![text()],
+            vec![text()],
+            "unchanged",
+            "(#55, on face 0)",
+            2,
+        ),
+        (vec![], vec![text()], "added", "(#55, on face 0)", 1),
+        (vec![text()], vec![], "removed", "(#55, on face 0)", 1),
+        (vec![], vec![faceless()], "added", BOTH_FACES, 1),
+    ] {
+        let read =
+            |texts: &[String]| -> Vec<LoadedPart> { texts.iter().map(|t| load(t)).collect() };
+        let (old, new) = (read(&old), read(&new));
+        let compared = revision::assembly::diff(&old, &new).unwrap();
+        assert_eq!(compared.parts.len(), 1);
+        assert_eq!(compared.parts[0].status, status);
+        let shown = revision::assembly_diff(&old, &new, &compared, "assembly");
+        for told in [
+            &shown["report"]["parts"][0]["unread"],
+            &shown["parts"][0]["unread"],
+            &shown["markdown"],
+        ] {
+            let told = told.to_string();
+            assert_eq!(told.matches(says).count(), times, "{status}: {told}");
+        }
+    }
+    let good = [load(&sound())];
+    let compared = revision::assembly::diff(&good, &good).unwrap();
+    let shown = revision::assembly_diff(&good, &good, &compared, "assembly");
+    assert!(!shown.to_string().contains("unread"), "{shown}");
+}
+
+#[test]
+fn carry_says_which_file_has_the_unread_edge() {
+    let bytes = |text: String| text.into_bytes();
+    for (old, new, which) in [(text(), sound(), "old"), (sound(), text(), "new")] {
+        let done =
+            specify_pmi::carry::carry_bytes(("old.step", bytes(old)), ("new.step", bytes(new)))
+                .unwrap();
+        let unread = &done.report.unread;
+        assert_eq!(unread.len(), 1, "{unread:?}");
+        assert!(unread[0].starts_with(&format!("In the {which} part, 1 edge couldn't be read")));
+        assert!(done.report.markdown().contains(&unread[0]));
+    }
 }
 
 #[test]
@@ -109,7 +164,6 @@ fn the_command_line_warns_on_analyse_write_and_diff() {
     let at = |name: &str| dir.join(name);
     std::fs::write(at("bad.step"), text()).unwrap();
     std::fs::write(at("good.step"), sound()).unwrap();
-    std::fs::write(at("edits.json"), "{\"part.material\": \"steel\"}").unwrap();
     let run = |args: &[&str]| {
         let out = std::process::Command::new(env!("CARGO_BIN_EXE_specify-pmi"))
             .current_dir(&dir)
@@ -130,7 +184,15 @@ fn the_command_line_warns_on_analyse_write_and_diff() {
     assert!(!err.contains("couldn't be read"), "{err}");
     let (_, err) = run(&["diff", "good.step", "bad.step", "-o", "d"]);
     assert_eq!(err.matches(named).count(), 1, "{err}");
-    let (shown, _) = run(&["write", "bad.step", "edits.json", "-o", "w.step"]);
-    assert!(shown.contains(named), "{shown}");
+    // An answer, a decided none, and a list that changes nothing: each written its own way.
+    for edits in [
+        "{\"part.material\": \"steel\"}",
+        "{\"none\": [\"part.coating\"]}",
+        "{}",
+    ] {
+        std::fs::write(at("edits.json"), edits).unwrap();
+        let (shown, _) = run(&["write", "bad.step", "edits.json", "-o", "w.step"]);
+        assert_eq!(shown.matches(named).count(), 1, "{edits}: {shown}");
+    }
     std::fs::remove_dir_all(&dir).unwrap();
 }

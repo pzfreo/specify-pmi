@@ -76,6 +76,10 @@ pub struct PartChange {
     /// The part's own comparison, for a part in both files.
     #[serde(rename = "report", skip_serializing_if = "Option::is_none")]
     pub revised: Option<Revised>,
+    /// The edges and faces of either revision that couldn't be read, a sentence for each kind; also
+    /// of a part in one file only.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unread: Vec<String>,
     /// The old placements no new one is at, of a part placed a different number of times or
     /// moved, for [`Assembly::picture`].
     #[serde(skip)]
@@ -203,6 +207,7 @@ pub fn diff_with_options(
             old: count(old, o),
             new: count(new, n),
             revised,
+            unread: super::unread_in(o.map(|i| &old[i]), n.map(|j| &new[j])),
             gone,
         });
     }
@@ -335,9 +340,9 @@ impl Assembly {
                 viewer.map(|v| format!("[Turn {} round in 3D]({v}&part={})", p.name, uri(&p.name)));
             s += &r.markdown_headed(&format!("#### {}", p.name), None, link.as_deref());
         }
-        // A part without a section of its own still says which of its edges couldn't be read.
+        // A part without a section of its own still says what of it couldn't be read.
         for p in self.parts.iter().filter(|p| p.status != "changed") {
-            for note in p.revised.iter().flat_map(|r| &r.unread) {
+            for note in &p.unread {
                 let _ = writeln!(s, "⚠️ **{}** ({}): {note}\n", p.name, p.status);
             }
         }

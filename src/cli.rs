@@ -848,23 +848,16 @@ fn diff(old: &Path, new: &Path, args: &Compared, out: &mut impl Write) -> Result
             &json!({"verdict": compared.verdict(), "summary": compared.summary()}),
         ),
     )?;
-    // Every part of both files, also one that is only in one of them.
-    let (before, after) = match &compared {
-        crate::revision::Comparison::Part { before, after, .. } => {
-            (std::slice::from_ref(before), std::slice::from_ref(after))
-        }
-        crate::revision::Comparison::Assembly { before, after, .. } => (&before[..], &after[..]),
+    let unread: Vec<String> = match &compared {
+        crate::revision::Comparison::Part { revised, .. } => revised.unread.clone(),
+        crate::revision::Comparison::Assembly { compared, .. } => compared
+            .parts
+            .iter()
+            .flat_map(|p| p.unread.iter().map(|note| format!("{}: {note}", p.name)))
+            .collect(),
     };
-    for loaded in before.iter().chain(after) {
-        let unread = crate::features::unread_edges(loaded);
-        if let Some(note) = crate::features::unread_edges_note(&unread) {
-            eprintln!(
-                "warning: {}: part {} ({}): {note}",
-                loaded.path.display(),
-                loaded.binding.part,
-                loaded.name
-            );
-        }
+    for note in unread {
+        eprintln!("warning: {note}");
     }
     Ok(())
 }

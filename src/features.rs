@@ -303,9 +303,9 @@ pub fn unread_edges_note(edges: &[Value]) -> Option<String> {
     ))
 }
 
-/// Why a part can't be described: its faces whose surface haecceity could not resolve and which
-/// so have no area, each named with the `#N` it was read from. `None` when there are none.
-pub(crate) fn unread_faces_refusal(loaded: &LoadedPart) -> Option<String> {
+/// The faces whose surface haecceity could not resolve and which so have no area, each named with
+/// the `#N` it was read from; `None` when there are none.
+fn unread_faces_note(loaded: &LoadedPart) -> Option<String> {
     let faces: BTreeSet<usize> = loaded
         .unresolved_faces
         .iter()
@@ -320,19 +320,29 @@ pub(crate) fn unread_faces_refusal(loaded: &LoadedPart) -> Option<String> {
             None => format!("face {face}"),
         })
         .collect();
-    (!named.is_empty()).then(|| {
-        format!(
-            "part {}: {} couldn't be read: {}. The part can't be analysed without {}",
-            loaded.binding.part,
-            if named.len() == 1 {
-                "1 face".to_string()
-            } else {
-                format!("{} faces", named.len())
-            },
-            named.join("; "),
-            if named.len() == 1 { "it" } else { "them" }
-        )
-    })
+    let (count, them) = match named.len() {
+        0 => return None,
+        1 => ("1 face".to_string(), "it"),
+        n => (format!("{n} faces"), "them"),
+    };
+    Some(format!(
+        "{count} couldn't be read: {}. The part can't be analysed without {them}",
+        named.join("; ")
+    ))
+}
+
+/// Why a part can't be described: its [`unread_faces_note`].
+pub(crate) fn unread_faces_refusal(loaded: &LoadedPart) -> Option<String> {
+    unread_faces_note(loaded).map(|note| format!("part {}: {note}", loaded.binding.part))
+}
+
+/// What could not be read of a part, a sentence for its edges and one for its faces, each naming
+/// every one. Empty for a part read whole.
+pub fn unread_notes(loaded: &LoadedPart) -> Vec<String> {
+    unread_edges_note(&unread_edges(loaded))
+        .into_iter()
+        .chain(unread_faces_note(loaded))
+        .collect()
 }
 
 /// Every face of the part, one entry per face in index order (`Face::id` is the position), with

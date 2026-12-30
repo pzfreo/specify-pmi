@@ -1465,6 +1465,7 @@ fn write_verified(
             )?;
             (pmi, lines, made)
         };
+        lines.warnings.extend(crate::features::unread_notes(loaded));
         if let Some(bom) = intent.part.get("bom").and_then(Json::as_object) {
             for (key, value) in bom {
                 lines.written.push(format!("BOM {key} {value}"));
@@ -3779,9 +3780,6 @@ fn part_pmi_observed(
         .or(stated_process);
     let mut upgraded;
     let mut lines = Lines::default();
-    lines.warnings.extend(crate::features::unread_edges_note(
-        &crate::features::unread_edges(loaded),
-    ));
     let intent = if !intent
         .requirements
         .iter()
