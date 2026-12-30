@@ -11,9 +11,9 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
   Specify can't read. If the edge is open, a straight line stands in for it, so features and sizes
   beside it can be wrong or missing. Until now nothing said so. The command line, Python, MCP and
   the app now name every such edge, with its number in the file and the faces beside it: when a
-  part is analysed or written, when two revisions are compared, and when one's requirements are
-  carried onto the other. Check the features and
-  sizes there against your CAD model. A part whose edges can all be read gives no warning.
+  part is analysed or written, and when two revisions are compared. `carry` (command line, MCP and
+  Rust) names them for both files. Check the features and sizes there against your CAD model. A
+  part whose edges can all be read gives no warning.
   - In JSON: `unread_edges` in the analysis, a problem with `code: "unread_edges"` in the review,
     and `unread` in the reports of `diff` and `carry`. Each is there only when there is something
     to say.

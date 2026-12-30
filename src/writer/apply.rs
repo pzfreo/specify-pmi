@@ -308,8 +308,7 @@ fn report(
     mut lines: super::Lines,
     kernel: super::KernelWriteReport,
 ) -> WriteReport {
-    // Of the file as given: the part planned on may have been read again without its PMI, its
-    // entities numbered otherwise.
+    // Here, so that a list that plans no requirement says it too.
     lines.warnings.extend(crate::features::unread_notes(loaded));
     WriteReport {
         output: loaded.path.clone(),
