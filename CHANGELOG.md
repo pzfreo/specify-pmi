@@ -18,7 +18,7 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 - **If you keep ids or edit lists outside the STEP file**, read the ids again from the feature table.
   Some name another member of the same holes or another datum face now, and `write` refuses the old
   one: on NIST's FTC-10, `hole.position:hole_patterns.linear:188…193` is now `…:194…199`. The two
-  sizes of #477 have new ids too. Answers saved in the file need nothing.
+  sizes of #477 have new ids too. This isn't about answers saved in the file.
 - **Rust:** add `..Default::default()` where you write out `revision::DiffOptions`.
 - **TypeScript** (`@draftwright/specify-ui`): `area` and `centroid` of `PmiFace` can be absent. Check
   for that where you use them.
@@ -33,8 +33,8 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
   22 of 169 test parts saved by 0.5.1. The answers are listed for you, none is lost, and the
   requirements in the file stay.
 - Some spline faces, and flat faces with holes that overlap each other or run over the face's edge,
-  have no area any more. The spline face is
-  left out with the features on it; no datum is suggested on the flat one.
+  have no area any more. The spline face is left out with the features on it; no datum is suggested
+  on the flat one.
 - Some parts take longer to read. Most take about as long as before, but 7 of 212 parts in our corpus
   take over 20% more work, one of them 2.7 times as much.
 
