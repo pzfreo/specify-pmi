@@ -10,6 +10,8 @@
 # keyed:          the same block with Ø4, Ø6 and Ø2 holes that fit one way only.
 # keyed_moved:    keyed turned 90° about Z, then moved (25.4, −50.8, 12.7) mm.
 # keyed_moved_in: keyed_moved, the file in inches.
+# keyed_nudged:   keyed moved 0.04 mm in X.
+# keyed_tilted:   keyed turned 0.4° about Z.
 # keyed_mirrored: keyed mirrored in the plane X = 0, which is keyed turned over about Y.
 # handed:         keyed, its Ø6 hole 4 deep from the top: no turn makes it its mirror image.
 # handed_mirrored: handed mirrored in the plane X = 0.
@@ -68,6 +70,8 @@ moved = turned(keyed, pi / 2, (25.4, -50.8, 12.7))
 save("keyed", keyed)
 save("keyed_moved", moved)
 save("keyed_moved_in", moved, "INCH")
+save("keyed_nudged", turned(keyed, 0, (0.04, 0, 0)))
+save("keyed_tilted", turned(keyed, pi / 450))
 save("keyed_mirrored", plate(40, [(-x, y, r) for x, y, r in holes]))
 for name, side in (("handed", 1), ("handed_mirrored", -1)):
     part = Box(40, 20, 10)

@@ -1781,7 +1781,7 @@ fn a_change_of_material_is_reported_as_any_requirement_is() {
         (item.id.as_str(), item.on.as_str()),
         ("part.material", "the part")
     );
-    assert_eq!(changed.summary, "1 change to the PMI.");
+    assert_eq!(changed.summary, "Same geometry. 1 change to the PMI.");
     let report = changed.markdown("plate.step", None);
     assert!(
         report.contains("- MATERIAL: 6082-T6 → MATERIAL: 7075-T6 (the part)"),

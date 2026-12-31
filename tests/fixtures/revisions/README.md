@@ -13,6 +13,10 @@ Pairs of revisions of one small part (`<case>.old.step.gz`, `<case>.new.step.gz`
 | `plate_thickened` | the plate 10 → 12 thick; its pattern holes are symmetric repeats |
 | `whole_part_moved` | the whole part turned and moved, nothing else |
 
+`ripple` is ours, made by `ripple.py`: a block with a free-form top whose ripple doubles, which
+changes neither the volume nor what quiddity compares of that face. `sheets` (`sheets.py`) is three
+open sheets, one of which changes its outline but not its area or middle.
+
 The `complex_*` pairs are made by `complex.py` (build123d; specify-pmi #56): a 100 × 80 × 10
 plate with 4 × Ø6 holes on a Ø60 circle, a pocket, two chamfers and a boss underneath (each
 `.old`), changed in ways that read badly before, each `.new`:

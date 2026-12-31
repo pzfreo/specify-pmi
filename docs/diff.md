@@ -135,12 +135,26 @@ each face, and the rest of the report is the same either way.
     or rests on a face that changed (see "Requirements to check"), or a requirement of the old
     file is changed or removed (see "PMI"). Where a feature moved or changed size, that includes
     a requirement only the new file states; where features were joined or split, only one the old
-    file states too, because there is no older requirement to question.
+    file states too.
 - **The summary** counts the changes by family ("2 holes changed, 8 rounds and surfaces with
   them"). Fillets, blends, chamfers and freeform surfaces that change along with another
   feature are counted after it. Features that don't pair one to one are counted too: "2 holes
   became 1", "1 hole became 2", or "4 holes can't be matched one to one". It says "No feature
-  changed" only when nothing is listed under "What changed".
+  changed" only when nothing is listed under "What changed". What else changed is said with it:
+  - Faces no feature explains are counted: "1 hole moved, 1 other face moved", or "No feature
+    changed, but 1 face moved." Faces that only grew or shrank because a neighbour moved aren't.
+  - Faces that only divide the same planes otherwise are called that: "No feature changed; the
+    faces are divided differently, volume and surface area are the same."
+  - If nothing is listed but the part's bounding box, volume or surface area changed, it says so:
+    "No feature changed, but the bounding box did (Z +0.65 mm)."
+  - "Same geometry." means that no face changed: sizes agree to a millionth and positions to a
+    hundred-thousandth of the part's size, about 0.001 mm on a 100 mm part. "Moved as a whole" is
+    added when the part lies elsewhere in its own frame; where a file places the part isn't
+    compared.
+  - **Free-form faces are compared by area and mean direction, so a small change of their shape can
+    be missed.** So can a new outline of an open sheet, a face of no solid. A part that has either is
+    therefore called "Same geometry" only when both files describe it exactly alike, to the last
+    digit.
 - **The measures** are the volume, surface area, bounding box and face count, before and after.
 - **What changed** groups the features that changed in the same way. Each one is named as a
   drawing names it, with its size ("2× Ø5 × 30 through holes", "R1 fillet", "10 thick plate").

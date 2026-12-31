@@ -27,6 +27,15 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 - **`diff`'s summary counts features that were joined or split** (#487): "2 holes became 1", "1 hole
   became 2". Where features can't be matched one to one, it says that. Until now it left these
   out and could say "No feature changed" above a list of changes. The verdict is as before.
+- **`diff`'s summary says what changed besides the features** (#487). A block with one end pushed
+  out was "No feature changed."; now it's "No feature changed, but 1 face moved." If only the
+  bounding box, volume or surface area shows a change, the summary names that. When nothing changed
+  it says "Same geometry.", with "moved as a whole" if the part lies elsewhere. A small change of
+  shape in a free-form face can still be missed (pzfreo/quiddity#1000), as can an open sheet's.
+- **`diff` measures parts made of open sheets**: their area and bounding box were given as 0. Their
+  volume is now "unknown" (`null` in `report.json`), as there is none. Places given from the part's
+  corner are measured from the sheets' real corner, and an assembly lists such a part as changed
+  when its area or box did.
 - **A mesh refused for `max_deviation_mm` now says which condition failed**: the deviation or the
   area, each with its figure and its limit, and why it stopped trying. The area was named only in
   some cases, so a refusal could show a deviation within the limit and no other reason. What is

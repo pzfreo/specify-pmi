@@ -88,7 +88,7 @@ fn a_turned_part_has_not_changed() {
     assert_eq!(r.verdict, "ok", "{}", r.summary);
     assert!(r.features.is_empty());
     assert!(r.check.is_empty());
-    assert_eq!(r.summary, "No feature changed.");
+    assert_eq!(r.summary, "Same geometry.");
     let json = serde_json::to_value(&r).unwrap();
     for gone in ["answers", "unresolved", "questions", "problems", "migrated"] {
         assert!(json.get(gone).is_none(), "{gone}");
@@ -182,7 +182,10 @@ fn the_report_says_what_changed_in_words() {
         "{thickened}"
     );
     // quiddity 0.7.1 (#427) aligns the revision from what survived, so every hole pairs.
-    assert!(thickened.contains("✅ 9 holes changed.\n"), "{thickened}");
+    assert!(
+        thickened.contains("✅ 9 holes changed, 1 other face moved.\n"),
+        "{thickened}"
+    );
     // The whole part, before and after.
     for row in [
         "| Volume | 58,494 mm³ | 70,193 mm³ | +11,699 mm³ (+20%) |",
@@ -274,7 +277,7 @@ fn a_changed_cad_tolerance_is_reported() {
     let md = r.markdown("CTC 01", None);
     assert!(md.contains("- ⏥ 0.2 → ⏥ 0.1 (50 thick plate)"), "{md}");
     assert!(
-        md.starts_with("### CTC 01: Specify\n\n⚠️ 1 change to the PMI."),
+        md.starts_with("### CTC 01: Specify\n\n⚠️ Same geometry. 1 change to the PMI."),
         "{md}"
     );
 }
@@ -360,7 +363,7 @@ fn a_real_part_s_report_names_what_a_person_changed() {
     // The holes first; the rounds and drafted surfaces that follow them counted after.
     assert!(
         r.summary
-            .starts_with("2 holes changed, 8 rounds and surfaces with them, 1 change to the PMI."),
+            .starts_with("2 holes changed, 8 rounds and surfaces with them, 4 other faces changed, 2 moved, 1 change to the PMI."),
         "{}",
         r.summary
     );
@@ -513,7 +516,7 @@ fn a_whole_part_moved_is_said_and_its_changes_found_where_it_is() {
 #[test]
 fn the_same_part_built_another_way_has_not_changed() {
     let md = complex("complex_remodelled");
-    assert!(md.contains("✅ No feature changed."), "{md}");
+    assert!(md.contains("✅ Same geometry."), "{md}");
     assert!(!md.contains("The whole part moved"), "{md}");
 }
 
@@ -1593,6 +1596,10 @@ fn the_summary_says_no_feature_changed_only_when_none_is_listed() {
                 let said = r.summary.starts_with("No feature changed");
                 assert!(!said, "{case}: {}", r.summary);
             }
+            // Nor is it all that is said when another face is listed.
+            if !r.other_faces.is_empty() {
+                assert_ne!(r.summary, "No feature changed.", "{case}");
+            }
         }
     }
 }
@@ -1631,4 +1638,92 @@ fn a_tolerance_on_a_joined_or_split_hole_is_to_decide() {
             );
         }
     }
+}
+
+#[test]
+fn the_summary_says_what_changed_besides_the_features() {
+    let said = |old: &LoadedPart, new: &LoadedPart| diff(old, new).unwrap().summary;
+    for (case, there, back) in [
+        // Only the pushed face, not those that grew with it.
+        (
+            "block_face_pushed",
+            "No feature changed, but 1 face moved.",
+            "No feature changed, but 1 face moved.",
+        ),
+        (
+            "pmi_split",
+            "No feature changed; the faces are divided differently, volume and surface area are \
+             the same.",
+            "No feature changed; the faces are divided differently, volume and surface area are \
+             the same.",
+        ),
+        (
+            "spindle_pmi",
+            "Same geometry. 6 changes to the PMI.",
+            "Same geometry. 6 changes to the PMI.",
+        ),
+        (
+            "plate_split",
+            "1 channel added, 1 section recess added, 1 other face removed, 3 added.",
+            "1 channel removed, 1 section recess removed, 3 other faces removed, 1 added.",
+        ),
+    ] {
+        let (old, new) = pair(case);
+        assert_eq!(said(&old, &new), there, "{case}");
+        assert_eq!(said(&new, &old), back, "{case}, back");
+    }
+    assert_eq!(
+        said(&plate("plate"), &plate("plate_longer")),
+        "1 hole moved, 1 other face moved."
+    );
+    // However little it moved.
+    for moved in ["keyed_nudged", "keyed_tilted"] {
+        let summary = said(&plate("keyed"), &plate(moved));
+        assert_eq!(summary, "Same geometry, moved as a whole.", "{moved}");
+    }
+    // Turned, then moved; turned onto itself; and a mirror image that no turn makes the same.
+    assert_eq!(
+        said(&plate("keyed"), &plate("keyed_moved")),
+        "Same geometry, moved as a whole."
+    );
+    assert_eq!(
+        said(&plate("plate"), &plate("plate_turned")),
+        "Same geometry."
+    );
+    assert!(!said(&plate("handed"), &plate("handed_mirrored")).contains("Same geometry"));
+}
+
+#[test]
+fn a_free_form_part_is_the_same_only_to_the_last_bit() {
+    // quiddity finds these two the same (pzfreo/quiddity#1000); the box says otherwise.
+    let (old, new) = pair("ripple");
+    let r = diff(&old, &new).unwrap();
+    assert_eq!(
+        r.summary,
+        "No feature changed, but the bounding box did (Z +0.65 mm)."
+    );
+    assert!(r.markdown("Block", None).contains("| Z +0.65 |"));
+    assert_eq!(diff(&old, &old).unwrap().summary, "Same geometry.");
+    let stated = written(&old, json!({ "part.material": "6061-T6" }));
+    let r = diff(&old, &stated).unwrap();
+    assert!(r.summary.starts_with("Same geometry. "), "{}", r.summary);
+}
+
+#[test]
+fn open_sheets_are_the_same_only_to_the_last_bit() {
+    // Nothing borders a sheet's free edges, so quiddity finds a changed outline the same.
+    let (old, new) = pair("sheets");
+    let r = diff(&old, &new).unwrap();
+    assert_eq!(
+        r.summary,
+        "No feature changed, but the bounding box did (X +10, Y -5 mm)."
+    );
+    assert_eq!(diff(&old, &old).unwrap().summary, "Same geometry.");
+    // The sheets' own area and box, and no volume.
+    let md = r.markdown("Sheets", None);
+    assert!(md.contains("| Volume | unknown | unknown |"), "{md}");
+    assert!(
+        md.contains("| Surface area | 592 mm² | 592 mm² | unchanged |"),
+        "{md}"
+    );
 }

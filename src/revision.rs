@@ -362,7 +362,8 @@ pub struct Measures {
 }
 
 /// A part's size: its solids' volume (mm³) and area (mm²), `None` where a face's mass can't be
-/// computed, and the box around them (mm, in the part's own coordinates).
+/// computed, and the box around them (mm, in the part's own coordinates). A part of open sheets
+/// has no volume, and its faces' area and box.
 #[derive(Clone, Debug, Serialize)]
 pub struct Size {
     pub volume: Option<f64>,
@@ -372,7 +373,28 @@ pub struct Size {
     pub faces: usize,
 }
 
+/// The whole part's measures. A part of open sheets has no solid and so no volume; its area is
+/// its faces' and its box the whole part's.
 fn size(part: &Part) -> Size {
+    if part.solids.is_empty() {
+        let areas: Option<Vec<f64>> = (0..part.faces.len())
+            .map(|f| part.face_moments(f).map(|m| m.area))
+            .collect();
+        let b = part.bounds();
+        let known = !part.faces.is_empty() && b.min.iter().chain(&b.max).all(|x| x.is_finite());
+        let (min, max) = if known {
+            (b.min, b.max)
+        } else {
+            ([0.0; 3], [0.0; 3])
+        };
+        return Size {
+            volume: None,
+            area: areas.map(|a| a.iter().sum()),
+            min,
+            max,
+            faces: part.faces.len(),
+        };
+    }
     let solids = 0..part.solids.len();
     let mass: Option<Vec<(f64, f64)>> = solids.clone().map(|i| part.solid_mass(i)).collect();
     let (mut min, mut max) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
@@ -684,6 +706,173 @@ fn counted(features: &[FeatureChange]) -> Vec<String> {
         });
     }
     part
+}
+
+/// The changes to faces no feature explains, counted: `1 other face moved`, `2 other faces
+/// removed`, or `1 face moved` as *name* has it. A face only trimmed or extended by its
+/// neighbours' changes is left out, unless *all* asks for those where there is no other: the
+/// summary then has nothing else to say.
+fn counted_faces(faces: &[FaceChange], name: &str, all: bool) -> Vec<String> {
+    let counts = |trimmed: bool| {
+        let mut counts: Vec<(&str, usize)> = Vec::new();
+        for c in faces.iter().filter(|c| c.trimmed == trimmed) {
+            let done = match c.class.as_str() {
+                "orphaned" => "removed",
+                "new" => "added",
+                "ambiguous" => "can't be told",
+                "moved" => "moved",
+                _ if c.offset.is_some_and(|d| d.abs() >= 0.005)
+                    || c.tilt.is_some()
+                    || c.axis_move
+                        .is_some_and(|m| m.iter().any(|x| x.abs() >= 0.005)) =>
+                {
+                    "moved"
+                }
+                _ => "changed",
+            };
+            match counts.iter_mut().find(|(d, _)| *d == done) {
+                Some((_, n)) => *n += 1,
+                None => counts.push((done, 1)),
+            }
+        }
+        counts
+    };
+    let mut said = counts(false);
+    if said.is_empty() && all {
+        said = counts(true);
+    }
+    // What they are is said once: `1 other face removed, 2 added`.
+    said.into_iter()
+        .enumerate()
+        .map(|(i, (done, n))| {
+            let many = if i == 0 {
+                plural_of(n, name)
+            } else {
+                n.to_string()
+            };
+            match done {
+                "can't be told" => format!("{many} can't be matched one to one"),
+                _ => format!("{many} {done}"),
+            }
+        })
+        .collect()
+}
+
+/// Whether the listed faces only divide the same surfaces otherwise: every one is a plane that
+/// was removed or added, and on each plane as much area went as came, about the same middle. The
+/// part's volume, area and box must be the same too.
+fn only_divided(faces: &[FaceChange], measures: &Measures) -> bool {
+    let near = |a: f64, b: f64| (a - b).abs() < 0.005;
+    let (o, n) = (&measures.old, &measures.new);
+    let same = |a: Option<f64>, b: Option<f64>| a.zip(b).is_some_and(|(a, b)| near(a, b));
+    if !same(o.volume, n.volume)
+        || !same(o.area, n.area)
+        || !(0..3).all(|k| near(o.max[k] - o.min[k], n.max[k] - n.min[k]))
+    {
+        return false;
+    }
+    // Per plane (its normal and offset): the area that came less the area that went, and the
+    // same of its first moment.
+    let mut planes: Vec<([f64; 3], f64, f64, [f64; 3])> = Vec::new();
+    for c in faces.iter().filter(|c| !c.trimmed) {
+        let sign = match c.class.as_str() {
+            "new" => 1.0,
+            "orphaned" => -1.0,
+            _ => return false,
+        };
+        let (Some(normal), Some(area)) = (c.normal, c.only_area) else {
+            return false;
+        };
+        let offset: f64 = (0..3).map(|k| normal[k] * c.at[k]).sum();
+        let moment = c.at.map(|x| sign * area * x);
+        match planes.iter_mut().find(|(m, d, ..)| {
+            (0..3).all(|k| (m[k] - normal[k]).abs() < 1e-5) && (d - offset).abs() < 0.001
+        }) {
+            Some((_, _, a, first)) => {
+                *a += sign * area;
+                for k in 0..3 {
+                    first[k] += moment[k];
+                }
+            }
+            None => planes.push((normal, offset, sign * area, moment)),
+        }
+    }
+    let size = (0..3).map(|k| o.max[k] - o.min[k]).fold(0.0, f64::max);
+    !planes.is_empty()
+        && planes.iter().all(|(_, _, area, moment)| {
+            area.abs() < 0.005 && moment.iter().all(|m| m.abs() < 0.005 * size.max(1.0))
+        })
+}
+
+/// Whether the two parts are one geometry, and if so whether the whole part moved: the same to the
+/// last bit, or found so by quiddity. Its finding is not enough where it compares too little: a
+/// free-form face, which it compares by area to 1e-3, middle and mean direction, so that a ripple
+/// can leave those the same (pzfreo/quiddity#1000); a face of no solid, whose free edges nothing
+/// compares; or something unread or unmeasured.
+fn same_geometry(corr: &Correspondence, parts: [&LoadedPart; 2]) -> Option<bool> {
+    use haecceity::geom::Surface;
+    let [old, new] = parts;
+    if old.part.same_brep(&new.part) {
+        return Some(false);
+    }
+    let same = matches!(
+        corr.verdict,
+        qc::Verdict::Unchanged | qc::Verdict::Symmetric
+    ) && corr.alignment.found
+        && parts.iter().all(|p| {
+            !p.part.solids.is_empty()
+                && crate::features::unread_notes(p).is_empty()
+                && crate::features::unmeasured_faces(p).is_empty()
+                && p.part.faces.iter().all(|f| {
+                    f.solid.is_some()
+                        && matches!(
+                            f.surface,
+                            Surface::Plane { .. }
+                                | Surface::Cylinder { .. }
+                                | Surface::Cone { .. }
+                                | Surface::Sphere { .. }
+                                | Surface::Torus { .. }
+                        )
+                })
+        });
+    // A symmetric part saved turned fills the same space: quiddity says it lies on itself, and
+    // has not moved. Any other motion counts, also one too small for the report to give in words.
+    same.then_some(corr.self_fit != Some(true))
+}
+
+/// The part's sizes along the axes that changed, as the report's table has them: `Z +0.65`.
+fn grown(old: &Size, new: &Size) -> Vec<String> {
+    (0..3)
+        .filter_map(|k| {
+            let d = (new.max[k] - new.min[k]) - (old.max[k] - old.min[k]);
+            (d.abs() >= 0.005)
+                .then(|| format!("{} {}{}", AXES[k], if d > 0.0 { "+" } else { "" }, num(d)))
+        })
+        .collect()
+}
+
+/// Whether an alignment turns the part, however little: its box then says nothing of its shape.
+fn turned_at_all(a: &qc::Alignment) -> bool {
+    a.found
+        && (0..3)
+            .any(|i| (0..3).any(|j| (a.rotation[i][j] - f64::from(u8::from(i == j))).abs() > 1e-5))
+}
+
+/// The first of the whole part's measures that changed, by the report's table: its box (not that
+/// of a part that was turned), volume or area. For when nothing else is found to have changed.
+fn measure_changed(m: &Measures, turned: bool) -> Option<String> {
+    let grown = grown(&m.old, &m.new);
+    if !turned && !grown.is_empty() {
+        return Some(format!("the bounding box did ({} mm)", grown.join(", ")));
+    }
+    let by = |old: Option<f64>, new: Option<f64>| {
+        let d = new? - old?;
+        (d.abs() >= 0.005).then(|| format!("{}{}", if d > 0.0 { "+" } else { "" }, amount(d)))
+    };
+    if let Some(d) = by(m.old.volume, m.new.volume) {
+        return Some(format!("the volume did ({d} mm³)"));
+    }
+    by(m.old.area, m.new.area).map(|d| format!("the surface area did ({d} mm²)"))
 }
 
 /// A count of a thing: `1 answer`, `3 answers`.
@@ -1862,7 +2051,34 @@ pub fn diff_with_options(
             format!("{n} {many}")
         }
     };
+    let measures = Measures {
+        old: old_size,
+        new: new_size,
+    };
     let mut part = counted(&feature_changes);
+    // With no feature to list, what there is to say of the geometry is a sentence of its own.
+    let mut geometry = None;
+    if !part.is_empty() {
+        part.append(&mut counted_faces(&other_faces, "other face", false));
+    } else if !other_faces.is_empty() {
+        geometry = Some(if only_divided(&other_faces, &measures) {
+            "No feature changed; the faces are divided differently, volume and surface area are \
+             the same."
+                .to_string()
+        } else {
+            let faces = counted_faces(&other_faces, "face", true).join(", ");
+            format!("No feature changed, but {faces}.")
+        });
+    } else if let Some(moved) = same_geometry(&corr, [old, new]) {
+        geometry = Some(if moved {
+            "Same geometry, moved as a whole.".to_string()
+        } else {
+            "Same geometry.".to_string()
+        });
+    } else {
+        geometry = measure_changed(&measures, turned_at_all(&corr.alignment))
+            .map(|what| format!("No feature changed, but {what}."));
+    }
     // Renumbering alone is not a change to a requirement (it is listed after the changes).
     let pmi_changes = pmi.items.iter().filter(|c| c.class != "renumbered").count();
     if pmi_changes > 0 {
@@ -1882,13 +2098,18 @@ pub fn diff_with_options(
             )
         ));
     }
-    let mut part = if part.is_empty() {
-        "No feature changed".to_string()
-    } else {
-        part.join(", ")
-    };
-    part[..1].make_ascii_uppercase();
-    let mut summary = format!("{part}.");
+    if part.is_empty() && geometry.is_none() {
+        part.push("No feature changed".to_string());
+    }
+    let mut summary = geometry.unwrap_or_default();
+    if !part.is_empty() {
+        let mut part = part.join(", ");
+        part[..1].make_ascii_uppercase();
+        if !summary.is_empty() {
+            summary.push(' ');
+        }
+        summary.push_str(&format!("{part}."));
+    }
     if !check_lines.is_empty() {
         summary.push_str(&format!(
             " {} need{} checking: {}",
@@ -1914,10 +2135,7 @@ pub fn diff_with_options(
         other_faces,
         unchanged_faces,
         context_faces,
-        measures: Measures {
-            old: old_size,
-            new: new_size,
-        },
+        measures,
         frame_tie: None,
         unread: unread_in(Some(old), Some(new)),
         matching: options.face_map.then(|| Matching::of(&corr)),
@@ -2299,6 +2517,25 @@ impl FaceChange {
     }
 }
 
+/// [`Revised::motion`] of an alignment.
+fn motion_of(a: &qc::Alignment) -> Option<String> {
+    if !a.found {
+        return None;
+    }
+    let mut words = Vec::new();
+    if let Some((degrees, about)) = turn(&a.rotation) {
+        words.push(format!("turned {}° about {about}", num(degrees)));
+    }
+    let shift: Vec<String> = (0..3)
+        .filter(|&i| a.translation[i].abs() >= 0.05)
+        .map(|i| format!("{} {}", AXES[i], signed(a.translation[i])))
+        .collect();
+    if !shift.is_empty() {
+        words.push(format!("moved {}", shift.join(", ")));
+    }
+    (!words.is_empty()).then(|| words.join(", "))
+}
+
 impl Revised {
     /// The report's "What changed" lines, alike changes to alike features as one, each with the
     /// indices in [`Revised::features`] of the features it is about.
@@ -2402,22 +2639,7 @@ impl Revised {
     /// The whole part's move between the revisions, in words, when one was found and it is
     /// more than rounding: `turned 90° about Z, moved X +15, Y −8`.
     pub fn motion(&self) -> Option<String> {
-        let a = &self.correspondence.as_ref()?.alignment;
-        if !a.found {
-            return None;
-        }
-        let mut words = Vec::new();
-        if let Some((degrees, about)) = turn(&a.rotation) {
-            words.push(format!("turned {}° about {about}", num(degrees)));
-        }
-        let shift: Vec<String> = (0..3)
-            .filter(|&i| a.translation[i].abs() >= 0.05)
-            .map(|i| format!("{} {}", AXES[i], signed(a.translation[i])))
-            .collect();
-        if !shift.is_empty() {
-            words.push(format!("moved {}", shift.join(", ")));
-        }
-        (!words.is_empty()).then(|| words.join(", "))
+        motion_of(&self.correspondence.as_ref()?.alignment)
     }
 
     /// The report as Markdown, for a pull request comment; *image* is the picture's link.
@@ -2482,15 +2704,7 @@ impl Revised {
                 };
             let extent = |z: &Size| [0, 1, 2].map(|k| z.max[k] - z.min[k]);
             let boxed = |z: &Size| extent(z).map(num).join(" × ") + " mm";
-            let (eo, en) = (extent(o), extent(n));
-            let axes = ["X", "Y", "Z"];
-            let grown: Vec<String> = (0..3)
-                .filter(|&k| (en[k] - eo[k]).abs() >= 0.005)
-                .map(|k| {
-                    let d = en[k] - eo[k];
-                    format!("{} {}{}", axes[k], if d > 0.0 { "+" } else { "" }, num(d))
-                })
-                .collect();
+            let grown = grown(o, n);
             let shifted = (0..3).any(|k| (n.min[k] - o.min[k]).abs() >= 0.005);
             let box_change = match (grown.is_empty(), shifted) {
                 (true, false) => "unchanged".to_string(),
