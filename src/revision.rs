@@ -615,7 +615,8 @@ fn counted(features: &[FeatureChange]) -> Vec<String> {
                 0 => std::cmp::Ordering::Equal,
                 now => now.cmp(&fs.len()),
             };
-            // One line can hold several families: they are alike in words and place.
+            // One line can hold several families, alike in words and place: its new features are
+            // counted with the first.
             for (n, f) in fs.iter().enumerate() {
                 let family = f.family.as_str();
                 if follows(family) && way.is_ne() {
@@ -664,7 +665,7 @@ fn counted(features: &[FeatureChange]) -> Vec<String> {
         .collect();
     for ((family, way), was, now) in &unpaired {
         let features = plural_of(*was, &singular(family));
-        part.push(if way.is_eq() || now.len() == *was {
+        part.push(if way.is_eq() || now.is_empty() || now.len() == *was {
             format!("{features} can't be matched one to one")
         } else {
             format!("{features} became {}", now.len())

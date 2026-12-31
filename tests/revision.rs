@@ -1557,6 +1557,10 @@ fn holes_that_were_joined_or_split_are_in_the_summary() {
         assert!(md.contains(&format!("✅ {summary}")), "{md}");
         assert!(md.contains(line), "{md}");
     }
+    let (old, new) = pair("complex_many");
+    let r = diff(&new, &old).unwrap();
+    let said = "4 holes can't be matched one to one";
+    assert!(r.summary.contains(said), "{}", r.summary);
 }
 
 #[test]
@@ -1577,9 +1581,13 @@ fn the_summary_says_no_feature_changed_only_when_none_is_listed() {
         .collect();
     cases.sort();
     assert!(cases.len() > 20, "{cases:?}");
-    for case in cases {
-        let (old, new) = pair(&case);
-        for (a, b) in [(&old, &new), (&new, &old)] {
+    let mut pairs: Vec<_> = cases
+        .iter()
+        .map(|case| (case.as_str(), pair(case)))
+        .collect();
+    pairs.push(("plate", (plate("plate"), plate("plate_one"))));
+    for (case, (old, new)) in &pairs {
+        for (a, b) in [(old, new), (new, old)] {
             let r = diff(a, b).unwrap();
             if !r.features.is_empty() {
                 let said = r.summary.starts_with("No feature changed");
