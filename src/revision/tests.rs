@@ -662,3 +662,57 @@ fn a_requirement_changed_or_removed_is_to_be_decided_and_one_added_or_renumbered
     assert_eq!(verdict(&["removed"]), "decide");
     assert_eq!(verdict(&["added", "changed", "renumbered"]), "decide");
 }
+
+#[test]
+fn faces_are_divided_differently_only_on_the_same_planes() {
+    let size = Size {
+        volume: Some(1000.0),
+        area: Some(600.0),
+        min: [0.0; 3],
+        max: [10.0; 3],
+        faces: 6,
+    };
+    let measures = Measures {
+        old: size.clone(),
+        new: size,
+    };
+    let face = |class: &str, area: f64, at: [f64; 3]| -> FaceChange {
+        FaceChange {
+            class: class.into(),
+            old: None,
+            new: None,
+            candidates: vec![],
+            kind: "plane".into(),
+            was_kind: None,
+            area: None,
+            only_area: Some(area),
+            normal: Some([0.0, 0.0, 1.0]),
+            offset: None,
+            tilt: None,
+            radius: None,
+            only_radius: None,
+            axis: None,
+            axis_move: None,
+            at,
+            trimmed: false,
+        }
+    };
+    let whole = face("orphaned", 100.0, [5.0, 5.0, 10.0]);
+    let halves = [
+        face("new", 50.0, [2.5, 5.0, 10.0]),
+        face("new", 50.0, [7.5, 5.0, 10.0]),
+    ];
+    let with = |others: &[FaceChange]| [std::slice::from_ref(&whole), others].concat();
+    assert!(only_divided(&with(&halves), &measures));
+    // As much area, but somewhere else on the plane, or on another plane: a face that moved.
+    let aside = face("new", 100.0, [6.0, 5.0, 10.0]);
+    assert!(!only_divided(&with(&[aside]), &measures));
+    let lower = face("new", 100.0, [5.0, 5.0, 9.0]);
+    assert!(!only_divided(&with(&[lower]), &measures));
+    // Beside a face that changed otherwise nothing is proved.
+    let changed = face("adapted", 1.0, [0.0; 3]);
+    assert!(!only_divided(
+        &[with(&halves), vec![changed]].concat(),
+        &measures
+    ));
+}

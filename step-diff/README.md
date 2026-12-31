@@ -43,8 +43,9 @@ checks its checksum.
 ## Reading the comment
 
 - **The summary line** counts what changed by family ("2 holes changed, 8 rounds and surfaces
-  with them"), then names any requirements that need checking. ✅ means no requirement needs
-  checking and none was changed or removed; one that was only added keeps it. ⚠️ means a person
+  with them, 1 other face moved") or says "Same geometry.", then names any requirements that need
+  checking. ✅ means no requirement needs checking and none was changed or removed; one that was
+  only added keeps it. ⚠️ means a person
   should look: a requirement is on a feature or face that changed, or a requirement was changed or
   removed. An assembly takes the worst mark of its changed
   parts; a part added or removed is listed and doesn't change the mark.
