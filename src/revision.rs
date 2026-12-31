@@ -559,6 +559,133 @@ fn xyz(v: &Value) -> Option<[f64; 3]> {
     }
 }
 
+/// Alike changes to alike features, which read as one line of the report: what they share, the
+/// changes and their indices.
+type AlikeChanges<'a> = (
+    (&'a str, &'a str, String, &'a str, &'a str, &'a str),
+    Vec<&'a FeatureChange>,
+    Vec<usize>,
+);
+
+/// *features* in the groups the report lists them in: `2× Ø5 × 30 through holes removed`.
+fn alike_changes(features: &[FeatureChange]) -> Vec<AlikeChanges<'_>> {
+    let mut groups: Vec<AlikeChanges> = Vec::new();
+    for (i, f) in features.iter().enumerate() {
+        let key = (
+            f.class.as_str(),
+            f.what.as_str(),
+            sizes(&f.changes),
+            f.place.on.as_str(),
+            f.place.from.as_str(),
+            f.became.as_str(),
+        );
+        match groups.iter_mut().find(|(k, _, _)| *k == key) {
+            Some((_, fs, is)) => {
+                fs.push(f);
+                is.push(i);
+            }
+            None => groups.push((key, vec![f], vec![i])),
+        }
+    }
+    groups
+}
+
+/// The new features ambiguous ones could be, in their place, each once.
+fn there<'a>(fs: &[&'a FeatureChange]) -> BTreeSet<&'a str> {
+    fs.iter()
+        .flat_map(|f| f.there.iter().map(String::as_str))
+        .collect()
+}
+
+/// What changed in the part, counted by family: `2 holes removed`, `1 boss changed`, `2 holes
+/// became 1`. Everything the report lists under "What changed" is counted here, whatever its
+/// class: this is empty only when that list is.
+fn counted(features: &[FeatureChange]) -> Vec<String> {
+    // Rounds and surfaces follow the features they border: counted together, after them.
+    let follows = |family: &str| ROUNDS.contains(&family);
+    let mut rounds = 0;
+    let mut counts: Vec<((&str, &str), usize)> = Vec::new();
+    // Features that don't pair one to one, by family and whether they became fewer or more.
+    type Unpaired<'a> = ((&'a str, std::cmp::Ordering), usize, BTreeSet<&'a str>);
+    let mut unpaired: Vec<Unpaired> = Vec::new();
+    for ((class, ..), fs, _) in &alike_changes(features) {
+        if *class == "ambiguous" {
+            let there = there(fs);
+            let way = match there.len() {
+                0 => std::cmp::Ordering::Equal,
+                now => now.cmp(&fs.len()),
+            };
+            // One line can hold several families, alike in words and place: its new features are
+            // counted with the first.
+            for (n, f) in fs.iter().enumerate() {
+                let family = f.family.as_str();
+                if follows(family) && way.is_ne() {
+                    rounds += 1;
+                    continue;
+                }
+                let key = (family, way);
+                let there = there.iter().copied().filter(|_| n == 0);
+                match unpaired.iter_mut().find(|(k, ..)| *k == key) {
+                    Some((_, was, now)) => {
+                        *was += 1;
+                        now.extend(there);
+                    }
+                    None => unpaired.push((key, 1, there.collect())),
+                }
+            }
+            continue;
+        }
+        for f in fs {
+            if follows(&f.family) {
+                rounds += 1;
+                continue;
+            }
+            let done = match *class {
+                "orphaned" => "removed",
+                "new" => "added",
+                "adapted"
+                    if f.changes
+                        .keys()
+                        .all(|k| k == "position" || k == "adjacency") =>
+                {
+                    "moved"
+                }
+                _ => "changed",
+            };
+            let key = (f.family.as_str(), done);
+            match counts.iter_mut().find(|(k, _)| *k == key) {
+                Some((_, n)) => *n += 1,
+                None => counts.push((key, 1)),
+            }
+        }
+    }
+    let mut part: Vec<String> = counts
+        .iter()
+        .map(|((family, done), n)| format!("{} {done}", plural_of(*n, &singular(family))))
+        .collect();
+    for ((family, way), was, now) in &unpaired {
+        let features = plural_of(*was, &singular(family));
+        part.push(if way.is_eq() || now.is_empty() || now.len() == *was {
+            format!("{features} can't be matched one to one")
+        } else {
+            format!("{features} became {}", now.len())
+        });
+    }
+    if rounds > 0 {
+        let rounds = if rounds == 1 {
+            "1 round or surface".to_string()
+        } else {
+            format!("{rounds} rounds and surfaces")
+        };
+        part.push(if part.is_empty() {
+            format!("{rounds} changed")
+        } else {
+            format!("{rounds} with them")
+        });
+    }
+    part
+}
+
 /// A count of a thing: `1 answer`, `3 answers`.
 fn plural_of(n: usize, one: &str) -> String {
     if n == 1 {
@@ -1735,59 +1862,7 @@ pub fn diff_with_options(
             format!("{n} {many}")
         }
     };
-    // What changed in the part, counted by family: `2 holes removed, 1 boss changed`.
-    let mut counts: Vec<((&str, &str), usize)> = Vec::new();
-    for f in &feature_changes {
-        let done = match f.class.as_str() {
-            "orphaned" => "removed",
-            "new" => "added",
-            "replaced" | "continued" => "changed",
-            "adapted"
-                if f.changes
-                    .keys()
-                    .all(|k| k == "position" || k == "adjacency") =>
-            {
-                "moved"
-            }
-            "adapted" => "changed",
-            _ => continue,
-        };
-        match counts
-            .iter_mut()
-            .find(|(k, _)| *k == (f.family.as_str(), done))
-        {
-            Some((_, n)) => *n += 1,
-            None => counts.push(((f.family.as_str(), done), 1)),
-        }
-    }
-    // Rounds and surfaces follow the features they border: counted together, after them.
-    let follows = |family: &str| ROUNDS.contains(&family);
-    let mut part: Vec<String> = counts
-        .iter()
-        .filter(|((family, _), _)| !follows(family))
-        .map(|((family, done), n)| {
-            let one = singular(family);
-            format!("{} {done}", plural(*n, &one, &several(&one)))
-        })
-        .collect();
-    let rounds: usize = counts
-        .iter()
-        .filter(|((family, _), _)| follows(family))
-        .map(|(_, n)| n)
-        .sum();
-    if rounds > 0 {
-        part.push(if part.is_empty() {
-            format!(
-                "{} changed",
-                plural(rounds, "round or surface", "rounds and surfaces")
-            )
-        } else {
-            format!(
-                "{} with them",
-                plural(rounds, "round or surface", "rounds and surfaces")
-            )
-        });
-    }
+    let mut part = counted(&feature_changes);
     // Renumbering alone is not a change to a requirement (it is listed after the changes).
     let pmi_changes = pmi.items.iter().filter(|c| c.class != "renumbered").count();
     if pmi_changes > 0 {
@@ -2229,31 +2304,7 @@ impl Revised {
     /// indices in [`Revised::features`] of the features it is about.
     pub fn change_lines(&self) -> Vec<(String, Vec<usize>)> {
         let mut out = Vec::new();
-        // Alike changes to alike features read as one line: `2× Ø5 × 30 through holes removed`.
-        type Group<'a> = (
-            (&'a str, &'a str, String, &'a str, &'a str, &'a str),
-            Vec<&'a FeatureChange>,
-            Vec<usize>,
-        );
-        let mut groups: Vec<Group> = Vec::new();
-        for (i, f) in self.features.iter().enumerate() {
-            let key = (
-                f.class.as_str(),
-                f.what.as_str(),
-                sizes(&f.changes),
-                f.place.on.as_str(),
-                f.place.from.as_str(),
-                f.became.as_str(),
-            );
-            match groups.iter_mut().find(|(k, _, _)| *k == key) {
-                Some((_, fs, is)) => {
-                    fs.push(f);
-                    is.push(i);
-                }
-                None => groups.push((key, vec![f], vec![i])),
-            }
-        }
-        for ((class, what, sized, on, from, became), fs, is) in &groups {
+        for ((class, what, sized, on, from, became), fs, is) in &alike_changes(&self.features) {
             let what = if what.is_empty() { "feature" } else { what };
             let label = if fs.len() > 1 {
                 format!("{}× {}", fs.len(), several(what))
@@ -2310,10 +2361,7 @@ impl Revised {
                 ),
                 "ambiguous" => {
                     // What became of alike features that don't pair one to one.
-                    let mut there: Vec<&String> = fs.iter().flat_map(|f| &f.there).collect();
-                    there.sort();
-                    there.dedup();
-                    let (was, now) = (fs.len(), there.len());
+                    let (was, now) = (fs.len(), there(fs).len());
                     let are = if was > 1 { "are" } else { "is" };
                     match now {
                         0 => format!(

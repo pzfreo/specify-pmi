@@ -133,10 +133,14 @@ each face, and the rest of the report is the same either way.
     added, or only got another characteristic number, is `ok`.
   - ⚠️ `decide`: a requirement the new file states is on a feature that moved or changed size,
     or rests on a face that changed (see "Requirements to check"), or a requirement of the old
-    file is changed or removed (see "PMI").
+    file is changed or removed (see "PMI"). Where a feature moved or changed size, that includes
+    a requirement only the new file states; where features were joined or split, only one the old
+    file states too, because there is no older requirement to question.
 - **The summary** counts the changes by family ("2 holes changed, 8 rounds and surfaces with
   them"). Fillets, blends, chamfers and freeform surfaces that change along with another
-  feature are counted after it.
+  feature are counted after it. Features that don't pair one to one are counted too: "2 holes
+  became 1", "1 hole became 2", or "4 holes can't be matched one to one". It says "No feature
+  changed" only when nothing is listed under "What changed".
 - **The measures** are the volume, surface area, bounding box and face count, before and after.
 - **What changed** groups the features that changed in the same way. Each one is named as a
   drawing names it, with its size ("2× Ø5 × 30 through holes", "R1 fillet", "10 thick plate").

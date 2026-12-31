@@ -24,6 +24,9 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
 - **A part refused because a face couldn't be read now says so and names every such face**, with its
   number in the file (#482). The message named only the first, as a face whose area couldn't be
   computed.
+- **`diff`'s summary counts features that were joined or split** (#487): "2 holes became 1", "1 hole
+  became 2". Where features can't be matched one to one, it says that. Until now it left these
+  out and could say "No feature changed" above a list of changes. The verdict is as before.
 - **A mesh refused for `max_deviation_mm` now says which condition failed**: the deviation or the
   area, each with its figure and its limit, and why it stopped trying. The area was named only in
   some cases, so a refusal could show a deviation within the limit and no other reason. What is

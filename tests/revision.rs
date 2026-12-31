@@ -1533,3 +1533,102 @@ fn a_feature_changed_in_place_is_red_in_before() {
         .count();
     assert!(red > 20, "{red} red pixels in Before");
 }
+
+fn plate(name: &str) -> LoadedPart {
+    let path = format!("tests/fixtures/face_map/{name}.step.gz");
+    load(&Path::new(env!("CARGO_MANIFEST_DIR")).join(path), None).unwrap()
+}
+
+#[test]
+fn holes_that_were_joined_or_split_are_in_the_summary() {
+    // Two holes at X ±10 against one at X 0 (#487): no hole kept its place.
+    for (old, new, summary, line) in [
+        ("plate", "plate_one", "2 holes became 1.", "are now one"),
+        (
+            "plate_one",
+            "plate",
+            "1 hole became 2.",
+            "is now split in 2",
+        ),
+    ] {
+        let r = diff(&plate(old), &plate(new)).unwrap();
+        assert_eq!(r.summary, summary);
+        let md = r.markdown("Plate", None);
+        assert!(md.contains(&format!("✅ {summary}")), "{md}");
+        assert!(md.contains(line), "{md}");
+    }
+    let (old, new) = pair("complex_many");
+    let r = diff(&new, &old).unwrap();
+    let said = "4 holes can't be matched one to one";
+    assert!(r.summary.contains(said), "{}", r.summary);
+}
+
+#[test]
+fn the_summary_says_no_feature_changed_only_when_none_is_listed() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/revisions");
+    let mut cases: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .filter_map(|e| {
+            let name = e.unwrap().file_name().into_string().unwrap();
+            Some(name.strip_suffix(".old.step.gz")?.to_string())
+        })
+        .filter(|case| {
+            !case.contains("assembly")
+                && case != "plate_turned"
+                && case != "datum_faces"
+                && case != "gramil_shaft"
+        })
+        .collect();
+    cases.sort();
+    assert!(cases.len() > 20, "{cases:?}");
+    let mut pairs: Vec<_> = cases
+        .iter()
+        .map(|case| (case.as_str(), pair(case)))
+        .collect();
+    pairs.push(("plate", (plate("plate"), plate("plate_one"))));
+    for (case, (old, new)) in &pairs {
+        for (a, b) in [(old, new), (new, old)] {
+            let r = diff(a, b).unwrap();
+            if !r.features.is_empty() {
+                let said = r.summary.starts_with("No feature changed");
+                assert!(!said, "{case}: {}", r.summary);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_tolerance_on_a_joined_or_split_hole_is_to_decide() {
+    // The old file's H7 on its holes; the new file states it too, or states nothing.
+    let stated = |name: &str, fit: bool| {
+        let part = plate(name);
+        let analysis = specify_pmi::api::analyse(&part).unwrap();
+        let mut given = json!({ "part.material": "6061-T6" });
+        let asked = specify_pmi::api::questions(&analysis, given.as_object().unwrap()).unwrap();
+        let hole = asked
+            .iter()
+            .find(|q| q.id.starts_with("hole.function:"))
+            .unwrap();
+        if fit {
+            given[hole.id.as_str()] = json!("fit:H7");
+        }
+        written(&part, given)
+    };
+    for (old, new) in [("plate", "plate_one"), ("plate_one", "plate")] {
+        for still in [true, false] {
+            let r = diff(&stated(old, true), &stated(new, still)).unwrap();
+            assert_eq!(r.verdict, "decide", "{old}, {still}: {}", r.summary);
+            assert_eq!(r.check.len(), usize::from(still), "{:?}", r.check);
+            let class = if still { "changed" } else { "removed" };
+            assert!(
+                r.pmi
+                    .items
+                    .iter()
+                    .any(|c| c.class == class
+                        && c.old.as_deref().is_some_and(|t| t.contains("⌀4 H7"))),
+                "{old}, {still}: {:?}",
+                r.pmi.items
+            );
+        }
+    }
+}
