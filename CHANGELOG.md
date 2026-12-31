@@ -33,7 +33,9 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
   it says "Same geometry.", with "moved as a whole" if the part lies elsewhere. A small change of
   shape in a free-form face can still be missed (pzfreo/quiddity#1000), as can an open sheet's.
 - **`diff` measures parts made of open sheets**: their area and bounding box were given as 0. Their
-  volume is now "unknown" (`null` in `report.json`), as there is none.
+  volume is now "unknown" (`null` in `report.json`), as there is none. Places given from the part's
+  corner are measured from the sheets' real corner, and an assembly lists such a part as changed
+  when its area or box did.
 - **A mesh refused for `max_deviation_mm` now says which condition failed**: the deviation or the
   area, each with its figure and its limit, and why it stopped trying. The area was named only in
   some cases, so a refusal could show a deviation within the limit and no other reason. What is

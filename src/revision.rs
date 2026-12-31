@@ -362,7 +362,8 @@ pub struct Measures {
 }
 
 /// A part's size: its solids' volume (mm³) and area (mm²), `None` where a face's mass can't be
-/// computed, and the box around them (mm, in the part's own coordinates).
+/// computed, and the box around them (mm, in the part's own coordinates). A part of open sheets
+/// has no volume, and its faces' area and box.
 #[derive(Clone, Debug, Serialize)]
 pub struct Size {
     pub volume: Option<f64>,
