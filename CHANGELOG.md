@@ -47,6 +47,7 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
   - **A divided wall's size has a new, longer row name** (for example `length:planes:0-7.8` gains
     its neighbouring faces). An answer saved by 0.6.0 is carried over to the new row when one row
     matches, and is dropped and reported if it cannot be.
+    A script that keeps its own answers by row name needs the new name: the old one is refused.
   - **Analyses include `exact_depth` on each hole record**, alongside its rounded `depth`.
 
 ## 0.6.0 (2026-12-30)
