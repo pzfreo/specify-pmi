@@ -51,7 +51,7 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
   - **Analyses include `exact_depth` on each hole record**, alongside its rounded `depth`.
 
 ### Fixed
-- **A saved answer to another size no longer lands on the part's overall length** when moving a
+- **A saved answer for another size no longer lands on the part's overall length** when moving a
   datum removes the size it was given for; it is dropped and reported instead.
 
 ## 0.6.0 (2026-12-30)

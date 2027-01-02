@@ -673,6 +673,12 @@ pub(super) fn matching_rows(ctx: &Ctx<'_>, old: &Measured, offered: &[Suggestion
         && !new.hole
         && is_overall_length(ctx, row)
         && !same_ends(ctx, old, from, to)
+        && !parallel_planes_at_row_distance(
+            ctx,
+            old.from.iter().copied(),
+            old.to.iter().copied(),
+            row,
+        )
     {
         return Vec::new();
     }

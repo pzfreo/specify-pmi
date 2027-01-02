@@ -372,7 +372,7 @@ fn saved_none_follows_a_divided_walls_renamed_size() {
         Option<usize>,
         &'static [(&'static str, &'static str)],
     );
-    let cases: [Case; 13] = [
+    let cases: [Case; 14] = [
         (
             "wall_across.none-060.step.gz",
             None,
@@ -446,6 +446,12 @@ fn saved_none_follows_a_divided_walls_renamed_size() {
             "pair_mirrored_far_then_near.none-060.step.gz",
             Some(1),
             &[("length:planes:5-7.8", "length:planes:0-2.6.7.8.9")],
+        ),
+        // Overall height whose datum moved to a coplanar foot: still the overall height.
+        (
+            "bridge_foot_to_foot.none-060.step.gz",
+            None,
+            &[("length:planes:2-4", "length:planes:2-8")],
         ),
     ];
     for (file, part, pairs) in cases {
