@@ -128,7 +128,11 @@ fn assert_same(got: &Value, want: &Value, at: &str) {
     match (got, want) {
         (Value::Number(a), Value::Number(b)) => {
             let (a, b) = (a.as_f64().unwrap(), b.as_f64().unwrap());
-            let tol = 1e-12 * a.abs().max(b.abs()).max(1.0);
+            let tol = if at.ends_with(".exact_depth") {
+                1e-9
+            } else {
+                1e-12 * a.abs().max(b.abs()).max(1.0)
+            };
             assert!((a - b).abs() <= tol, "{at}: {a} != {b}");
         }
         (Value::Array(a), Value::Array(b)) => {
@@ -171,6 +175,8 @@ fn a_part_is_analysed_as_before_from_one_read() {
     // quiddity 8f87ce25 adds the planner input's `inclined_levels` (empty for both parts).
     // quiddity 0.7.1-rc.2 (#545): each plane shoulder of the pin's turned profile runs from low to
     // high radius; the base's four shoulder segments are swapped by hand, nothing else differs.
+    // quiddity 0.7.8-rc.1 adds each hole record's `exact_depth`, added to the base by hand and
+    // compared to 1e-9.
     let base: Value = serde_json::from_str(
         &std::fs::read_to_string(
             common::fixtures()

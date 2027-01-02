@@ -40,6 +40,15 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
   area, each with its figure and its limit, and why it stopped trying. The area was named only in
   some cases, so a refusal could show a deviation within the limit and no other reason. What is
   refused hasn't changed.
+- **quiddity and haecceity 0.7.8-rc.1** (from 0.7.7).
+  - **A flat face that holds several separate areas now gets its features**, and the warning for
+    it no longer says they are left out. Specify still notes that the face is not proposed as a
+    datum and that you can choose it.
+  - **A divided wall's size has a new, longer row name** (for example `length:planes:0-7.8` gains
+    its neighbouring faces). An answer saved by 0.6.0 is carried over to the new row when one row
+    matches, and is dropped and reported if it cannot be.
+    A script that keeps its own answers by row name needs the new name: the old one is refused.
+  - **Analyses include `exact_depth` on each hole record**, alongside its rounded `depth`.
 
 ## 0.6.0 (2026-12-30)
 

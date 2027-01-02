@@ -363,3 +363,367 @@ fn a_saved_none_the_file_now_states_is_dropped_saying_so() {
         "{reason}"
     );
 }
+
+#[test]
+fn saved_none_follows_a_divided_walls_renamed_size() {
+    let cases: [(&str, &[(&str, &str)]); 10] = [
+        (
+            "wall_across.none-060.step.gz",
+            &[("length:planes:0-7.8", "length:planes:0-2.6.7.8.9")],
+        ),
+        (
+            "wall_across_far.none-060.step.gz",
+            &[("length:planes:5-7.8", "length:planes:2.6.7.8.9-5")],
+        ),
+        (
+            "wall_across_near_then_far.none-060.step.gz",
+            &[("length:planes:0-7.8", "length:planes:2.6.7.8.9-5")],
+        ),
+        (
+            "wall_along_near_then_far.none-060.step.gz",
+            &[("length:planes:0-7.8", "length:planes:2.6.7.8-5")],
+        ),
+        (
+            "wall_of_three_faces_near_then_far.none-060.step.gz",
+            &[("length:planes:0-7.8.9", "length:planes:2.6.7.8.9.10.11-5")],
+        ),
+        (
+            "ramp_beside_a_wall_near_then_far.none-060.step.gz",
+            &[
+                ("length:planes:1-6.11", "length:planes:3-6.7.10.11.12"),
+                ("length:planes:1-8.9", "length:planes:3-7.8.9.10.12"),
+            ],
+        ),
+        (
+            "wall_along.none-060.step.gz",
+            &[("length:planes:0-7.8", "length:planes:0-2.6.7.8")],
+        ),
+        (
+            "wall_of_three_faces.none-060.step.gz",
+            &[("length:planes:0-7.8.9", "length:planes:0-2.6.7.8.9.10.11")],
+        ),
+        (
+            "ramp_beside_a_wall.none-060.step.gz",
+            &[
+                ("length:planes:1-6.11", "length:planes:1-6.7.10.11.12"),
+                ("length:planes:1-8.9", "length:planes:1-7.8.9.10.12"),
+            ],
+        ),
+        (
+            "ramp_beside_a_wall_far.none-060.step.gz",
+            &[
+                ("length:planes:3-6.11", "length:planes:3-6.7.10.11.12"),
+                ("length:planes:3-8.9", "length:planes:3-7.8.9.10.12"),
+            ],
+        ),
+    ];
+    for (file, pairs) in cases {
+        let path = common::fixtures().join("wall_sizes").join(file);
+        let loaded = specify_pmi::part::load(&path, None).unwrap();
+        let (analysis, warnings) = api::analyse_reporting(&loaded).unwrap();
+        assert!(warnings.is_empty(), "{file}: warnings: {warnings:?}");
+        let resume = &analysis["resume"];
+        assert!(
+            resume["dropped_answers"]
+                .as_array()
+                .is_none_or(Vec::is_empty),
+            "{file}: dropped: {resume:#}"
+        );
+        let rows = analysis["table"]["rows"].as_array().unwrap();
+        for &(old, new) in pairs {
+            assert_eq!(resume["answers"][new], "none", "{file}: {resume:#}");
+            assert!(
+                resume["answers"].get(old).is_none(),
+                "{file}: old {old} still present: {resume:#}"
+            );
+            let row = rows
+                .iter()
+                .find(|r| r["id"] == new)
+                .unwrap_or_else(|| panic!("{file}: no table row {new}"));
+            assert_eq!(row["state"], "decided_none", "{file}: {row}");
+        }
+
+        // The resumed "none" survives a second save.
+        let saved = common::apply_edits(&loaded, json!({"fill": {"part.material": "steel"}}));
+        assert!(!saved.unchanged, "{file}: second save changed nothing");
+        let reloaded = load_bytes(file.trim_end_matches(".gz"), saved.bytes).unwrap();
+        let (again, warnings) = api::analyse_reporting(&reloaded).unwrap();
+        assert!(
+            warnings.is_empty(),
+            "{file} after save: warnings: {warnings:?}"
+        );
+        let resume = &again["resume"];
+        assert!(
+            resume["dropped_answers"]
+                .as_array()
+                .is_none_or(Vec::is_empty),
+            "{file} after save: dropped: {resume:#}"
+        );
+        let rows = again["table"]["rows"].as_array().unwrap();
+        for &(_, new) in pairs {
+            assert_eq!(
+                resume["answers"][new], "none",
+                "{file} after save: {resume:#}"
+            );
+            let row = rows
+                .iter()
+                .find(|r| r["id"] == new)
+                .unwrap_or_else(|| panic!("{file} after save: no table row {new}"));
+            assert_eq!(row["state"], "decided_none", "{file} after save: {row}");
+        }
+    }
+}
+
+#[test]
+fn saved_none_on_divided_wall_is_dropped_when_datum_move_makes_overall_match_too() {
+    let cases = [
+        (
+            "wall_across_far_then_near.none-060.step.gz",
+            "length:planes:5-7.8",
+            "length:planes:0-5",
+            "length:planes:0-2.6.7.8.9",
+        ),
+        (
+            "ramp_beside_a_wall_far_then_near.none-060.step.gz",
+            "length:planes:3-6.11",
+            "length:planes:1-3",
+            "length:planes:1-6.7.10.11.12",
+        ),
+        (
+            "wall_along_far_then_near.none-060.step.gz",
+            "length:planes:5-7.8",
+            "length:planes:0-5",
+            "length:planes:0-2.6.7.8",
+        ),
+        (
+            "wall_of_three_faces_far_then_near.none-060.step.gz",
+            "length:planes:5-7.8.9",
+            "length:planes:0-5",
+            "length:planes:0-2.6.7.8.9.10.11",
+        ),
+        (
+            "ramp_beside_a_wall_both_far_then_near.none-060.step.gz",
+            "length:planes:3-6.11",
+            "length:planes:1-3",
+            "length:planes:1-6.7.10.11.12",
+        ),
+        (
+            "ramp_beside_a_wall_both_far_then_near.none-060.step.gz",
+            "length:planes:3-8.9",
+            "length:planes:1-3",
+            "length:planes:1-7.8.9.10.12",
+        ),
+    ];
+    for (file, old, overall, wall) in cases {
+        let path = common::fixtures().join("wall_sizes").join(file);
+        let loaded = specify_pmi::part::load(&path, None).unwrap();
+        let analysis = api::analyse(&loaded).unwrap();
+        let resume = &analysis["resume"];
+        let dropped = resume["dropped_answers"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{file}: no dropped_answers: {resume:#}"));
+        let entry = dropped
+            .iter()
+            .find(|d| d["id"] == old)
+            .unwrap_or_else(|| panic!("{file}: {old} not dropped: {dropped:#?}"));
+        let reason = entry["reason"].as_str().unwrap();
+        assert!(
+            reason.contains("each measure what it measured")
+                && reason.contains(overall)
+                && reason.contains(wall),
+            "{file}: unexpected drop reason: {reason}"
+        );
+        let answers = resume["answers"].as_object().unwrap();
+        assert!(
+            !answers.contains_key(old)
+                && !answers.contains_key(overall)
+                && !answers.contains_key(wall),
+            "{file}: unexpected resumed answers: {answers:#?}"
+        );
+        let rows = analysis["table"]["rows"].as_array().unwrap();
+        for id in [overall, wall] {
+            let row = rows
+                .iter()
+                .find(|r| r["id"] == id)
+                .unwrap_or_else(|| panic!("{file}: no table row {id}"));
+            assert_eq!(row["state"], "gap", "{file}: {row}");
+        }
+    }
+}
+
+#[test]
+fn a_renamed_wall_size_whose_distance_differs_is_dropped() {
+    let path = common::fixtures().join("wall_sizes/wall_across.none-060.step.gz");
+    let mut analysis = api::analyse_file(&path, None).unwrap();
+    analysis.as_object_mut().unwrap().remove("resume");
+    // Shift both faces of the old wall (7 and 8) by 1 mm along face 7's normal, keeping them
+    // coplanar and parallel to face 0 while the planned row's nominal stays 24 mm.
+    let normal: Vec<f64> = analysis["faces"][7]["plane"]["normal"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_f64().unwrap())
+        .collect();
+    for face in [7usize, 8] {
+        let point = analysis["faces"][face]["plane"]["point"]
+            .as_array_mut()
+            .unwrap();
+        for (coord, &n) in point.iter_mut().zip(&normal) {
+            *coord = json!(coord.as_f64().unwrap() + n);
+        }
+    }
+    let mut answers = accepted(&analysis);
+    assert!(answers.shift_remove("length:planes:0-2.6.7.8.9").is_some());
+    answers.insert("length:planes:0-7.8".into(), json!("none"));
+
+    assert_eq!(
+        question(&analysis, &answers, "length:planes:0-2.6.7.8.9").follows,
+        None
+    );
+    let (rekeyed, followed) = rules::followed_answers(&analysis, &answers).unwrap();
+    assert!(followed.is_empty(), "{followed:?}");
+    assert!(!rekeyed.contains_key("length:planes:0-2.6.7.8.9"));
+    assert_eq!(
+        rules::unasked_answers(&analysis, &answers).unwrap(),
+        [(
+            "length:planes:0-7.8".to_string(),
+            "is not asked: no general dimension now measures what it measured".to_string()
+        )]
+    );
+}
+
+#[test]
+fn a_renamed_wall_size_matching_two_rows_is_dropped() {
+    let path = common::fixtures().join("wall_sizes/wall_across.none-060.step.gz");
+    let mut analysis = api::analyse_file(&path, None).unwrap();
+    analysis.as_object_mut().unwrap().remove("resume");
+
+    let (axis, a0, a1, plane0) = {
+        let planes = analysis["dimensioning"]["planes"].as_array().unwrap();
+        let p0 = planes
+            .iter()
+            .find(|p| p["support"]["faces"] == json!([0]))
+            .expect("plane:0");
+        let pw = analysis["dimensioning"]["steps"]["shoulders"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["support"]["faces"] == json!([2, 6, 7, 8, 9]))
+            .expect("wall shoulder");
+        let axis = p0["axis"].as_u64().unwrap() as usize;
+        assert_eq!(pw["axis"].as_u64().unwrap() as usize, axis);
+        let a0 = p0["support"]["at"][axis].as_f64().unwrap();
+        let a1 = pw["support"]["at"][axis].as_f64().unwrap();
+        (axis, a0, a1, p0.clone())
+    };
+    let step = a1 - a0;
+    assert!((step.abs() - 24.0).abs() < 1e-6, "step={step}");
+
+    // Add a far outer-bound plane on the far side of face 0 and a plane square to face 0 so the
+    // second 24 mm support is not coplanar with faces 7 and 8.
+    let faces = analysis["faces"].as_array_mut().unwrap();
+    let n = faces.len();
+    let f0_normal: [f64; 3] = serde_json::from_value(faces[0]["plane"]["normal"].clone()).unwrap();
+    let perp = faces
+        .iter()
+        .find(|f| {
+            f["plane"]["normal"]
+                .as_array()
+                .and_then(|v| serde_json::from_value::<[f64; 3]>(Value::Array(v.clone())).ok())
+                .is_some_and(|nrm| haecceity::measure::perpendicular(f0_normal, nrm))
+        })
+        .expect("a face perpendicular to face 0")
+        .clone();
+    let (far_lo_id, perp_id) = (n, n + 1);
+    for (id, template) in [(far_lo_id, faces[0].clone()), (perp_id, perp)] {
+        let mut f = template;
+        f["id"] = json!(id);
+        faces.push(f);
+    }
+
+    let bounds = analysis["dimensioning"]["bounds"].as_array_mut().unwrap();
+    let lo_bound = bounds[0][axis].as_f64().unwrap().min(a0 - 2.0 * step.abs()) - 10.0;
+    bounds[0][axis] = json!(lo_bound);
+
+    let make_plane = |feature: &str, ids: Value, coord: f64| {
+        let mut p = plane0.clone();
+        p["support"]["feature"] = json!(feature);
+        p["support"]["faces"] = ids;
+        p["support"]["at"][axis] = json!(coord);
+        p
+    };
+    let planes = analysis["dimensioning"]["planes"].as_array_mut().unwrap();
+    planes.push(make_plane(
+        &format!("plane:{far_lo_id}"),
+        json!([far_lo_id]),
+        lo_bound,
+    ));
+    // An interior wall is offered from the step's shoulders, as the real one is.
+    let second = make_plane(
+        &format!("shoulder:7.8.{perp_id}"),
+        json!([7, 8, perp_id]),
+        a0 - step,
+    );
+    analysis["dimensioning"]["steps"]["shoulders"]
+        .as_array_mut()
+        .unwrap()
+        .push(second);
+
+    // Put the datum on that axis on face 0 so both interior 24 mm walls are located from it.
+    let base = accepted(&analysis);
+    let datum_key = ["datum.A", "datum.B", "datum.C"]
+        .into_iter()
+        .find(|&k| {
+            base.get(k)
+                .and_then(Value::as_array)
+                .and_then(|fs| fs.first())
+                .and_then(Value::as_u64)
+                .and_then(|id| {
+                    serde_json::from_value::<[f64; 3]>(
+                        analysis["faces"][id as usize]["plane"]["normal"].clone(),
+                    )
+                    .ok()
+                })
+                .is_some_and(|nrm| haecceity::measure::parallel(f0_normal, nrm))
+        })
+        .expect("datum parallel to face 0");
+    let mut answers = rules::with_all_defaults(
+        &analysis,
+        json!({"part.material": "6082-T6", datum_key: [0]})
+            .as_object()
+            .unwrap(),
+    )
+    .unwrap();
+
+    let first_row = "length:planes:0-2.6.7.8.9";
+    let second_row = format!("length:planes:0-7.8.{perp_id}");
+    assert!(
+        answers.shift_remove(first_row).is_some(),
+        "missing {first_row}: {:?}",
+        general_ids(&answers)
+    );
+    assert!(
+        answers.shift_remove(&second_row).is_some(),
+        "missing {second_row}: {:?}",
+        general_ids(&answers)
+    );
+    answers.insert("length:planes:0-7.8".into(), json!("none"));
+
+    assert_eq!(question(&analysis, &answers, first_row).follows, None);
+    assert_eq!(question(&analysis, &answers, &second_row).follows, None);
+    let (rekeyed, followed) = rules::followed_answers(&analysis, &answers).unwrap();
+    assert!(followed.is_empty(), "{followed:?}");
+    assert!(!rekeyed.contains_key(first_row));
+    assert!(!rekeyed.contains_key(&second_row));
+
+    let unasked = rules::unasked_answers(&analysis, &answers).unwrap();
+    assert_eq!(unasked.len(), 1, "{unasked:?}");
+    assert_eq!(unasked[0].0, "length:planes:0-7.8");
+    assert!(
+        unasked[0].1.contains("each measure what it measured")
+            && unasked[0].1.contains(first_row)
+            && unasked[0].1.contains(&second_row),
+        "{}",
+        unasked[0].1
+    );
+}
