@@ -40,18 +40,14 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
   area, each with its figure and its limit, and why it stopped trying. The area was named only in
   some cases, so a refusal could show a deviation within the limit and no other reason. What is
   refused hasn't changed.
-- **quiddity and haecceity 0.7.8-rc.1** (from 0.7.7). Analyses now include `exact_depth` on each
-  hole record alongside its rounded `depth`.
-- **Rust:** `features::unmeasured_findings` now also takes the features found on the part.
-
-### Fixed
-- **Saved answers follow a divided wall's renamed size.** Opening a file saved by 0.6.0 no longer
-  drops a saved answer such as "none" when a divided wall's size row is renamed (for example
-  `length:planes:0-7.8`), and the answer stays on the new row when saved again. Where two rows
-  could be meant, or the size has changed, the answer is still dropped and reported.
-- **A flat face without an area no longer warns that its features are left out when features were
-  found on it.** Specify still notes that the face cannot be proposed as a datum and that you can
-  choose it; it says features on the face are left out only when none was found.
+- **quiddity and haecceity 0.7.8-rc.1** (from 0.7.7).
+  - **A flat face that holds several separate areas now gets its features**, and the warning for
+    it no longer says they are left out. Specify still notes that the face is not proposed as a
+    datum and that you can choose it.
+  - **A divided wall's size has a new, longer row name** (for example `length:planes:0-7.8` gains
+    its neighbouring faces). An answer saved by 0.6.0 is carried over to the new row when one row
+    matches, and is dropped and reported if it cannot be.
+  - **Analyses include `exact_depth` on each hole record**, alongside its rounded `depth`.
 
 ## 0.6.0 (2026-12-30)
 

@@ -574,16 +574,33 @@ fn renamed_wall_length(
     haecceity::measure::parallel(first.normal, dir) && (measured.distance - nominal).abs() <= 1e-6
 }
 
-/// Whether the offered row measures what `old` measured: the same located feature or far
-/// plane, along the same line, whatever it is now measured from.
-pub(super) fn measures_same(ctx: &Ctx<'_>, old: &Measured, offered: &Suggestion) -> bool {
-    let Some(new) = measured(&offered.question.id) else {
-        return false;
-    };
-    let from: BTreeSet<_> = face_ids(&offered.dimension, "reference").collect();
-    let to: BTreeSet<_> = face_ids(&offered.dimension, "faces").collect();
-    same_measurement(ctx, old, &new, &from, &to)
-        || renamed_wall_length(ctx, old, &new, &from, &to, &offered.dimension)
+/// Indices in `offered` that match `old`. Planar lengths whose ends grew to include
+/// neighbouring faces (`renamed_wall_length`) take precedence over `same_measurement`, which
+/// also matches a longer overall length sharing one end.
+pub(super) fn matching_rows(ctx: &Ctx<'_>, old: &Measured, offered: &[Suggestion]) -> Vec<usize> {
+    let parsed: Vec<_> = offered
+        .iter()
+        .enumerate()
+        .filter_map(|(i, s)| {
+            let new = measured(&s.question.id)?;
+            let from: BTreeSet<_> = face_ids(&s.dimension, "reference").collect();
+            let to: BTreeSet<_> = face_ids(&s.dimension, "faces").collect();
+            Some((i, new, from, to, &s.dimension))
+        })
+        .collect();
+    let renamed: Vec<usize> = parsed
+        .iter()
+        .filter(|(_, new, from, to, row)| renamed_wall_length(ctx, old, new, from, to, row))
+        .map(|(i, ..)| *i)
+        .collect();
+    if !renamed.is_empty() {
+        return renamed;
+    }
+    parsed
+        .iter()
+        .filter(|(_, new, from, to, _)| same_measurement(ctx, old, new, from, to))
+        .map(|(i, ..)| *i)
+        .collect()
 }
 
 /// Whether `new`, measured `from` one support `to` another, measures what `old` measured.
@@ -717,11 +734,7 @@ pub(super) fn follow(
     }
     let candidates: Vec<Vec<usize>> = saved
         .iter()
-        .map(|(_, old)| {
-            (0..offered.len())
-                .filter(|&i| measures_same(ctx, old, &offered[i]))
-                .collect()
-        })
+        .map(|(_, old)| matching_rows(ctx, old, offered))
         .collect();
     let mut unfollowed = Vec::new();
     let mut follows = Vec::new();

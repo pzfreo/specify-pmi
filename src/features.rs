@@ -194,7 +194,8 @@ pub const UNMEASURED_REASON: &str = "area_and_centroid_not_computable";
 /// some converters write a degenerate face. Ascending. Each is described without area or
 /// centroid ([`describe_faces`], `unmeasured`): no value is guessed. quiddity keeps no record
 /// that defines one, so it is in no feature ([`recognise`]), except a flat face whose holes
-/// overlap (0.7.4 on): that one keeps its features and its exact plane.
+/// overlap (0.7.4 on) or that the kernel splits into regions (0.7.8 on): those keep their
+/// features and their exact plane.
 /// A face whose surface did not resolve is not one of these: it has its own handling.
 pub fn unmeasured_faces(loaded: &LoadedPart) -> Vec<usize> {
     let part = &loaded.part;
@@ -211,20 +212,35 @@ pub fn unmeasured_faces(loaded: &LoadedPart) -> Vec<usize> {
 
 /// The finding for each [`unmeasured_faces`] face, as the analysis reports it: `face` and the
 /// `reason` code ([`UNMEASURED_REASON`]) with a `detail` sentence.
-pub fn unmeasured_findings(loaded: &LoadedPart, features: &[Feature]) -> Vec<Value> {
-    unmeasured_faces(loaded)
+pub fn unmeasured_findings(loaded: &LoadedPart) -> Vec<Value> {
+    let faces = unmeasured_faces(loaded);
+    let cut: BTreeSet<usize> = if faces.iter().any(|&face| {
+        !loaded.part.face_has_hole_overlap(face)
+            && haecceity::measure::plane(&loaded.part, face).is_some()
+    }) {
+        loaded
+            .part
+            .face_regions()
+            .cut
+            .iter()
+            .map(|pair| pair.0)
+            .collect()
+    } else {
+        BTreeSet::new()
+    };
+    faces
         .into_iter()
         .map(|face| {
             // A flat face keeps its exact plane, so a datum can be on it. quiddity keeps the
-            // features on one whose holes overlap or that it splits into regions, and drops
-            // those on any other.
+            // features on one whose holes overlap or that the kernel splits into regions, and
+            // drops those on any other.
             let detail = if loaded.part.face_has_hole_overlap(face) {
                 format!(
                     "face {face}'s area and centroid cannot be computed because its holes \
                      overlap: it is not proposed as a datum, but you can choose it"
                 )
             } else if haecceity::measure::plane(&loaded.part, face).is_some() {
-                if features.iter().any(|f| f.faces.contains(&face)) {
+                if cut.contains(&face) {
                     format!(
                         "face {face}'s area and centroid cannot be computed: it is not proposed \
                          as a datum, but you can choose it"

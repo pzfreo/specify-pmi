@@ -633,11 +633,18 @@ fn general_unresolved_match(
             break;
         }
         if let Ok(ctx) = Ctx::new(a) {
-            for s in dimension_suggestions(&ctx, ans) {
-                if (s.question.id == u_id || general_rows::measures_same(&ctx, &old, &s))
+            let offered = dimension_suggestions(&ctx, ans);
+            let mut indices = general_rows::matching_rows(&ctx, &old, &offered);
+            for (i, s) in offered.iter().enumerate() {
+                if s.question.id == u_id && !indices.contains(&i) {
+                    indices.push(i);
+                }
+            }
+            for i in indices {
+                if let Some(s) = offered.get(i)
                     && !matched.contains(&s.question.id)
                 {
-                    matched.push(s.question.id);
+                    matched.push(s.question.id.clone());
                 }
             }
         }

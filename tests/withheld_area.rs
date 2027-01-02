@@ -243,51 +243,55 @@ fn a_flat_face_without_an_area_for_another_reason_says_its_features_are_left_out
     assert!(message.contains("you can choose it"), "{message}");
 }
 
-/// Face 6 of this part is flat and has no area, but quiddity splits it into regions and finds
-/// features on it: the warning must not say every feature on it is left out, while a flat
-/// unmeasured face with no feature found still does.
+/// A flat face without an area that the kernel splits into regions keeps its features (whether or
+/// not a feature's defining faces include it): the warning must not say every feature on it is
+/// left out.
 #[test]
-fn a_flat_face_without_an_area_says_features_are_left_out_only_when_none_uses_it() {
-    let path = common::fixtures().join("wall_sizes/blind_hole_level_with_step.step.gz");
-    let loaded = part::load(&path, None).unwrap();
-    let (analysis, warnings) = api::analyse_reporting(&loaded).unwrap();
-    let features = analysis["features"].as_array().unwrap();
-    assert!(
-        features.iter().any(|f| {
-            f["faces"]
-                .as_array()
-                .is_some_and(|faces| faces.contains(&json!(6)))
-        }),
-        "expected a feature using face 6: {features:#?}"
-    );
-    let expected = "face 6's area and centroid cannot be computed: it is not proposed as a datum, but you can choose it";
-    assert!(warnings.iter().any(|w| w == expected), "{warnings:?}");
-    let finding = analysis["unmeasured_faces"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|f| f["face"] == 6)
-        .unwrap();
-    assert_eq!(finding["detail"], expected);
-    let review = api::review(&analysis, &Map::new()).unwrap();
-    let of_face = review["problems"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|p| p["code"] == "unmeasured_face" && p["faces"] == json!([6]))
-        .unwrap();
-    assert_eq!(
-        of_face["message"],
-        "Face 6's area and centroid cannot be computed: it is not proposed as a datum, but you can choose it."
-    );
-
-    // Without any feature using face 6, the finding still warns that features on it are left out.
-    let without = specify_pmi::features::unmeasured_findings(&loaded, &[]);
-    let of_face = without.iter().find(|f| f["face"] == 6).unwrap();
-    assert_eq!(
-        of_face["detail"],
-        "face 6's area and centroid cannot be computed: every feature on it is left out, and it is not proposed as a datum, but you can choose it"
-    );
+fn a_flat_face_split_into_regions_does_not_say_its_features_are_left_out() {
+    for (file, face) in [
+        ("blind_hole_level_with_step.step.gz", 6usize),
+        ("open_pocket_with_post.step.gz", 2usize),
+    ] {
+        let path = common::fixtures().join("wall_sizes").join(file);
+        let loaded = part::load(&path, None).unwrap();
+        assert!(
+            !loaded.part.face_has_hole_overlap(face),
+            "{file}: face {face} has hole overlap"
+        );
+        let (analysis, warnings) = api::analyse_reporting(&loaded).unwrap();
+        assert!(
+            !analysis["features"].as_array().unwrap().is_empty(),
+            "{file}: expected recognised features"
+        );
+        let expected = format!(
+            "face {face}'s area and centroid cannot be computed: it is not proposed as a datum, but you can choose it"
+        );
+        assert!(
+            warnings.iter().any(|w| w == &expected),
+            "{file}: {warnings:?}"
+        );
+        let finding = analysis["unmeasured_faces"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["face"] == json!(face))
+            .unwrap_or_else(|| panic!("{file}: no unmeasured_faces entry for face {face}"));
+        assert_eq!(finding["detail"], expected, "{file}");
+        let review = api::review(&analysis, &Map::new()).unwrap();
+        let of_face = review["problems"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["code"] == "unmeasured_face" && p["faces"] == json!([face]))
+            .unwrap_or_else(|| panic!("{file}: no unmeasured_face problem for face {face}"));
+        assert_eq!(
+            of_face["message"],
+            format!(
+                "Face {face}'s area and centroid cannot be computed: it is not proposed as a datum, but you can choose it."
+            ),
+            "{file}"
+        );
+    }
 }
 
 /// With no area on any plane there is no datum to propose, and no error.

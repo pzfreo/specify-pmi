@@ -366,10 +366,14 @@ fn a_saved_none_the_file_now_states_is_dropped_saying_so() {
 
 #[test]
 fn saved_none_follows_a_divided_walls_renamed_size() {
-    let cases: [(&str, &[(&str, &str)]); 4] = [
+    let cases: [(&str, &[(&str, &str)]); 6] = [
         (
             "wall_across.none-060.step.gz",
             &[("length:planes:0-7.8", "length:planes:0-2.6.7.8.9")],
+        ),
+        (
+            "wall_across_far.none-060.step.gz",
+            &[("length:planes:5-7.8", "length:planes:2.6.7.8.9-5")],
         ),
         (
             "wall_along.none-060.step.gz",
@@ -384,6 +388,13 @@ fn saved_none_follows_a_divided_walls_renamed_size() {
             &[
                 ("length:planes:1-6.11", "length:planes:1-6.7.10.11.12"),
                 ("length:planes:1-8.9", "length:planes:1-7.8.9.10.12"),
+            ],
+        ),
+        (
+            "ramp_beside_a_wall_far.none-060.step.gz",
+            &[
+                ("length:planes:3-6.11", "length:planes:3-6.7.10.11.12"),
+                ("length:planes:3-8.9", "length:planes:3-7.8.9.10.12"),
             ],
         ),
     ];
