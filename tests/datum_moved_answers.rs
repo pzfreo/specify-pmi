@@ -366,7 +366,7 @@ fn a_saved_none_the_file_now_states_is_dropped_saying_so() {
 
 #[test]
 fn saved_none_follows_a_divided_walls_renamed_size() {
-    let cases: [(&str, &[(&str, &str)]); 6] = [
+    let cases: [(&str, &[(&str, &str)]); 10] = [
         (
             "wall_across.none-060.step.gz",
             &[("length:planes:0-7.8", "length:planes:0-2.6.7.8.9")],
@@ -374,6 +374,25 @@ fn saved_none_follows_a_divided_walls_renamed_size() {
         (
             "wall_across_far.none-060.step.gz",
             &[("length:planes:5-7.8", "length:planes:2.6.7.8.9-5")],
+        ),
+        (
+            "wall_across_near_then_far.none-060.step.gz",
+            &[("length:planes:0-7.8", "length:planes:2.6.7.8.9-5")],
+        ),
+        (
+            "wall_along_near_then_far.none-060.step.gz",
+            &[("length:planes:0-7.8", "length:planes:2.6.7.8-5")],
+        ),
+        (
+            "wall_of_three_faces_near_then_far.none-060.step.gz",
+            &[("length:planes:0-7.8.9", "length:planes:2.6.7.8.9.10.11-5")],
+        ),
+        (
+            "ramp_beside_a_wall_near_then_far.none-060.step.gz",
+            &[
+                ("length:planes:1-6.11", "length:planes:3-6.7.10.11.12"),
+                ("length:planes:1-8.9", "length:planes:3-7.8.9.10.12"),
+            ],
         ),
         (
             "wall_along.none-060.step.gz",
@@ -451,6 +470,83 @@ fn saved_none_follows_a_divided_walls_renamed_size() {
                 .find(|r| r["id"] == new)
                 .unwrap_or_else(|| panic!("{file} after save: no table row {new}"));
             assert_eq!(row["state"], "decided_none", "{file} after save: {row}");
+        }
+    }
+}
+
+#[test]
+fn saved_none_on_divided_wall_is_dropped_when_datum_move_makes_overall_match_too() {
+    let cases = [
+        (
+            "wall_across_far_then_near.none-060.step.gz",
+            "length:planes:5-7.8",
+            "length:planes:0-5",
+            "length:planes:0-2.6.7.8.9",
+        ),
+        (
+            "ramp_beside_a_wall_far_then_near.none-060.step.gz",
+            "length:planes:3-6.11",
+            "length:planes:1-3",
+            "length:planes:1-6.7.10.11.12",
+        ),
+        (
+            "wall_along_far_then_near.none-060.step.gz",
+            "length:planes:5-7.8",
+            "length:planes:0-5",
+            "length:planes:0-2.6.7.8",
+        ),
+        (
+            "wall_of_three_faces_far_then_near.none-060.step.gz",
+            "length:planes:5-7.8.9",
+            "length:planes:0-5",
+            "length:planes:0-2.6.7.8.9.10.11",
+        ),
+        (
+            "ramp_beside_a_wall_both_far_then_near.none-060.step.gz",
+            "length:planes:3-6.11",
+            "length:planes:1-3",
+            "length:planes:1-6.7.10.11.12",
+        ),
+        (
+            "ramp_beside_a_wall_both_far_then_near.none-060.step.gz",
+            "length:planes:3-8.9",
+            "length:planes:1-3",
+            "length:planes:1-7.8.9.10.12",
+        ),
+    ];
+    for (file, old, overall, wall) in cases {
+        let path = common::fixtures().join("wall_sizes").join(file);
+        let loaded = specify_pmi::part::load(&path, None).unwrap();
+        let analysis = api::analyse(&loaded).unwrap();
+        let resume = &analysis["resume"];
+        let dropped = resume["dropped_answers"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{file}: no dropped_answers: {resume:#}"));
+        let entry = dropped
+            .iter()
+            .find(|d| d["id"] == old)
+            .unwrap_or_else(|| panic!("{file}: {old} not dropped: {dropped:#?}"));
+        let reason = entry["reason"].as_str().unwrap();
+        assert!(
+            reason.contains("each measure what it measured")
+                && reason.contains(overall)
+                && reason.contains(wall),
+            "{file}: unexpected drop reason: {reason}"
+        );
+        let answers = resume["answers"].as_object().unwrap();
+        assert!(
+            !answers.contains_key(old)
+                && !answers.contains_key(overall)
+                && !answers.contains_key(wall),
+            "{file}: unexpected resumed answers: {answers:#?}"
+        );
+        let rows = analysis["table"]["rows"].as_array().unwrap();
+        for id in [overall, wall] {
+            let row = rows
+                .iter()
+                .find(|r| r["id"] == id)
+                .unwrap_or_else(|| panic!("{file}: no table row {id}"));
+            assert_eq!(row["state"], "gap", "{file}: {row}");
         }
     }
 }

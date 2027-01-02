@@ -533,6 +533,36 @@ fn row_direction(row: &Dimension) -> Option<[f64; 3]> {
     ])
 }
 
+/// Whether `a` and `b` are each one flat plane, parallel to each other and to `row`'s
+/// measuring direction, separated by `row`'s nominal distance within 1e-6 mm.
+fn parallel_planes_at_row_distance(
+    ctx: &Ctx<'_>,
+    a: impl IntoIterator<Item = i64>,
+    b: impl IntoIterator<Item = i64>,
+    row: &Dimension,
+) -> bool {
+    let (Some(dir), Some(nominal)) = (
+        row_direction(row),
+        row.get("distance").and_then(Value::as_f64),
+    ) else {
+        return false;
+    };
+    let index = |id: i64| usize::try_from(id).unwrap_or(usize::MAX);
+    let plane = |id: i64| ctx.faces.get(id).and_then(|f| f.plane);
+    let from: Vec<_> = a.into_iter().map(|id| (index(id), plane(id))).collect();
+    let to: Vec<_> = b
+        .into_iter()
+        .map(|id| (index(id), plane(id), None::<haecceity::measure::Axis>))
+        .collect();
+    let Ok(measured) = haecceity::measure::between_values(&from, &to) else {
+        return false;
+    };
+    let Some((_, Some(first))) = from.first() else {
+        return false;
+    };
+    haecceity::measure::parallel(first.normal, dir) && (measured.distance - nominal).abs() <= 1e-6
+}
+
 /// Whether a planar length row whose end gained non-coplanar faces (e.g. faces beside a
 /// divided wall) still measures what `old` measured.
 fn renamed_wall_length(
@@ -548,35 +578,42 @@ fn renamed_wall_length(
     }
     let contained = (old.from.is_subset(from) && old.to.is_subset(to))
         || (old.from.is_subset(to) && old.to.is_subset(from));
-    if !contained {
+    contained
+        && parallel_planes_at_row_distance(
+            ctx,
+            old.from.iter().copied(),
+            old.to.iter().copied(),
+            row,
+        )
+}
+
+/// Whether a planar length row measures an old divided wall from a new reference, when the
+/// wall's end gained non-coplanar faces so `same_support` refuses it.
+fn renamed_wall_moved_reference(
+    ctx: &Ctx<'_>,
+    old: &Measured,
+    new: &Measured,
+    from: &BTreeSet<i64>,
+    to: &BTreeSet<i64>,
+    row: &Dimension,
+) -> bool {
+    if old.hole || new.hole || old.axis != new.axis {
         return false;
     }
-    let (Some(dir), Some(nominal)) = (
-        row_direction(row),
-        row.get("distance").and_then(Value::as_f64),
-    ) else {
-        return false;
-    };
-    let index = |id: i64| usize::try_from(id).unwrap_or(usize::MAX);
-    let plane = |id: i64| ctx.faces.get(id).and_then(|f| f.plane);
-    let old_from: Vec<_> = old.from.iter().map(|&id| (index(id), plane(id))).collect();
-    let old_to: Vec<_> = old
-        .to
-        .iter()
-        .map(|&id| (index(id), plane(id), None::<haecceity::measure::Axis>))
-        .collect();
-    let Ok(measured) = haecceity::measure::between_values(&old_from, &old_to) else {
-        return false;
-    };
-    let Some((_, Some(first))) = old_from.first() else {
-        return false;
-    };
-    haecceity::measure::parallel(first.normal, dir) && (measured.distance - nominal).abs() <= 1e-6
+    [(&old.to, &old.from), (&old.from, &old.to)]
+        .into_iter()
+        .any(|(end, other)| {
+            end.is_subset(to)
+                && parallel_planes(ctx, end, other)
+                && from
+                    .iter()
+                    .any(|&f| parallel_planes_at_row_distance(ctx, end.iter().copied(), [f], row))
+        })
 }
 
 /// Indices in `offered` that match `old`. Planar lengths whose ends grew to include
-/// neighbouring faces (`renamed_wall_length`) take precedence over `same_measurement`, which
-/// also matches a longer overall length sharing one end.
+/// neighbouring faces (`renamed_wall_length`) take precedence over `same_measurement` (and
+/// moved-reference wall matches), which also match a longer overall length sharing one end.
 pub(super) fn matching_rows(ctx: &Ctx<'_>, old: &Measured, offered: &[Suggestion]) -> Vec<usize> {
     let parsed: Vec<_> = offered
         .iter()
@@ -598,7 +635,10 @@ pub(super) fn matching_rows(ctx: &Ctx<'_>, old: &Measured, offered: &[Suggestion
     }
     parsed
         .iter()
-        .filter(|(_, new, from, to, _)| same_measurement(ctx, old, new, from, to))
+        .filter(|(_, new, from, to, row)| {
+            same_measurement(ctx, old, new, from, to)
+                || renamed_wall_moved_reference(ctx, old, new, from, to, row)
+        })
         .map(|(i, ..)| *i)
         .collect()
 }
