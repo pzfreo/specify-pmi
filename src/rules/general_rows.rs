@@ -518,6 +518,62 @@ fn parallel_planes(ctx: &Ctx<'_>, a: &BTreeSet<i64>, b: &BTreeSet<i64>) -> bool 
         .is_some_and(|(a, b)| haecceity::measure::parallel(a, b))
 }
 
+/// The line `row` measures along, in file coordinates.
+fn row_direction(row: &Dimension) -> Option<[f64; 3]> {
+    let plan: crate::dimensioning::Planned =
+        serde_json::from_value(row.get("planner")?.clone()).ok()?;
+    let quiddity::dimensioning::Kind::Location { direction, .. } = &plan.required.kind else {
+        return None;
+    };
+    let frame = plan.frame;
+    Some([
+        direction[0] * frame.x[0] + direction[1] * frame.y[0] + direction[2] * frame.z[0],
+        direction[0] * frame.x[1] + direction[1] * frame.y[1] + direction[2] * frame.z[1],
+        direction[0] * frame.x[2] + direction[1] * frame.y[2] + direction[2] * frame.z[2],
+    ])
+}
+
+/// Whether a planar length row whose end gained non-coplanar faces (e.g. faces beside a
+/// divided wall) still measures what `old` measured.
+fn renamed_wall_length(
+    ctx: &Ctx<'_>,
+    old: &Measured,
+    new: &Measured,
+    from: &BTreeSet<i64>,
+    to: &BTreeSet<i64>,
+    row: &Dimension,
+) -> bool {
+    if old.hole || new.hole || old.axis != new.axis {
+        return false;
+    }
+    let contained = (old.from.is_subset(from) && old.to.is_subset(to))
+        || (old.from.is_subset(to) && old.to.is_subset(from));
+    if !contained {
+        return false;
+    }
+    let (Some(dir), Some(nominal)) = (
+        row_direction(row),
+        row.get("distance").and_then(Value::as_f64),
+    ) else {
+        return false;
+    };
+    let index = |id: i64| usize::try_from(id).unwrap_or(usize::MAX);
+    let plane = |id: i64| ctx.faces.get(id).and_then(|f| f.plane);
+    let old_from: Vec<_> = old.from.iter().map(|&id| (index(id), plane(id))).collect();
+    let old_to: Vec<_> = old
+        .to
+        .iter()
+        .map(|&id| (index(id), plane(id), None::<haecceity::measure::Axis>))
+        .collect();
+    let Ok(measured) = haecceity::measure::between_values(&old_from, &old_to) else {
+        return false;
+    };
+    let Some((_, Some(first))) = old_from.first() else {
+        return false;
+    };
+    haecceity::measure::parallel(first.normal, dir) && (measured.distance - nominal).abs() <= 1e-6
+}
+
 /// Whether the offered row measures what `old` measured: the same located feature or far
 /// plane, along the same line, whatever it is now measured from.
 pub(super) fn measures_same(ctx: &Ctx<'_>, old: &Measured, offered: &Suggestion) -> bool {
@@ -527,6 +583,7 @@ pub(super) fn measures_same(ctx: &Ctx<'_>, old: &Measured, offered: &Suggestion)
     let from: BTreeSet<_> = face_ids(&offered.dimension, "reference").collect();
     let to: BTreeSet<_> = face_ids(&offered.dimension, "faces").collect();
     same_measurement(ctx, old, &new, &from, &to)
+        || renamed_wall_length(ctx, old, &new, &from, &to, &offered.dimension)
 }
 
 /// Whether `new`, measured `from` one support `to` another, measures what `old` measured.

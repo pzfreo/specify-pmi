@@ -397,8 +397,9 @@ fn analyse_with(
         }
     }
     analysis.insert("features".into(), described);
-    // A face haecceity cannot measure is left out of the faces and every feature; say so.
-    let unmeasured = features::unmeasured_findings(loaded);
+    // A face haecceity cannot measure is reported; a flat one still keeps its plane and any
+    // features quiddity found on it.
+    let unmeasured = features::unmeasured_findings(loaded, &features);
     for finding in &unmeasured {
         warnings.push(finding["detail"].as_str().unwrap_or_default().to_string());
     }
