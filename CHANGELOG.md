@@ -50,6 +50,10 @@ All notable changes to specify-pmi (formerly specify-core and specify-core-rust)
     A script that keeps its own answers by row name needs the new name: the old one is refused.
   - **Analyses include `exact_depth` on each hole record**, alongside its rounded `depth`.
 
+### Fixed
+- **A saved answer to another size no longer lands on the part's overall length** when moving a
+  datum removes the size it was given for; it is dropped and reported instead.
+
 ## 0.6.0 (2026-12-30)
 
 ### Upgrading from 0.5.1
