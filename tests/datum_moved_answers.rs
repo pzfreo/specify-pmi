@@ -366,29 +366,41 @@ fn a_saved_none_the_file_now_states_is_dropped_saying_so() {
 
 #[test]
 fn saved_none_follows_a_divided_walls_renamed_size() {
-    let cases: [(&str, &[(&str, &str)]); 10] = [
+    // A file, the part in it, and each saved row with the row that takes its answer over.
+    type Case = (
+        &'static str,
+        Option<usize>,
+        &'static [(&'static str, &'static str)],
+    );
+    let cases: [Case; 14] = [
         (
             "wall_across.none-060.step.gz",
+            None,
             &[("length:planes:0-7.8", "length:planes:0-2.6.7.8.9")],
         ),
         (
             "wall_across_far.none-060.step.gz",
+            None,
             &[("length:planes:5-7.8", "length:planes:2.6.7.8.9-5")],
         ),
         (
             "wall_across_near_then_far.none-060.step.gz",
+            None,
             &[("length:planes:0-7.8", "length:planes:2.6.7.8.9-5")],
         ),
         (
             "wall_along_near_then_far.none-060.step.gz",
+            None,
             &[("length:planes:0-7.8", "length:planes:2.6.7.8-5")],
         ),
         (
             "wall_of_three_faces_near_then_far.none-060.step.gz",
+            None,
             &[("length:planes:0-7.8.9", "length:planes:2.6.7.8.9.10.11-5")],
         ),
         (
             "ramp_beside_a_wall_near_then_far.none-060.step.gz",
+            None,
             &[
                 ("length:planes:1-6.11", "length:planes:3-6.7.10.11.12"),
                 ("length:planes:1-8.9", "length:planes:3-7.8.9.10.12"),
@@ -396,14 +408,17 @@ fn saved_none_follows_a_divided_walls_renamed_size() {
         ),
         (
             "wall_along.none-060.step.gz",
+            None,
             &[("length:planes:0-7.8", "length:planes:0-2.6.7.8")],
         ),
         (
             "wall_of_three_faces.none-060.step.gz",
+            None,
             &[("length:planes:0-7.8.9", "length:planes:0-2.6.7.8.9.10.11")],
         ),
         (
             "ramp_beside_a_wall.none-060.step.gz",
+            None,
             &[
                 ("length:planes:1-6.11", "length:planes:1-6.7.10.11.12"),
                 ("length:planes:1-8.9", "length:planes:1-7.8.9.10.12"),
@@ -411,15 +426,37 @@ fn saved_none_follows_a_divided_walls_renamed_size() {
         ),
         (
             "ramp_beside_a_wall_far.none-060.step.gz",
+            None,
             &[
                 ("length:planes:3-6.11", "length:planes:3-6.7.10.11.12"),
                 ("length:planes:3-8.9", "length:planes:3-7.8.9.10.12"),
             ],
         ),
+        (
+            "inch_near.none-060.step.gz",
+            None,
+            &[("length:planes:0-7.8", "length:planes:0-2.6.7.8.9")],
+        ),
+        (
+            "pair_mirrored.none-060.step.gz",
+            Some(1),
+            &[("length:planes:0-7.8", "length:planes:0-2.6.7.8.9")],
+        ),
+        (
+            "pair_mirrored_far_then_near.none-060.step.gz",
+            Some(1),
+            &[("length:planes:5-7.8", "length:planes:0-2.6.7.8.9")],
+        ),
+        // Overall height whose datum moved to a coplanar foot: still the overall height.
+        (
+            "bridge_foot_to_foot.none-060.step.gz",
+            None,
+            &[("length:planes:2-4", "length:planes:2-8")],
+        ),
     ];
-    for (file, pairs) in cases {
+    for (file, part, pairs) in cases {
         let path = common::fixtures().join("wall_sizes").join(file);
-        let loaded = specify_pmi::part::load(&path, None).unwrap();
+        let loaded = specify_pmi::part::load(&path, part).unwrap();
         let (analysis, warnings) = api::analyse_reporting(&loaded).unwrap();
         assert!(warnings.is_empty(), "{file}: warnings: {warnings:?}");
         let resume = &analysis["resume"];
@@ -446,7 +483,13 @@ fn saved_none_follows_a_divided_walls_renamed_size() {
         // The resumed "none" survives a second save.
         let saved = common::apply_edits(&loaded, json!({"fill": {"part.material": "steel"}}));
         assert!(!saved.unchanged, "{file}: second save changed nothing");
-        let reloaded = load_bytes(file.trim_end_matches(".gz"), saved.bytes).unwrap();
+        let reloaded = specify_pmi::part::File::of_bytes(
+            std::path::Path::new(file.trim_end_matches(".gz")),
+            saved.bytes,
+        )
+        .unwrap()
+        .load(part)
+        .unwrap();
         let (again, warnings) = api::analyse_reporting(&reloaded).unwrap();
         assert!(
             warnings.is_empty(),
@@ -479,44 +522,64 @@ fn saved_none_on_divided_wall_is_dropped_when_datum_move_makes_overall_match_too
     let cases = [
         (
             "wall_across_far_then_near.none-060.step.gz",
+            None,
             "length:planes:5-7.8",
             "length:planes:0-5",
             "length:planes:0-2.6.7.8.9",
         ),
         (
             "ramp_beside_a_wall_far_then_near.none-060.step.gz",
+            None,
             "length:planes:3-6.11",
             "length:planes:1-3",
             "length:planes:1-6.7.10.11.12",
         ),
         (
             "wall_along_far_then_near.none-060.step.gz",
+            None,
             "length:planes:5-7.8",
             "length:planes:0-5",
             "length:planes:0-2.6.7.8",
         ),
         (
             "wall_of_three_faces_far_then_near.none-060.step.gz",
+            None,
             "length:planes:5-7.8.9",
             "length:planes:0-5",
             "length:planes:0-2.6.7.8.9.10.11",
         ),
         (
             "ramp_beside_a_wall_both_far_then_near.none-060.step.gz",
+            None,
             "length:planes:3-6.11",
             "length:planes:1-3",
             "length:planes:1-6.7.10.11.12",
         ),
         (
             "ramp_beside_a_wall_both_far_then_near.none-060.step.gz",
+            None,
             "length:planes:3-8.9",
             "length:planes:1-3",
             "length:planes:1-7.8.9.10.12",
         ),
+        (
+            "inch_far_then_near.none-060.step.gz",
+            None,
+            "length:planes:5-7.8",
+            "length:planes:0-5",
+            "length:planes:0-2.6.7.8.9",
+        ),
+        (
+            "pair_mirrored_near_then_far.none-060.step.gz",
+            Some(1),
+            "length:planes:0-7.8",
+            "length:planes:0-5",
+            "length:planes:2.6.7.8.9-5",
+        ),
     ];
-    for (file, old, overall, wall) in cases {
+    for (file, part, old, overall, wall) in cases {
         let path = common::fixtures().join("wall_sizes").join(file);
-        let loaded = specify_pmi::part::load(&path, None).unwrap();
+        let loaded = specify_pmi::part::load(&path, part).unwrap();
         let analysis = api::analyse(&loaded).unwrap();
         let resume = &analysis["resume"];
         let dropped = resume["dropped_answers"]
@@ -549,6 +612,72 @@ fn saved_none_on_divided_wall_is_dropped_when_datum_move_makes_overall_match_too
             assert_eq!(row["state"], "gap", "{file}: {row}");
         }
     }
+}
+
+#[test]
+fn a_saved_none_does_not_land_on_the_overall_length() {
+    let path = common::fixtures().join("wall_sizes/two_walls_far_then_on_wall.none-060.step.gz");
+    let loaded = specify_pmi::part::load(&path, None).unwrap();
+    let analysis = api::analyse(&loaded).unwrap();
+    let resume = &analysis["resume"];
+    let dropped = resume["dropped_answers"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no dropped_answers: {resume:#}"));
+    let entry = dropped
+        .iter()
+        .find(|d| d["id"] == "length:planes:2.3-8")
+        .unwrap_or_else(|| panic!("length:planes:2.3-8 not dropped: {dropped:#?}"));
+    let reason = entry["reason"].as_str().unwrap();
+    assert!(
+        reason.contains("no general dimension now measures what it measured"),
+        "unexpected drop reason: {reason}"
+    );
+    let answers = resume["answers"].as_object().unwrap();
+    assert!(
+        !answers.contains_key("length:planes:2.3-8") && !answers.contains_key("length:planes:0-8"),
+        "unexpected resumed answers: {answers:#?}"
+    );
+    let row = analysis["table"]["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == "length:planes:0-8")
+        .expect("no table row length:planes:0-8");
+    assert_eq!(row["state"], "gap", "{row}");
+}
+
+#[test]
+fn an_overall_length_none_follows_when_its_end_shrinks_by_a_coplanar_face() {
+    let mut analysis = analysis("plate");
+    let faces = analysis["faces"].as_array_mut().unwrap();
+    let coplanar_id = faces.len();
+    let mut extra = faces[0].clone();
+    extra["id"] = json!(coplanar_id);
+    faces.push(extra);
+
+    let mut answers = accepted(&analysis);
+    assert!(answers.shift_remove("length:planes:0-5").is_some());
+    let old = format!("length:planes:0.{coplanar_id}-5");
+    answers.insert(old.clone(), json!("none"));
+
+    assert_eq!(
+        question(&analysis, &answers, "length:planes:0-5")
+            .follows
+            .as_deref(),
+        Some(old.as_str())
+    );
+    let (rekeyed, followed) = rules::followed_answers(&analysis, &answers).unwrap();
+    assert_eq!(rekeyed.get("length:planes:0-5"), Some(&json!("none")));
+    assert!(!rekeyed.contains_key(&old));
+    assert_eq!(followed.len(), 1);
+    let intent = rules::apply(&analysis, &answers).unwrap();
+    assert_eq!(unasked(&intent), []);
+    assert!(
+        !intent
+            .general
+            .iter()
+            .any(|r| r.get("question") == Some(&json!("length:planes:0-5")))
+    );
 }
 
 #[test]

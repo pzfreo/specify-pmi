@@ -611,6 +611,34 @@ fn renamed_wall_moved_reference(
         })
 }
 
+/// Whether `row` is the part's overall length along a principal axis of its planning frame.
+fn is_overall_length(ctx: &Ctx<'_>, row: &Dimension) -> bool {
+    (|| -> Option<bool> {
+        let plan: crate::dimensioning::Planned =
+            serde_json::from_value(row.get("planner")?.clone()).ok()?;
+        let quiddity::dimensioning::Kind::Location { .. } = &plan.required.kind else {
+            return None;
+        };
+        let axis = plan.required.kind.axis()?;
+        let nominal = row.get("distance")?.as_f64()?;
+        let bounds = ctx
+            .analysis
+            .get("dimensioning")?
+            .get("bounds")?
+            .as_array()?;
+        let min = bounds.first()?.get(axis)?.as_f64()?;
+        let max = bounds.get(1)?.get(axis)?.as_f64()?;
+        Some((nominal - (max - min)).abs() <= 1e-6)
+    })()
+    .unwrap_or(false)
+}
+
+/// Whether both ends of `old` match `from` and `to` by [`same_support`], either way round.
+fn same_ends(ctx: &Ctx<'_>, old: &Measured, from: &BTreeSet<i64>, to: &BTreeSet<i64>) -> bool {
+    (same_support(ctx, &old.from, from) && same_support(ctx, &old.to, to))
+        || (same_support(ctx, &old.from, to) && same_support(ctx, &old.to, from))
+}
+
 /// Indices in `offered` that match `old`. Planar lengths whose ends grew to include
 /// neighbouring faces (`renamed_wall_length`) take precedence over `same_measurement` (and
 /// moved-reference wall matches), which also match a longer overall length sharing one end.
@@ -633,14 +661,28 @@ pub(super) fn matching_rows(ctx: &Ctx<'_>, old: &Measured, offered: &[Suggestion
     if !renamed.is_empty() {
         return renamed;
     }
-    parsed
+    let fallback: Vec<_> = parsed
         .iter()
         .filter(|(_, new, from, to, row)| {
             same_measurement(ctx, old, new, from, to)
                 || renamed_wall_moved_reference(ctx, old, new, from, to, row)
         })
-        .map(|(i, ..)| *i)
-        .collect()
+        .collect();
+    if let [(_, new, from, to, row)] = fallback.as_slice()
+        && !old.hole
+        && !new.hole
+        && is_overall_length(ctx, row)
+        && !same_ends(ctx, old, from, to)
+        && !parallel_planes_at_row_distance(
+            ctx,
+            old.from.iter().copied(),
+            old.to.iter().copied(),
+            row,
+        )
+    {
+        return Vec::new();
+    }
+    fallback.into_iter().map(|(i, ..)| *i).collect()
 }
 
 /// Whether `new`, measured `from` one support `to` another, measures what `old` measured.
